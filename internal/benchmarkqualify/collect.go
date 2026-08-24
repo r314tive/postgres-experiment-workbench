@@ -76,7 +76,7 @@ func inspectWith(options InspectOptions, probes collectorProbes) (Artifact, erro
 	if options.ClientPlacement != "" && !validClientPlacement(options.ClientPlacement) {
 		return Artifact{}, fmt.Errorf("client placement must be one of same-host, separate-host, or remote-host")
 	}
-	if err := validatePolicy(options.Policy); err != nil {
+	if err := ValidatePolicy(options.Policy); err != nil {
 		return Artifact{}, err
 	}
 
@@ -531,7 +531,9 @@ func artifactDigest(artifact Artifact) (string, error) {
 	return digestJSON(copy)
 }
 
-func validatePolicy(policy Policy) error {
+// ValidatePolicy checks that every configured policy gate is representable by
+// the versioned host-qualification schema.
+func ValidatePolicy(policy Policy) error {
 	var problems []string
 	if policy.MinLogicalCPUs != nil && *policy.MinLogicalCPUs == 0 {
 		problems = append(problems, "min logical CPUs must be greater than zero")

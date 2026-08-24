@@ -11,6 +11,7 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkplan"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkrun"
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
+	"github.com/r314tive/postgres-experiment-workbench/internal/strictjson"
 )
 
 const metricsControlSourceLimit = int64(2 << 20)
@@ -88,5 +89,5 @@ func readArtifactMetricsFile(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() <= 0 || info.Size() > metricsControlSourceLimit {
 		return nil, fmt.Errorf("%s is not a bounded non-empty regular file", filepath.Base(path))
 	}
-	return os.ReadFile(path)
+	return strictjson.ReadFile(path, metricsControlSourceLimit)
 }

@@ -142,6 +142,21 @@ matching database or WAL counters at its recorded timestamp. The summed
 segments omit unobservable work between the last pre-reset sample and reset,
 so they are descriptive lower bounds rather than complete attribution.
 
+Counterbalanced A/A v1 runs one unchanged benchmark plan through two fresh
+role-specific series in the fixed `AB,BA,...` schedule. It requires strict
+before/after qualification bookends and stable, equal effective `pg_settings`,
+then independently reconstructs blocks and recomputes the paired interval,
+interval width, dispersion, order contrast, time trend, and missingness. These
+are diagnostic observations. A completed run, a narrow interval, or an exact
+zero does not prove universal equivalence, establish an acceptable-noise
+threshold, qualify a later A/B design, or authorize `GO`. The result conclusion
+is permanently `diagnostic-only`.
+
+The A/A bookends remain unsigned and operator-recorded. They can show that the
+stored observations passed one fixed policy and retained one stable recorded
+host class around the run; they cannot prove physical host identity, exclusive
+ownership, continuous absence of interference, or collection provenance.
+
 Counterbalanced A/B protocol v3 additionally records only the `pg_settings`
 rows named by the union of assignments in the two snapshotted configuration
 files. The verifier re-parses that bounded raw source, binds it to the prepare
@@ -175,11 +190,12 @@ descendant processes. Only trusted local installations should be selected.
 Ordinary pgbench series retain the exact `pgworkbench` executable and bind its
 digest into `environment.json`; the producer and verifier reject byte drift.
 Every native series also retains a canonical series-local copy of the seven
-selected PostgreSQL executables. A native-toolchain A/B run verifies its
-arm-level protocol snapshot before creating that local copy and later requires
-both closures to remain intact. These are identity-only byte sets with the
-limits described above. Docker rows instead retain the local Compose image IDs
-reported in the linked transcript as population-segmentation fields; image
+selected PostgreSQL executables. Native A/A verifies one shared run-level
+protocol snapshot before creating each role's local copy; native-toolchain A/B
+does the same with its role-specific snapshots. Paired verification later
+requires both levels to remain intact. These are identity-only byte sets with
+the limits described above. Docker rows instead retain the local Compose image
+IDs reported in the linked transcript as population-segmentation fields; image
 config/layer bytes are not part of the artifact closure. None of these
 mechanisms proves source commit/build provenance, registry origin, publisher
 identity, signatures, or absence of runtime mutation below the observed

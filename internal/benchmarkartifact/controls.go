@@ -12,6 +12,7 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkplan"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkrun"
 	"github.com/r314tive/postgres-experiment-workbench/internal/envfile"
+	"github.com/r314tive/postgres-experiment-workbench/internal/strictjson"
 )
 
 func checkBenchmarkControls(result *VerifyResult, runDir string, number int, trial benchmarkrun.Trial, plan *benchmarkplan.Plan) {
@@ -60,7 +61,7 @@ func checkBenchmarkControls(result *VerifyResult, runDir string, number int, tri
 	if cacheOK {
 		if err := benchmarkcontrol.VerifyCacheStateFile(cachePath); err != nil {
 			addIssue(result, "trial %d cache control cannot be independently verified from raw source: %v", number, err)
-		} else if content, err := os.ReadFile(cachePath); err != nil {
+		} else if content, err := strictjson.ReadFile(cachePath, metricsControlSourceLimit); err != nil {
 			addIssue(result, "trial %d cache control cannot be read: %v", number, err)
 		} else if artifact, err := benchmarkcontrol.ParseCacheState(content); err != nil {
 			addIssue(result, "trial %d cache control cannot be parsed: %v", number, err)
@@ -80,7 +81,7 @@ func checkBenchmarkControls(result *VerifyResult, runDir string, number int, tri
 	if resetOK {
 		if err := benchmarkcontrol.VerifyStatisticsResetFile(resetPath); err != nil {
 			addIssue(result, "trial %d statistics-reset control cannot be independently verified from raw source: %v", number, err)
-		} else if content, err := os.ReadFile(resetPath); err != nil {
+		} else if content, err := strictjson.ReadFile(resetPath, metricsControlSourceLimit); err != nil {
 			addIssue(result, "trial %d statistics-reset control cannot be read: %v", number, err)
 		} else if artifact, err := benchmarkcontrol.ParseStatisticsReset(content); err != nil {
 			addIssue(result, "trial %d statistics-reset control cannot be parsed: %v", number, err)
@@ -103,7 +104,7 @@ func checkBenchmarkControls(result *VerifyResult, runDir string, number int, tri
 	if overheadOK {
 		if err := benchmarkcontrol.VerifyCollectorOverheadFile(overheadPath); err != nil {
 			addIssue(result, "trial %d collector-overhead control cannot be independently verified from raw source: %v", number, err)
-		} else if content, err := os.ReadFile(overheadPath); err != nil {
+		} else if content, err := strictjson.ReadFile(overheadPath, metricsControlSourceLimit); err != nil {
 			addIssue(result, "trial %d collector-overhead control cannot be read: %v", number, err)
 		} else if artifact, err := benchmarkcontrol.ParseCollectorOverhead(content); err != nil {
 			addIssue(result, "trial %d collector-overhead control cannot be parsed: %v", number, err)
@@ -127,7 +128,7 @@ func checkBenchmarkControls(result *VerifyResult, runDir string, number int, tri
 	if resourceOK {
 		if err := benchmarkcontrol.VerifyResourceBudgetFile(resourcePath); err != nil {
 			addIssue(result, "trial %d resource-budget control cannot be independently verified from raw source: %v", number, err)
-		} else if content, err := os.ReadFile(resourcePath); err != nil {
+		} else if content, err := strictjson.ReadFile(resourcePath, metricsControlSourceLimit); err != nil {
 			addIssue(result, "trial %d resource-budget control cannot be read: %v", number, err)
 		} else if artifact, err := benchmarkcontrol.ParseResourceBudget(content); err != nil {
 			addIssue(result, "trial %d resource-budget control cannot be parsed: %v", number, err)
@@ -152,10 +153,13 @@ func checkControlDirectoryInventory(result *VerifyResult, runDir string, number 
 		addIssue(result, "trial %d benchmark control directory is unsafe: %v", number, err)
 		return
 	}
-	entries, err := os.ReadDir(directory)
+	entries, complete, err := readDirectoryEntriesBounded(directory, 8)
 	if err != nil {
 		addIssue(result, "trial %d benchmark control directory cannot be read: %v", number, err)
 		return
+	}
+	if !complete {
+		addIssue(result, "trial %d benchmark control directory contains more than 8 entries", number)
 	}
 	want := map[string]bool{
 		benchmarkcontrol.CacheStateFile: false, benchmarkcontrol.CacheStateSourceFile: false,

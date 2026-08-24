@@ -65,6 +65,16 @@ func TestSchemaTracksManifestContract(t *testing.T) {
 			t.Fatalf("binary schema does not require Go field %q", name)
 		}
 	}
+	var versionContract struct {
+		MinLength int `json:"minLength"`
+		MaxLength int `json:"maxLength"`
+	}
+	if err := json.Unmarshal(binarySchema.Properties["version"], &versionContract); err != nil {
+		t.Fatal(err)
+	}
+	if versionContract.MinLength != 1 || versionContract.MaxLength != maxVersionCodePoints {
+		t.Fatalf("schema version length bounds = %#v, want [1,%d]", versionContract, maxVersionCodePoints)
+	}
 }
 
 func containsString(values []string, want string) bool {

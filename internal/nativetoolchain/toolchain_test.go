@@ -1,11 +1,14 @@
 package nativetoolchain
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestInspectSnapshotVerifyRelocateAndTamper(t *testing.T) {
@@ -27,6 +30,9 @@ func TestInspectSnapshotVerifyRelocateAndTamper(t *testing.T) {
 	}
 	if _, err := VerifySnapshot(relocated, installation.Manifest.Digest); err != nil {
 		t.Fatalf("relocated snapshot did not verify: %v", err)
+	}
+	if _, err := VerifySnapshotBounded(relocated, installation.Manifest.Digest); err != nil {
+		t.Fatalf("relocated snapshot did not pass bounded verification: %v", err)
 	}
 	for _, binary := range installation.Manifest.Binaries {
 		info, err := os.Lstat(filepath.Join(relocated, filepath.FromSlash(binary.Path)))
@@ -184,6 +190,207 @@ func TestVerifySnapshotRejectsStrictJSONAndUnexpectedEntries(t *testing.T) {
 			test.mutate(t, directory, installation)
 			if _, err := VerifySnapshot(directory, installation.Manifest.Digest); err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("mutation passed: got %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestVerifySnapshotBoundsManifestRead(t *testing.T) {
+	installation, err := Inspect(fakeBindir(t, "bounded-manifest"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(t.TempDir(), "snapshot")
+	if err := Snapshot(installation, directory); err != nil {
+		t.Fatal(err)
+	}
+	manifestPath := filepath.Join(directory, ManifestName)
+	content, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	padding := int(maxManifestBytes) - len(content)
+	if padding < 0 {
+		t.Fatalf("ordinary manifest is already larger than the verifier limit: %d", len(content))
+	}
+	content = append(content, bytes.Repeat([]byte{' '}, padding)...)
+	if err := os.WriteFile(manifestPath, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifySnapshot(directory, installation.Manifest.Digest); err != nil {
+		t.Fatalf("manifest at the inclusive byte limit was rejected: %v", err)
+	}
+	if err := os.WriteFile(manifestPath, append(content, ' '), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifySnapshot(directory, installation.Manifest.Digest); err == nil || !strings.Contains(err.Error(), "byte limit") {
+		t.Fatalf("oversized manifest passed: %v", err)
+	}
+}
+
+func TestBoundedBinarySizeContractPreservesLegacyManifestAcceptance(t *testing.T) {
+	installation, err := Inspect(fakeBindir(t, "bounded-binaries"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounded := installation.Manifest
+	bounded.Binaries = append([]Binary(nil), installation.Manifest.Binaries...)
+	for index := range bounded.Binaries {
+		bounded.Binaries[index].Size = 1
+	}
+	bounded.Binaries[0].Size = maxBinaryBytes
+	bounded.Binaries[1].Size = maxBinaryBytes
+	bounded.Binaries[2].Size = maxBinaryBytes
+	bounded.Binaries[3].Size = maxBinaryBytes - 3
+	if err := validateBoundedBinarySizes(bounded.Binaries); err != nil {
+		t.Fatalf("manifest at the exact aggregate byte limit was rejected by the bounded scanner: %v", err)
+	}
+
+	perBinary := bounded
+	perBinary.Binaries = append([]Binary(nil), bounded.Binaries...)
+	perBinary.Binaries[0].Size = maxBinaryBytes + 1
+	perBinary.Digest, err = manifestDigest(perBinary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyManifest(perBinary); err != nil {
+		t.Fatalf("legacy v1 manifest size acceptance changed: %v", err)
+	}
+	if err := validateBoundedBinarySizes(perBinary.Binaries); err == nil || !strings.Contains(err.Error(), "binary size") {
+		t.Fatalf("oversized binary identity passed bounded scanning: %v", err)
+	}
+
+	aggregate := bounded
+	aggregate.Binaries = append([]Binary(nil), bounded.Binaries...)
+	for index := range aggregate.Binaries {
+		aggregate.Binaries[index].Size = 1
+	}
+	for index := 0; index < 4; index++ {
+		aggregate.Binaries[index].Size = maxBinaryBytes
+	}
+	if err := validateBoundedBinarySizes(aggregate.Binaries); err == nil || !strings.Contains(err.Error(), "total binary size") {
+		t.Fatalf("oversized aggregate identity passed bounded scanning: %v", err)
+	}
+}
+
+func TestVerifySnapshotRejectsConsistentOversizedSparseBinaryBeforeDigest(t *testing.T) {
+	installation, err := Inspect(fakeBindir(t, "oversized-sparse-binary"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(t.TempDir(), "snapshot")
+	if err := Snapshot(installation, directory); err != nil {
+		t.Fatal(err)
+	}
+	manifest := installation.Manifest
+	manifest.Binaries = append([]Binary(nil), installation.Manifest.Binaries...)
+	manifest.Binaries[0].Size = maxBinaryBytes + 1
+	manifest.Digest, err = manifestDigest(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, ManifestName), append(content, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oversizedPath := filepath.Join(directory, filepath.FromSlash(manifest.Binaries[0].Path))
+	if err := os.Truncate(oversizedPath, maxBinaryBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifySnapshotBounded(directory, manifest.Digest); err == nil || !strings.Contains(err.Error(), "binary size") {
+		t.Fatalf("consistent oversized sparse binary reached digest verification: %v", err)
+	}
+}
+
+func TestInspectBoundedRejectsOversizedSparseBinaryBeforeDigest(t *testing.T) {
+	bindir := fakeBindir(t, "inspect-oversized-sparse-binary")
+	path := filepath.Join(bindir, "postgres")
+	if err := os.Truncate(path, maxBinaryBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InspectBounded(bindir); err == nil || !strings.Contains(err.Error(), "bounded toolchain contract") {
+		t.Fatalf("bounded inspection accepted an oversized sparse binary: %v", err)
+	}
+}
+
+func TestVersionLengthProducerVerifierParity(t *testing.T) {
+	installation, err := Inspect(fakeBindir(t, "version-length"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name    string
+		version string
+		valid   bool
+	}{
+		{name: "codepoint boundary", version: strings.Repeat("界", maxVersionCodePoints), valid: true},
+		{name: "codepoint overflow", version: strings.Repeat("界", maxVersionCodePoints+1), valid: false},
+		{name: "probe byte flood", version: strings.Repeat("x", maxVersionProbeBytes+1), valid: false},
+		{name: "invalid UTF-8", version: string([]byte{0xff}), valid: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			manifest := installation.Manifest
+			manifest.Binaries = append([]Binary(nil), installation.Manifest.Binaries...)
+			manifest.Binaries[0].Version = test.version
+			manifest.Digest, err = manifestDigest(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			verifyErr := VerifyManifest(manifest)
+			if (verifyErr == nil) != test.valid {
+				t.Fatalf("verifier validity = %t (%v), want %t", verifyErr == nil, verifyErr, test.valid)
+			}
+			if !utf8.ValidString(test.version) {
+				return
+			}
+			executable := filepath.Join(t.TempDir(), "version-probe")
+			script := "#!/bin/sh\nprintf '%s\\n' '" + test.version + "'\n"
+			if err := os.WriteFile(executable, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			_, producerErr := observeVersion(executable)
+			if (producerErr == nil) != test.valid {
+				t.Fatalf("producer validity = %t (%v), want %t", producerErr == nil, producerErr, test.valid)
+			}
+			_, boundedProducerErr := observeVersionBounded(executable)
+			if (boundedProducerErr == nil) != test.valid {
+				t.Fatalf("bounded producer validity = %t (%v), want %t", boundedProducerErr == nil, boundedProducerErr, test.valid)
+			}
+		})
+	}
+}
+
+func TestVerifySnapshotBoundsDirectoryFloods(t *testing.T) {
+	installation, err := Inspect(fakeBindir(t, "bounded-directories"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name     string
+		relative string
+	}{
+		{name: "root", relative: ""},
+		{name: "bin", relative: "bin"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			directory := filepath.Join(t.TempDir(), "snapshot")
+			if err := Snapshot(installation, directory); err != nil {
+				t.Fatal(err)
+			}
+			floodDirectory := filepath.Join(directory, test.relative)
+			for index := 0; index < 256; index++ {
+				path := filepath.Join(floodDirectory, fmt.Sprintf("extra-%03d", index))
+				if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := VerifySnapshot(directory, installation.Manifest.Digest); err == nil || !strings.Contains(err.Error(), "unexpected file") {
+				t.Fatalf("%s directory flood passed: %v", test.name, err)
 			}
 		})
 	}

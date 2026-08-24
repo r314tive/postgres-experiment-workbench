@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkaa"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkab"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkartifact"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkcampaign"
@@ -115,7 +116,7 @@ func run(args []string) error {
 		}
 		return runPGDrillBridge(root, args[2:])
 	}
-	if args[0] == "benchmark" && len(args) > 1 && (args[1] == "operation" || oneOfString(args[1], "import", "import-verify", "import-bundle", "driver-run-verify", "run-show", "run-verify", "run-bundle", "compare", "history-create", "history-show", "history-verify", "history-bundle", "campaign-show", "campaign-verify", "campaign-bundle", "host-inspect", "host-verify", "ab-show", "ab-verify", "ab-bundle")) {
+	if args[0] == "benchmark" && len(args) > 1 && (args[1] == "operation" || oneOfString(args[1], "import", "import-verify", "import-bundle", "driver-run-verify", "run-show", "run-verify", "run-bundle", "compare", "history-create", "history-show", "history-verify", "history-bundle", "campaign-show", "campaign-verify", "campaign-bundle", "host-inspect", "host-verify", "aa-show", "aa-verify", "aa-bundle", "ab-show", "ab-verify", "ab-bundle")) {
 		root, rootErr := findRepoRoot()
 		if rootErr != nil {
 			root, rootErr = os.Getwd()
@@ -257,6 +258,10 @@ func usage() {
   pgworkbench benchmark campaign-show [--json] <benchmark-campaign-dir-or-id>
   pgworkbench benchmark campaign-verify [--json] [--bundle] <benchmark-campaign-dir-or-id>
   pgworkbench benchmark campaign-bundle [--json] <benchmark-campaign-dir-or-id> [output.tar.gz]
+  pgworkbench benchmark aa-run [--json] [--runtime docker|native] [--native-bindir absolute-path] [--run-id id] [--subject label] [--arm-a-label label] [--arm-b-label label] [analysis-options] [qualification-options] <benchmark>
+  pgworkbench benchmark aa-show [--json] <aa-run-dir-or-id>
+  pgworkbench benchmark aa-verify [--json] [--bundle] <aa-run-dir-or-id>
+  pgworkbench benchmark aa-bundle [--json] <aa-run-dir-or-id> [output.tar.gz]
   pgworkbench benchmark ab-run [--json] [--runtime docker|native] [--run-id id] [--subject-dimension pg_config|native_toolchain] [--native-bindir absolute-path] [--baseline-native-bindir absolute-path] [--candidate-native-bindir absolute-path] [--baseline-subject label] [--candidate-subject label] [analysis-options] [qualification-options] <baseline-benchmark> <candidate-benchmark>
   pgworkbench benchmark ab-show [--json] <ab-run-dir-or-id>
   pgworkbench benchmark ab-verify [--json] [--bundle] <ab-run-dir-or-id>
@@ -2874,6 +2879,113 @@ func runBenchmark(root string, catalog speccatalog.Catalog, args []string) error
 			return benchmarkcampaign.RenderJSON(os.Stdout, bundle)
 		}
 		return benchmarkcampaign.RenderBundle(os.Stdout, bundle)
+	case "aa-run":
+		options, inputs, err := parseBenchmarkAARunArgs(args[1:])
+		if err != nil {
+			return err
+		}
+		if len(inputs) != 1 {
+			return fmt.Errorf("usage: pgworkbench benchmark aa-run [options] <benchmark>")
+		}
+		pack, err := scenariopack.ValidateForEngine(root, version)
+		if err != nil {
+			return fmt.Errorf("validate scenario pack: %w", err)
+		}
+		if pack.EngineCompatibility != nil && pack.EngineCompatibility.Status != scenariopack.EngineCompatibleRelease {
+			printEngineCompatibility(os.Stderr, pack.EngineCompatibility)
+		}
+		binaryPath, err := os.Executable()
+		if err != nil {
+			return fmt.Errorf("resolve pgworkbench executable: %w", err)
+		}
+		commandStdout := io.Writer(os.Stdout)
+		if options.JSON {
+			commandStdout = os.Stderr
+		}
+		if err := configureBenchmarkAARunRuntime(&options.Run, benchmarkrun.Options{
+			EngineVersion: version,
+			EngineCommit:  commit,
+			PackID:        pack.ID,
+			PackVersion:   pack.Version,
+			PackDigest:    pack.Digest,
+			BinaryPath:    binaryPath,
+			Stdout:        commandStdout,
+			Stderr:        os.Stderr,
+		}); err != nil {
+			return err
+		}
+		options.Run.Stdout = commandStdout
+		options.Run.Stderr = os.Stderr
+		result, runErr := benchmarkaa.Run(root, catalog, inputs[0], options.Run)
+		return renderBenchmarkAARunResult(os.Stdout, options.JSON, result, runErr)
+	case "aa-show":
+		jsonOutput, inputs, err := parseAAShowArgs(args[1:])
+		if err != nil {
+			return err
+		}
+		if len(inputs) != 1 {
+			return fmt.Errorf("usage: pgworkbench benchmark aa-show [--json] <aa-run-dir-or-id>")
+		}
+		verification, err := benchmarkaa.Verify(root, inputs[0])
+		if err != nil {
+			return err
+		}
+		if !verification.IsValid() || verification.Result == nil {
+			return fmt.Errorf("A/A benchmark verification failed: %s", strings.Join(verification.Issues, "; "))
+		}
+		result := *verification.Result
+		if jsonOutput {
+			return benchmarkaa.RenderJSON(os.Stdout, result)
+		}
+		return benchmarkaa.Render(os.Stdout, result)
+	case "aa-verify":
+		jsonOutput, requireBundle, inputs, err := parseAAVerifyArgs(args[1:])
+		if err != nil {
+			return err
+		}
+		if len(inputs) != 1 {
+			return fmt.Errorf("usage: pgworkbench benchmark aa-verify [--json] [--bundle] <aa-run-dir-or-id>")
+		}
+		var verification benchmarkaa.VerifyResult
+		if requireBundle {
+			verification, err = benchmarkaa.VerifyBundle(root, inputs[0])
+		} else {
+			verification, err = benchmarkaa.Verify(root, inputs[0])
+		}
+		if err != nil {
+			return err
+		}
+		if jsonOutput {
+			if err := benchmarkaa.RenderJSON(os.Stdout, verification); err != nil {
+				return err
+			}
+		} else if err := benchmarkaa.RenderVerify(os.Stdout, verification); err != nil {
+			return err
+		}
+		if !verification.IsValid() {
+			return fmt.Errorf("A/A benchmark verification failed")
+		}
+		return nil
+	case "aa-bundle":
+		jsonOutput, inputs, err := parseAAShowArgs(args[1:])
+		if err != nil {
+			return err
+		}
+		if len(inputs) < 1 || len(inputs) > 2 {
+			return fmt.Errorf("usage: pgworkbench benchmark aa-bundle [--json] <aa-run-dir-or-id> [output.tar.gz]")
+		}
+		output := ""
+		if len(inputs) == 2 {
+			output = inputs[1]
+		}
+		bundle, err := benchmarkaa.CreateBundle(root, inputs[0], output, time.Unix(0, 0).UTC())
+		if err != nil {
+			return err
+		}
+		if jsonOutput {
+			return benchmarkaa.RenderJSON(os.Stdout, bundle)
+		}
+		return benchmarkaa.RenderBundle(os.Stdout, bundle)
 	case "ab-run":
 		options, inputs, err := parseBenchmarkABRunArgs(args[1:])
 		if err != nil {
@@ -3249,6 +3361,206 @@ func parseBenchmarkImportArgs(args []string) (benchmarkImportCLIOptions, []strin
 type benchmarkABRunCLIOptions struct {
 	JSON bool
 	Run  benchmarkab.Options
+}
+
+type benchmarkAARunCLIOptions struct {
+	JSON bool
+	Run  benchmarkaa.Options
+}
+
+func parseBenchmarkAARunArgs(args []string) (benchmarkAARunCLIOptions, []string, error) {
+	var options benchmarkAARunCLIOptions
+	var inputs []string
+	seen := make(map[string]bool)
+	for index := 0; index < len(args); index++ {
+		argument := args[index]
+		if argument == "--" {
+			inputs = append(inputs, args[index+1:]...)
+			break
+		}
+		if !strings.HasPrefix(argument, "-") {
+			inputs = append(inputs, argument)
+			continue
+		}
+		if seen[argument] {
+			return options, nil, fmt.Errorf("duplicate option: %s", argument)
+		}
+		seen[argument] = true
+		switch argument {
+		case "--json":
+			options.JSON = true
+		case "--strict":
+			options.Run.Qualification.Policy.Strict = true
+		case "--runtime", "--run-id", "--native-bindir", "--subject", "--arm-a-label", "--arm-b-label", "--bootstrap-resamples", "--confidence", "--seed", "--max-bookend-gap-seconds", "--storage-path", "--storage-label", "--client-placement", "--min-logical-cpus", "--min-memory-available-pct", "--min-storage-available-pct", "--max-load-1m-per-cpu", "--required-clocksource", "--required-governor", "--max-temperature-celsius", "--required-client-placement":
+			if index+1 >= len(args) {
+				return options, nil, fmt.Errorf("%s requires a value", argument)
+			}
+			value := args[index+1]
+			if strings.HasPrefix(value, "-") && argument != "--max-temperature-celsius" {
+				return options, nil, fmt.Errorf("%s requires a value", argument)
+			}
+			index++
+			switch argument {
+			case "--runtime":
+				if value != "docker" && value != "native" {
+					return options, nil, fmt.Errorf("unsupported runtime %q: expected docker or native", value)
+				}
+				options.Run.Runtime = value
+			case "--run-id":
+				if !benchmarkaa.ValidRunID(value) {
+					return options, nil, fmt.Errorf("invalid A/A benchmark run id %q", value)
+				}
+				options.Run.RunID = value
+			case "--native-bindir":
+				if !filepath.IsAbs(value) || filepath.Clean(value) != value {
+					return options, nil, fmt.Errorf("--native-bindir must be a clean absolute path")
+				}
+				options.Run.SeriesOptions.NativeBindir = value
+			case "--subject":
+				if err := validateAALabelOption(argument, value); err != nil {
+					return options, nil, err
+				}
+				options.Run.Subject = value
+			case "--arm-a-label", "--arm-b-label":
+				if err := validateAALabelOption(argument, value); err != nil {
+					return options, nil, err
+				}
+				if argument == "--arm-a-label" {
+					options.Run.ArmALabel = value
+				} else {
+					options.Run.ArmBLabel = value
+				}
+			case "--bootstrap-resamples":
+				parsed, err := strconv.Atoi(value)
+				if err != nil || parsed < 1000 || parsed > 1000000 {
+					return options, nil, fmt.Errorf("--bootstrap-resamples must be between 1000 and 1000000")
+				}
+				options.Run.BootstrapResamples = parsed
+			case "--confidence":
+				parsed, err := strconv.ParseFloat(value, 64)
+				if err != nil || parsed <= 0.5 || parsed >= 1 {
+					return options, nil, fmt.Errorf("--confidence must be greater than 0.5 and less than 1")
+				}
+				options.Run.ConfidenceLevel = parsed
+			case "--seed":
+				parsed, err := strconv.ParseUint(value, 10, 64)
+				if err != nil || parsed > 9_007_199_254_740_991 {
+					return options, nil, fmt.Errorf("--seed must be a JSON-safe unsigned integer")
+				}
+				options.Run.Seed = parsed
+			case "--max-bookend-gap-seconds":
+				parsed, err := strconv.ParseInt(value, 10, 64)
+				if err != nil || parsed <= 0 || parsed > 9_007_199_254_740_991 {
+					return options, nil, fmt.Errorf("--max-bookend-gap-seconds must be a positive JSON-safe integer")
+				}
+				options.Run.MaxBookendGapSeconds = parsed
+			case "--storage-path":
+				options.Run.Qualification.StoragePath = value
+			case "--storage-label":
+				options.Run.Qualification.StorageLabel = value
+			case "--client-placement":
+				options.Run.Qualification.ClientPlacement = value
+			case "--min-logical-cpus":
+				parsed, err := strconv.ParseUint(value, 10, 64)
+				if err != nil || parsed == 0 || parsed > 9_007_199_254_740_991 {
+					return options, nil, fmt.Errorf("--min-logical-cpus must be a positive JSON-safe integer")
+				}
+				options.Run.Qualification.Policy.MinLogicalCPUs = &parsed
+			case "--min-memory-available-pct", "--min-storage-available-pct", "--max-load-1m-per-cpu", "--max-temperature-celsius":
+				parsed, err := parseQualificationFloat(argument, value)
+				if err != nil {
+					return options, nil, err
+				}
+				switch argument {
+				case "--min-memory-available-pct":
+					options.Run.Qualification.Policy.MinMemoryAvailablePct = &parsed
+				case "--min-storage-available-pct":
+					options.Run.Qualification.Policy.MinStorageAvailablePct = &parsed
+				case "--max-load-1m-per-cpu":
+					options.Run.Qualification.Policy.MaxLoad1PerCPU = &parsed
+				case "--max-temperature-celsius":
+					options.Run.Qualification.Policy.MaxTemperatureCelsius = &parsed
+				}
+			case "--required-clocksource":
+				options.Run.Qualification.Policy.RequiredClocksource = value
+			case "--required-governor":
+				options.Run.Qualification.Policy.RequiredGovernor = value
+			case "--required-client-placement":
+				options.Run.Qualification.Policy.RequiredClientPlacement = value
+			}
+		default:
+			return options, nil, fmt.Errorf("unknown option: %s", argument)
+		}
+	}
+	if options.Run.ArmALabel != "" && options.Run.ArmALabel == options.Run.ArmBLabel {
+		return options, nil, fmt.Errorf("A/A arm labels must be distinct")
+	}
+	if options.Run.Runtime == "docker" && options.Run.SeriesOptions.NativeBindir != "" {
+		return options, nil, fmt.Errorf("--native-bindir requires --runtime native")
+	}
+	return options, inputs, nil
+}
+
+func validateAALabelOption(option, value string) error {
+	if !benchmarkaa.ValidLabel(value) {
+		return fmt.Errorf("%s must be a non-empty single-line control-free label of at most 128 Unicode code points", option)
+	}
+	return nil
+}
+
+func parseAAShowArgs(args []string) (bool, []string, error) {
+	jsonOutput := false
+	seenJSON := false
+	var inputs []string
+	for index := 0; index < len(args); index++ {
+		argument := args[index]
+		if argument == "--" {
+			inputs = append(inputs, args[index+1:]...)
+			break
+		}
+		switch {
+		case argument == "--json":
+			if seenJSON {
+				return false, nil, fmt.Errorf("duplicate option: --json")
+			}
+			seenJSON, jsonOutput = true, true
+		case strings.HasPrefix(argument, "-"):
+			return false, nil, fmt.Errorf("unknown option: %s", argument)
+		default:
+			inputs = append(inputs, argument)
+		}
+	}
+	return jsonOutput, inputs, nil
+}
+
+func parseAAVerifyArgs(args []string) (bool, bool, []string, error) {
+	jsonOutput, requireBundle := false, false
+	seen := make(map[string]bool)
+	var inputs []string
+	for index := 0; index < len(args); index++ {
+		argument := args[index]
+		if argument == "--" {
+			inputs = append(inputs, args[index+1:]...)
+			break
+		}
+		if strings.HasPrefix(argument, "-") {
+			if seen[argument] {
+				return false, false, nil, fmt.Errorf("duplicate option: %s", argument)
+			}
+			seen[argument] = true
+			switch argument {
+			case "--json":
+				jsonOutput = true
+			case "--bundle":
+				requireBundle = true
+			default:
+				return false, false, nil, fmt.Errorf("unknown option: %s", argument)
+			}
+			continue
+		}
+		inputs = append(inputs, argument)
+	}
+	return jsonOutput, requireBundle, inputs, nil
 }
 
 func parseBenchmarkABRunArgs(args []string) (benchmarkABRunCLIOptions, []string, error) {
@@ -3646,8 +3958,80 @@ func runOperationBenchmark(root string, args []string) error {
 	}
 }
 
+func configureBenchmarkAARunRuntime(options *benchmarkaa.Options, series benchmarkrun.Options) error {
+	runtimeName, nativeBindir, err := resolveCLIRuntimeAndNativeBindir(options.Runtime, options.SeriesOptions.NativeBindir)
+	if err != nil {
+		return err
+	}
+	options.Runtime = runtimeName
+	series.Runtime = runtimeName
+	series.NativeBindir = nativeBindir
+	options.SeriesOptions = series
+	return nil
+}
+
+func renderBenchmarkAARunResult(writer io.Writer, jsonOutput bool, result benchmarkaa.Result, runErr error) error {
+	if !benchmarkAAResultPersisted(result) {
+		if runErr != nil {
+			return fmt.Errorf("A/A benchmark failed: %w", runErr)
+		}
+		return fmt.Errorf("A/A benchmark did not return a finalized persisted result")
+	}
+
+	var renderErr error
+	if jsonOutput {
+		renderErr = benchmarkaa.RenderJSON(writer, result)
+	} else {
+		renderErr = benchmarkaa.Render(writer, result)
+	}
+	if renderErr != nil {
+		renderErr = fmt.Errorf("render A/A benchmark result: %w", renderErr)
+		if runErr != nil {
+			return errors.Join(fmt.Errorf("A/A benchmark failed: %w", runErr), renderErr)
+		}
+		return renderErr
+	}
+	if runErr != nil {
+		return fmt.Errorf("A/A benchmark failed: %w", runErr)
+	}
+	return nil
+}
+
+func benchmarkAAResultPersisted(result benchmarkaa.Result) bool {
+	if result.SchemaVersion != benchmarkaa.RunSchemaVersion || result.ArtifactType != benchmarkaa.RunArtifactType || result.SchedulerVersion != benchmarkaa.SchedulerVersion || result.RunID == "" || result.ArtifactDir == "" || result.Conclusion != benchmarkaa.DiagnosticConclusion || result.Digest == "" {
+		return false
+	}
+	switch result.Status {
+	case "completed", "incomplete", "invalid":
+	default:
+		return false
+	}
+	info, err := os.Lstat(filepath.Join(result.ArtifactDir, "result.json"))
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+}
+
 func resolveCLINativeBindir(runtimeName, explicit string) (string, error) {
-	runtimeName = valueOr(strings.TrimSpace(runtimeName), valueOr(strings.TrimSpace(os.Getenv("PGWORKBENCH_RUNTIME")), "docker"))
+	runtimeName = resolvedCLIRuntimeName(runtimeName)
+	return resolveNativeBindirForRuntime(runtimeName, explicit)
+}
+
+func resolveCLIRuntimeAndNativeBindir(runtimeName, explicit string) (string, string, error) {
+	runtimeName = resolvedCLIRuntimeName(runtimeName)
+	if runtimeName != "docker" && runtimeName != "native" {
+		return "", "", fmt.Errorf("unsupported runtime %q: expected docker or native", runtimeName)
+	}
+	nativeBindir, err := resolveNativeBindirForRuntime(runtimeName, explicit)
+	if err != nil {
+		return "", "", err
+	}
+	return runtimeName, nativeBindir, nil
+}
+
+func resolvedCLIRuntimeName(runtimeName string) string {
+	return valueOr(strings.TrimSpace(runtimeName), valueOr(strings.TrimSpace(os.Getenv("PGWORKBENCH_RUNTIME")), "docker"))
+}
+
+func resolveNativeBindirForRuntime(runtimeName, explicit string) (string, error) {
 	explicit = strings.TrimSpace(explicit)
 	if runtimeName != "native" {
 		if explicit != "" {

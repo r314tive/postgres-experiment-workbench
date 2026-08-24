@@ -33,14 +33,19 @@ identity.
    bind every row to the linked run and trial; a passed trial also verifies the
    linked primary journal against its byte-identical series mirror.
 10. Docker and native pgbench smoke produce verified series. Deterministic
-    series, history, campaign, import, operation, and counterbalanced A/B
-    artifact and bundle tests pass after relocation and reject their declared
-    tamper matrices. External-driver execution-directory relocation and tamper
-    tests pass their v2 closed-inventory verifier, including missing, extra,
-    changed, mode-drifted, and adapter-invalid runtime-closure files; external
-    adapters may use bounded fake producers at this local contract gate. The A/B
-    gate may use a synthetic producer and does not imply a locally qualified
-    host.
+    series, history, campaign, import, operation, and counterbalanced A/A and
+    A/B artifact and bundle tests pass after relocation and reject their
+    declared tamper matrices. External-driver execution-directory relocation
+    and tamper tests pass their v2 closed-inventory verifier, including missing,
+    extra, changed, mode-drifted, and adapter-invalid runtime-closure files;
+    external adapters may use bounded fake producers at this local contract
+    gate. A synthetic A/A producer proves only this artifact contract; M2.1
+    also requires relocated native and Docker A/A bundles on the same commit.
+    Synthetic A/A and A/B evidence does not imply a locally qualified host.
+    A/A verification must require one identical subject and two distinct trial
+    populations, reconstruct the fixed `AB,BA,...` schedule, reparse effective
+    settings, recompute every diagnostic and terminal status, and keep the
+    conclusion `diagnostic-only` without threshold or decision fields.
     A/B verification must independently reparse every trial's bounded effective
     `pg_settings` source and reject comment-only/equivalent configs, missing or
     transplanted rows, pending restart, server-version mismatch, and within-arm
@@ -154,6 +159,8 @@ The candidate is not v1-ready if any of these remain:
 - an ordinary benchmark series, history, campaign, operation series, imported
   result, external single-trial artifact, or unsigned host snapshot can be
   promoted into a causal performance decision;
+- an A/A result can emit a winner, regression/equivalence verdict, acceptance
+  threshold, or `GO`/`NO-GO` instead of remaining diagnostic-only;
 - a different config path/digest without a stable, applied, cross-arm effective
   `pg_settings` value-and-unit difference can produce an A/B verdict;
 - a native-toolchain A/B verdict survives unequal observed tool versions,

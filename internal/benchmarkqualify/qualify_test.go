@@ -100,6 +100,51 @@ func TestInspectDefaultsToUnqualifiedAndNeverInfersClientPlacement(t *testing.T)
 	}
 }
 
+func TestValidatePolicyRejectsInvalidBoundsAndNonportableTokens(t *testing.T) {
+	minimumCPUs := uint64(1)
+	minimumPercent := 0.0
+	maximumPercent := 100.0
+	maximumLoad := 0.0
+	minimumTemperature := -100.0
+	if err := ValidatePolicy(Policy{
+		Strict:                  true,
+		MinLogicalCPUs:          &minimumCPUs,
+		MinMemoryAvailablePct:   &minimumPercent,
+		MinStorageAvailablePct:  &maximumPercent,
+		MaxLoad1PerCPU:          &maximumLoad,
+		RequiredClocksource:     "tsc-1.0+stable",
+		RequiredGovernor:        "performance",
+		MaxTemperatureCelsius:   &minimumTemperature,
+		RequiredClientPlacement: "same-host",
+	}); err != nil {
+		t.Fatalf("schema-boundary policy failed validation: %v", err)
+	}
+
+	zeroCPUs := uint64(0)
+	overPercent := 100.01
+	negativeLoad := -0.01
+	overTemperature := 250.01
+	tests := []struct {
+		name   string
+		policy Policy
+		want   string
+	}{
+		{name: "zero CPU threshold", policy: Policy{MinLogicalCPUs: &zeroCPUs}, want: "greater than zero"},
+		{name: "percentage above 100", policy: Policy{MinMemoryAvailablePct: &overPercent}, want: "between 0 and 100"},
+		{name: "negative load threshold", policy: Policy{MaxLoad1PerCPU: &negativeLoad}, want: "non-negative"},
+		{name: "temperature above 250", policy: Policy{MaxTemperatureCelsius: &overTemperature}, want: "between -100 and 250"},
+		{name: "governor contains slash", policy: Policy{RequiredGovernor: "cpu/performance"}, want: "portable token"},
+		{name: "unknown client placement", policy: Policy{RequiredClientPlacement: "ambient"}, want: "one of same-host"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if err := ValidatePolicy(test.policy); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("ValidatePolicy() error = %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
 func TestUnavailableStrictObservationFailsClosed(t *testing.T) {
 	probes := linuxFixtureProbes()
 	probes.glob = func(pattern string) ([]string, error) {

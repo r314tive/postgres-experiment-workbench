@@ -38,10 +38,25 @@ type sourceFile struct {
 }
 
 func Create(sourceRoot string, output string, rootName string, epoch time.Time) (Result, error) {
-	return create(sourceRoot, output, rootName, epoch, nil)
+	return createArchive(sourceRoot, output, rootName, epoch, nil, nil)
+}
+
+// CreateWithSourceValidation fixes the source inventory, then invokes validate
+// before writing any archive bytes. Files added after validation are outside
+// that fixed inventory; mutation or removal of an inventoried file is caught by
+// the size and digest checks while it is archived.
+func CreateWithSourceValidation(sourceRoot string, output string, rootName string, epoch time.Time, validate func(string) error) (Result, error) {
+	if validate == nil {
+		return Result{}, fmt.Errorf("release archive source validation callback is required")
+	}
+	return createArchive(sourceRoot, output, rootName, epoch, validate, nil)
 }
 
 func create(sourceRoot string, output string, rootName string, epoch time.Time, beforeArchiveVerify func(string) error) (Result, error) {
+	return createArchive(sourceRoot, output, rootName, epoch, nil, beforeArchiveVerify)
+}
+
+func createArchive(sourceRoot string, output string, rootName string, epoch time.Time, validateSource func(string) error, beforeArchiveVerify func(string) error) (Result, error) {
 	if err := validateRootName(rootName); err != nil {
 		return Result{}, err
 	}
@@ -71,6 +86,11 @@ func create(sourceRoot string, output string, rootName string, epoch time.Time, 
 	}
 	if len(files) == 0 {
 		return Result{}, fmt.Errorf("release archive source is empty")
+	}
+	if validateSource != nil {
+		if err := validateSource(absSource); err != nil {
+			return Result{}, fmt.Errorf("validate fixed release archive source inventory: %w", err)
+		}
 	}
 	absOutput, err = pathguard.PrepareNewOutputOutside(absSource, absOutput, 0o755)
 	if err != nil {

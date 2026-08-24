@@ -16,6 +16,7 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
 	"github.com/r314tive/postgres-experiment-workbench/internal/runartifact"
 	"github.com/r314tive/postgres-experiment-workbench/internal/runstate"
+	"github.com/r314tive/postgres-experiment-workbench/internal/strictjson"
 )
 
 type Result struct {
@@ -362,7 +363,7 @@ func loadVerdictJSON(result *Result, path string) (runstate.Verdict, bool) {
 		return runstate.Verdict{}, false
 	}
 
-	content, err := os.ReadFile(path)
+	content, err := strictjson.ReadFile(path, maxRunVerdictJSONBytes)
 	if err != nil {
 		addIssue(result, "verdict.json read failed: %v", err)
 		return runstate.Verdict{}, false
@@ -842,6 +843,12 @@ func checkVerdictOutcome(result *Result, label string, status string, workloadEx
 }
 
 func checkMetrics(result *Result, path string, required bool, expectedSamples string, timestampRequired bool) *MetricsCoverage {
+	maxBytes := maxRunMetricsBytes
+	maxRecordBytes := maxRunMetricsRecordBytes
+	if timestampRequired {
+		maxBytes = maxBenchmarkMetricsBytes
+		maxRecordBytes = maxBenchmarkRecordBytes
+	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		if os.IsNotExist(err) && !required {
@@ -866,15 +873,25 @@ func checkMetrics(result *Result, path string, required bool, expectedSamples st
 		addIssue(result, "metrics.csv is empty")
 		return nil
 	}
+	if info.Size() > maxBytes {
+		addIssue(result, "metrics.csv exceeds %d bytes", maxBytes)
+		return nil
+	}
 
-	file, err := os.Open(path)
+	file, err := openRunVerifyNoFollow(path)
 	if err != nil {
 		addIssue(result, "metrics.csv read failed: %v", err)
 		return nil
 	}
 	defer file.Close()
+	openedInfo, err := file.Stat()
+	if err != nil || !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
+		addIssue(result, "metrics.csv changed while it was being opened")
+		return nil
+	}
 
-	reader := csv.NewReader(file)
+	bounded := newBoundedCSVReader(file, maxBytes, maxRecordBytes)
+	reader := csv.NewReader(bounded)
 	reader.FieldsPerRecord = -1
 	header, err := reader.Read()
 	if err != nil {
@@ -929,6 +946,14 @@ func checkMetrics(result *Result, path string, required bool, expectedSamples st
 	}
 	if rows == 0 {
 		addIssue(result, "metrics.csv has no samples")
+	}
+	finalInfo, statErr := file.Stat()
+	afterInfo, pathErr := os.Lstat(path)
+	if statErr != nil || pathErr != nil || afterInfo.Mode()&os.ModeSymlink != 0 || !afterInfo.Mode().IsRegular() ||
+		!os.SameFile(openedInfo, finalInfo) || !os.SameFile(finalInfo, afterInfo) ||
+		finalInfo.Mode() != openedInfo.Mode() || afterInfo.Mode() != finalInfo.Mode() ||
+		finalInfo.Size() != openedInfo.Size() || afterInfo.Size() != finalInfo.Size() {
+		addIssue(result, "metrics.csv changed while it was being read")
 	}
 	if expectedSamples != "" {
 		expected, err := strconv.Atoi(expectedSamples)
@@ -1131,7 +1156,7 @@ func checkBundleInventory(result *Result, dir string, manifest runartifact.Env, 
 		addIssue(result, "%s is empty", evidence.BundleInventoryName)
 		return
 	}
-	content, err := os.ReadFile(inventoryPath)
+	content, err := strictjson.ReadFile(inventoryPath, maxRunBundleInventoryBytes)
 	if err != nil {
 		addIssue(result, "%s read failed: %v", evidence.BundleInventoryName, err)
 		return
@@ -1153,37 +1178,15 @@ func checkBundleInventory(result *Result, dir string, manifest runartifact.Env, 
 	if len(inventory.Files) == 0 {
 		addIssue(result, "%s files are empty", evidence.BundleInventoryName)
 	}
+	if len(inventory.Files) > maxRunBundleInventoryFiles {
+		addIssue(result, "%s contains %d files, maximum %d", evidence.BundleInventoryName, len(inventory.Files), maxRunBundleInventoryFiles)
+		return
+	}
 	if runID := manifest.Value("run_id", ""); runID != "" && inventory.RunID != runID {
 		addIssue(result, "%s run_id does not match manifest.env run_id", evidence.BundleInventoryName)
 	}
 
-	actual := make(map[string]os.FileInfo)
-	err = filepath.WalkDir(dir, func(filePath string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() {
-			return nil
-		}
-		rel, relErr := filepath.Rel(dir, filePath)
-		if relErr != nil {
-			return relErr
-		}
-		rel = filepath.ToSlash(rel)
-		if rel == evidence.BundleInventoryName {
-			return nil
-		}
-		info, infoErr := entry.Info()
-		if infoErr != nil {
-			return infoErr
-		}
-		if !info.Mode().IsRegular() {
-			addIssue(result, "%s contains unsupported non-regular path: %s", evidence.BundleInventoryName, rel)
-			return nil
-		}
-		actual[rel] = info
-		return nil
-	})
+	actual, err := scanRunBundleClosure(result, dir, evidence.BundleInventoryName, defaultRunBundleScanLimits)
 	if err != nil {
 		addIssue(result, "%s filesystem scan failed: %v", evidence.BundleInventoryName, err)
 		return

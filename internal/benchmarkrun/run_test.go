@@ -285,7 +285,7 @@ func TestStartSetupFailureLeavesNoFinalOrStagingSeries(t *testing.T) {
 		},
 	})
 	if err == nil || !strings.Contains(err.Error(), "injected setup failure") || execution != nil {
-		t.Fatalf("injected initialization failure did not propagate atomically: execution=%#v err=%v", execution, err)
+		t.Fatalf("injected initialization failure did not fail cleanly: execution=%#v err=%v", execution, err)
 	}
 	parent := filepath.Join(root, "runs", "benchmarks")
 	if _, statErr := os.Lstat(filepath.Join(parent, runID)); !os.IsNotExist(statErr) {
@@ -294,6 +294,36 @@ func TestStartSetupFailureLeavesNoFinalOrStagingSeries(t *testing.T) {
 	staging, globErr := filepath.Glob(filepath.Join(parent, "."+runID+".staging-*"))
 	if globErr != nil || len(staging) != 0 {
 		t.Fatalf("failed initialization left staging debris: paths=%v err=%v", staging, globErr)
+	}
+}
+
+func TestStartDoesNotReplaceConcurrentSeriesReservation(t *testing.T) {
+	root := writeRunCatalog(t, 1, true)
+	plan, err := benchmarkplan.Build(speccatalog.New(root), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runID := "concurrent-series-reservation"
+	target := filepath.Join(root, "runs", "benchmarks", runID)
+	execution, err := Start(root, speccatalog.New(root), plan, Options{
+		Runtime: "docker", RunID: runID, BinaryPath: fakeBenchmarkEngine(t, "no-clobber"),
+		Getenv: func(string) string { return "" },
+		beforeInitialPublish: func(path string) error {
+			if path != target {
+				t.Fatalf("publication hook path = %q, want %q", path, target)
+			}
+			return os.Mkdir(path, 0o755)
+		},
+	})
+	if err == nil || !strings.Contains(err.Error(), "reserve initialized benchmark series") || execution != nil {
+		t.Fatalf("concurrent reservation did not fail closed: execution=%#v err=%v", execution, err)
+	}
+	entries, readErr := os.ReadDir(target)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("concurrent reservation was modified: %v", entries)
 	}
 }
 

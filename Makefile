@@ -47,6 +47,11 @@ BENCHMARK_AB_RUN_ID ?=
 BENCHMARK_AB_RUN ?=
 BENCHMARK_AB_OPTIONS ?=
 BENCHMARK_AB_BUNDLE_OUT ?=
+BENCHMARK_AA_SPEC ?=
+BENCHMARK_AA_RUN_ID ?=
+BENCHMARK_AA_RUN ?=
+BENCHMARK_AA_OPTIONS ?=
+BENCHMARK_AA_BUNDLE_OUT ?=
 BENCHMARK_DRIVER_ID ?=
 BENCHMARK_DRIVER_RUNTIME_ROOT ?=
 BENCHMARK_DRIVER_BINARY ?=
@@ -238,6 +243,11 @@ help:
 	@printf '  %-24s %s\n' 'make benchmark-campaign-verify' 'Verify BENCHMARK_CAMPAIGN artifact'
 	@printf '  %-24s %s\n' 'make benchmark-campaign-verify-bundle' 'Verify an extracted campaign bundle'
 	@printf '  %-24s %s\n' 'make benchmark-campaign-bundle' 'Bundle BENCHMARK_CAMPAIGN and transitive evidence'
+	@printf '  %-24s %s\n' 'make benchmark-aa-run' 'Run qualified counterbalanced A/A calibration'
+	@printf '  %-24s %s\n' 'make benchmark-aa-show' 'Show BENCHMARK_AA_RUN artifact'
+	@printf '  %-24s %s\n' 'make benchmark-aa-verify' 'Verify BENCHMARK_AA_RUN artifact'
+	@printf '  %-24s %s\n' 'make benchmark-aa-verify-bundle' 'Verify an extracted A/A bundle'
+	@printf '  %-24s %s\n' 'make benchmark-aa-bundle' 'Bundle BENCHMARK_AA_RUN and transitive evidence'
 	@printf '  %-24s %s\n' 'make benchmark-ab-run' 'Run qualified counterbalanced A/B protocol'
 	@printf '  %-24s %s\n' 'make benchmark-ab-show' 'Show BENCHMARK_AB_RUN artifact'
 	@printf '  %-24s %s\n' 'make benchmark-ab-verify' 'Verify BENCHMARK_AB_RUN artifact'
@@ -920,6 +930,32 @@ benchmark-campaign-verify-bundle:
 benchmark-campaign-bundle:
 	@test -n "$(BENCHMARK_CAMPAIGN)" || { echo 'Usage: make benchmark-campaign-bundle BENCHMARK_CAMPAIGN=<campaign-id-or-dir> [BENCHMARK_CAMPAIGN_BUNDLE_OUT=generated/campaign.tar.gz]' >&2; exit 2; }
 	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark campaign-bundle "$(BENCHMARK_CAMPAIGN)" $(if $(strip $(BENCHMARK_CAMPAIGN_BUNDLE_OUT)),"$(BENCHMARK_CAMPAIGN_BUNDLE_OUT)",)
+
+.PHONY: benchmark-aa-run
+benchmark-aa-run:
+	@test -n "$(BENCHMARK_AA_SPEC)" || { echo 'Usage: make benchmark-aa-run BENCHMARK_AA_SPEC=<spec> BENCHMARK_AA_OPTIONS="<complete qualification options>"' >&2; exit 2; }
+	@test -n "$(BENCHMARK_AA_OPTIONS)" || { echo 'BENCHMARK_AA_OPTIONS must supply the complete explicit host-qualification policy; see docs/benchmark-aa.md' >&2; exit 2; }
+	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark aa-run --runtime "$(PGWORKBENCH_RUNTIME)" $(if $(strip $(BENCHMARK_AA_RUN_ID)),--run-id "$(BENCHMARK_AA_RUN_ID)",) $(BENCHMARK_AA_OPTIONS) "$(BENCHMARK_AA_SPEC)"
+
+.PHONY: benchmark-aa-show
+benchmark-aa-show:
+	@test -n "$(BENCHMARK_AA_RUN)" || { echo 'Usage: make benchmark-aa-show BENCHMARK_AA_RUN=<aa-id-or-dir>' >&2; exit 2; }
+	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark aa-show "$(BENCHMARK_AA_RUN)"
+
+.PHONY: benchmark-aa-verify
+benchmark-aa-verify:
+	@test -n "$(BENCHMARK_AA_RUN)" || { echo 'Usage: make benchmark-aa-verify BENCHMARK_AA_RUN=<aa-id-or-dir>' >&2; exit 2; }
+	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark aa-verify "$(BENCHMARK_AA_RUN)"
+
+.PHONY: benchmark-aa-verify-bundle
+benchmark-aa-verify-bundle:
+	@test -n "$(BENCHMARK_AA_RUN)" || { echo 'Usage: make benchmark-aa-verify-bundle BENCHMARK_AA_RUN=<extracted-aa-dir>' >&2; exit 2; }
+	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark aa-verify --bundle "$(BENCHMARK_AA_RUN)"
+
+.PHONY: benchmark-aa-bundle
+benchmark-aa-bundle:
+	@test -n "$(BENCHMARK_AA_RUN)" || { echo 'Usage: make benchmark-aa-bundle BENCHMARK_AA_RUN=<aa-id-or-dir> [BENCHMARK_AA_BUNDLE_OUT=generated/aa.tar.gz]' >&2; exit 2; }
+	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark aa-bundle "$(BENCHMARK_AA_RUN)" $(if $(strip $(BENCHMARK_AA_BUNDLE_OUT)),"$(BENCHMARK_AA_BUNDLE_OUT)",)
 
 .PHONY: benchmark-ab-run
 benchmark-ab-run:

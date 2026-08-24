@@ -65,6 +65,11 @@ Current state:
   implemented; the tamper/fault/race matrix passes on supported native and
   cross-build paths. The bundle verifies the local revision chain, not the
   referenced external objects.
+- M2.1 implementation is in progress: the candidate contains versioned A/A
+  protocol, run, and bundle contracts; producer/reader/verifier CLI; paired
+  diagnostics; and deterministic complete-closure bundling. Acceptance is
+  still pending synthetic, native, and Docker relocation gates on one unchanged
+  commit. M2.2 and later M2 work have not started.
 
 ## M0 — publish v0.2.7
 
@@ -194,6 +199,10 @@ The first scientific gap is not another workload. It is proof that the method
 does not invent changes under a known-no-change subject.
 
 ### M2.1 A/A protocol and run
+
+State: implementation in progress; acceptance pending. The contracts and CLI
+below must not be described as a closed milestone until synthetic, native, and
+Docker A/A bundles all verify after relocation on the same candidate commit.
 
 Artifacts:
 
@@ -436,24 +445,32 @@ them as supported.
 - no production-target execution path;
 - no promotion of ordinary series, imports, operation results, or unsigned host
   snapshots into causal decisions;
+- no promotion of A/A diagnostics into an equivalence claim, acceptance
+  threshold, A/B verdict, or release decision;
 - no recovery claim from a workbench baseline;
 - no UI, SaaS control plane, or Kubernetes scheduler before evidence and pilot
   demand justifies them.
 
 ## Next implementation slice
 
-The M1 readers, adapters, and bundle format are implemented. The remaining M1
-work is:
+M2.1 is the active code slice. Before it can close:
 
-1. attach real release records from durable locations;
-2. complete two external pilots, including one scenario authored or modified
-   without maintainer shell access and independently reproduced;
-3. add an adapter that independently verifies remote retention, producer
-   identity, and digest binding;
-4. close M1 with a relocated bundle and independently derived decision.
+1. the zero-effect synthetic producer, independent verifier, deterministic
+   archive, relocation check, and complete tamper/fault matrix must pass;
+2. one native A/A run and bundle must verify after permission-preserving
+   extraction at a different absolute path;
+3. one isolated Docker A/A run and bundle must pass the same relocation gate;
+4. all three paths and the repository checks must name one unchanged full
+   commit.
 
-M2.1 A/A calibration starts after the M1 release and adoption state can be
-retained and independently reverified.
+Until then, roadmap status remains implementation in progress and acceptance
+pending. M2.2 study design and M2.3 randomized scheduling do not start inside
+this slice.
+
+The M1 release/adoption work also remains open: attach durable real records,
+complete two external pilots, add independently authenticated remote-retention
+evidence, and close the evidence chain with a relocated bundle and re-derived
+decision. Parallel M2.1 implementation does not satisfy those adoption gates.
 
 ## Method references
 

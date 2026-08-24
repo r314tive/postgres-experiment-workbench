@@ -80,7 +80,7 @@ func Verify(artifact Artifact) Verification {
 		add("assurance must declare operator-recorded unsigned integrity-only evidence with recorded-content-only verification")
 	}
 	validateSnapshot(add, artifact.Snapshot)
-	if err := validatePolicy(artifact.Policy); err != nil {
+	if err := ValidatePolicy(artifact.Policy); err != nil {
 		add("invalid policy: %v", err)
 	}
 	if artifact.Checks == nil {

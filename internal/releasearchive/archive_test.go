@@ -135,6 +135,46 @@ func TestCreateRejectsTamperedArchiveBeforePublication(t *testing.T) {
 	}
 }
 
+func TestCreateWithSourceValidationFixesInventoryBeforeCallback(t *testing.T) {
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "README.md"), "hello\n", 0o644)
+	output := filepath.Join(t.TempDir(), "release.tar.gz")
+	called := false
+	_, err := CreateWithSourceValidation(root, output, "release", time.Unix(1, 0).UTC(), func(source string) error {
+		called = true
+		return os.WriteFile(filepath.Join(source, "late.txt"), []byte("late\n"), 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !called {
+		t.Fatal("source validation callback was not called")
+	}
+	file, err := os.Open(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	gzipReader, err := gzip.NewReader(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gzipReader.Close()
+	tarReader := tar.NewReader(gzipReader)
+	for {
+		header, err := tarReader.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasSuffix(header.Name, "/late.txt") {
+			t.Fatal("file added after fixed source inventory was archived")
+		}
+	}
+}
+
 func TestCreateNeverReplacesExistingOutput(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, filepath.Join(root, "README.md"), "hello\n", 0o644)

@@ -32,7 +32,11 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/strictjson"
 )
 
-const maxBenchmarkSeriesBytes = 64 << 20
+const (
+	maxBenchmarkSeriesBytes = 64 << 20
+	maxPhaseJournalBytes    = 1 << 20
+	directoryReadBatchSize  = 64
+)
 
 type VerifyResult struct {
 	Dir    string               `json:"dir"`
@@ -189,7 +193,7 @@ func Verify(root string, input string) (VerifyResult, error) {
 
 	var plan benchmarkplan.Plan
 	planValid := false
-	if err := decodeStrict(filepath.Join(dir, "plan.json"), &plan); err != nil {
+	if err := decodeStrictBounded(filepath.Join(dir, "plan.json"), maxBenchmarkSeriesBytes, &plan); err != nil {
 		addIssue(&result, "plan.json parse failed: %v", err)
 	} else {
 		result.Plan = &plan
@@ -327,7 +331,7 @@ func checkScenarioPackInventory(result *VerifyResult, dir string, series benchma
 		addIssue(result, "scenario-pack inventory file digest does not match result.json")
 	}
 	var inventory benchmarkrun.ScenarioPackInventory
-	if err := decodeStrict(path, &inventory); err != nil {
+	if err := decodeStrictBounded(path, maxBenchmarkSeriesBytes, &inventory); err != nil {
 		addIssue(result, "scenario-pack inventory parse failed: %v", err)
 		return
 	}
@@ -344,7 +348,7 @@ func checkScenarioPackInventory(result *VerifyResult, dir string, series benchma
 }
 
 func checkSummary(result *VerifyResult, dir string, series benchmarkrun.Series) {
-	content, err := os.ReadFile(filepath.Join(dir, "summary.md"))
+	content, err := strictjson.ReadFile(filepath.Join(dir, "summary.md"), maxBenchmarkSeriesBytes)
 	if err != nil {
 		addIssue(result, "summary.md cannot be read: %v", err)
 		return
@@ -355,12 +359,14 @@ func checkSummary(result *VerifyResult, dir string, series benchmarkrun.Series) 
 }
 
 func checkTrialInventory(result *VerifyResult, dir string, series benchmarkrun.Series) {
-	entries, err := os.ReadDir(filepath.Join(dir, "trials"))
+	entries, complete, err := readDirectoryEntriesBounded(filepath.Join(dir, "trials"), len(series.Trials))
 	if err != nil {
 		addIssue(result, "trials directory cannot be read: %v", err)
 		return
 	}
-	if len(entries) != len(series.Trials) {
+	if !complete {
+		addIssue(result, "trials directory has more than %d entries, want %d", len(entries), len(series.Trials))
+	} else if len(entries) != len(series.Trials) {
 		addIssue(result, "trials directory has %d entries, want %d", len(entries), len(series.Trials))
 	}
 	expected := make(map[string]struct{}, len(series.Trials))
@@ -486,53 +492,122 @@ func checkProtocolCapsule(result *VerifyResult, seriesDir string, plan benchmark
 	if plan.WorkloadScript != "" {
 		expected[plan.WorkloadScript] = plan.WorkloadScriptDigest
 	}
-	seen := make(map[string]struct{}, len(expected))
-	walkErr := filepath.WalkDir(capsuleRoot, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		relative, err := filepath.Rel(capsuleRoot, path)
-		if err != nil {
-			return err
-		}
-		if relative == "." {
-			return nil
-		}
-		relative = filepath.ToSlash(relative)
-		if entry.Type()&os.ModeSymlink != 0 {
-			addIssue(result, "immutable protocol capsule contains symlink: %s", relative)
-			if entry.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if entry.IsDir() {
-			return nil
-		}
-		want, ok := expected[relative]
-		if !ok {
-			addIssue(result, "immutable protocol capsule contains unexpected file: %s", relative)
-			return nil
-		}
-		if !entry.Type().IsRegular() {
-			addIssue(result, "immutable protocol capsule input is not a regular file: %s", relative)
-			return nil
-		}
-		digest, digestErr := evidence.DigestFile(path)
-		if digestErr != nil || digest != want {
-			addIssue(result, "immutable protocol capsule digest mismatch: %s", relative)
-		}
-		seen[relative] = struct{}{}
-		return nil
-	})
-	if walkErr != nil {
-		addIssue(result, "immutable protocol capsule cannot be inspected: %v", walkErr)
-	}
+	seen := inspectProtocolCapsule(result, capsuleRoot, expected)
 	for relative := range expected {
 		if _, ok := seen[relative]; !ok {
 			addIssue(result, "immutable protocol capsule input is missing: %s", relative)
 		}
 	}
+}
+
+type capsuleEntryKind uint8
+
+const (
+	capsuleFile capsuleEntryKind = iota
+	capsuleDirectory
+)
+
+// inspectProtocolCapsule derives the complete directory closure from the small
+// fixed set of protocol inputs. Each directory is read only through its exact
+// expected child count plus a bounded overflow probe, so an invalid directory
+// flood cannot force filepath.WalkDir to enumerate or allocate for the flood.
+func inspectProtocolCapsule(result *VerifyResult, capsuleRoot string, expected map[string]string) map[string]struct{} {
+	children := map[string]map[string]capsuleEntryKind{".": {}}
+	for relative := range expected {
+		if !evidence.IsPortablePath(relative) {
+			addIssue(result, "immutable protocol capsule input path is not portable: %s", relative)
+			continue
+		}
+		parts := strings.Split(relative, "/")
+		parent := "."
+		for index, name := range parts {
+			kind := capsuleDirectory
+			if index == len(parts)-1 {
+				kind = capsuleFile
+			}
+			if previous, exists := children[parent][name]; exists && previous != kind {
+				addIssue(result, "immutable protocol capsule path collision: %s", relative)
+				break
+			}
+			children[parent][name] = kind
+			if kind == capsuleDirectory {
+				if parent == "." {
+					parent = name
+				} else {
+					parent += "/" + name
+				}
+				if children[parent] == nil {
+					children[parent] = map[string]capsuleEntryKind{}
+				}
+			}
+		}
+	}
+
+	directories := make([]string, 0, len(children))
+	for relative := range children {
+		directories = append(directories, relative)
+	}
+	sort.Strings(directories)
+	seen := make(map[string]struct{}, len(expected))
+	for _, directory := range directories {
+		path := capsuleRoot
+		if directory != "." {
+			var err error
+			path, err = safeExistingJoin(capsuleRoot, directory)
+			if err != nil {
+				addIssue(result, "immutable protocol capsule cannot inspect directory %s: %v", directory, err)
+				continue
+			}
+		}
+		entries, complete, err := readDirectoryEntriesBounded(path, len(children[directory]))
+		if err != nil {
+			addIssue(result, "immutable protocol capsule cannot inspect directory %s: %v", directory, err)
+			continue
+		}
+		if !complete {
+			addIssue(result, "immutable protocol capsule directory %s contains more than %d entries", directory, len(children[directory]))
+		}
+		for _, entry := range entries {
+			relative := entry.Name()
+			if directory != "." {
+				relative = directory + "/" + entry.Name()
+			}
+			kind, known := children[directory][entry.Name()]
+			info, infoErr := entry.Info()
+			if infoErr != nil {
+				addIssue(result, "immutable protocol capsule cannot inspect input: %s", relative)
+				continue
+			}
+			if info.Mode()&os.ModeSymlink != 0 {
+				addIssue(result, "immutable protocol capsule contains symlink: %s", relative)
+				continue
+			}
+			if !known {
+				if info.IsDir() {
+					addIssue(result, "immutable protocol capsule contains unexpected directory: %s", relative)
+				} else {
+					addIssue(result, "immutable protocol capsule contains unexpected file: %s", relative)
+				}
+				continue
+			}
+			if kind == capsuleDirectory {
+				if !info.IsDir() {
+					addIssue(result, "immutable protocol capsule directory is not a directory: %s", relative)
+				}
+				continue
+			}
+			if !info.Mode().IsRegular() {
+				addIssue(result, "immutable protocol capsule input is not a regular file: %s", relative)
+				continue
+			}
+			digest, digestErr := evidence.DigestFile(filepath.Join(capsuleRoot, filepath.FromSlash(relative)))
+			if digestErr != nil || digest != expected[relative] {
+				addIssue(result, "immutable protocol capsule digest mismatch: %s", relative)
+			}
+			seen[relative] = struct{}{}
+		}
+	}
+	return seen
 }
 
 func checkSnapshotDigest(result *VerifyResult, path string, label string, expected string) {
@@ -620,7 +695,7 @@ func checkTrial(result *VerifyResult, artifactRoot string, seriesDir string, num
 	}
 	trialPath := filepath.Join(seriesDir, "trials", fmt.Sprintf("%03d.json", number))
 	var onDisk benchmarkrun.Trial
-	if err := decodeStrict(trialPath, &onDisk); err != nil {
+	if err := decodeTrialStrictBounded(trialPath, &onDisk); err != nil {
 		addIssue(result, "trial %d artifact parse failed: %v", number, err)
 	} else {
 		left, _ := json.Marshal(trial)
@@ -760,7 +835,7 @@ func checkPhaseTimeline(result *VerifyResult, runDir string, seriesDir string, n
 		addIssue(result, "trial %d benchmark phase series mirror is missing or unsafe", number)
 		return
 	}
-	mirror, err := os.ReadFile(mirrorPath)
+	mirror, err := strictjson.ReadFile(mirrorPath, maxPhaseJournalBytes)
 	if err != nil {
 		addIssue(result, "trial %d benchmark phase series mirror cannot be opened", number)
 		return
@@ -781,7 +856,7 @@ func checkPhaseTimeline(result *VerifyResult, runDir string, seriesDir string, n
 			addIssue(result, "trial %d linked benchmark phase journal has non-canonical path", number)
 		}
 		if primaryPath, ok := checkArtifactRef(result, runDir, number, "phase journal", *trial.PhaseJournal); ok {
-			primary, readErr := os.ReadFile(primaryPath)
+			primary, readErr := strictjson.ReadFile(primaryPath, maxPhaseJournalBytes)
 			if readErr != nil {
 				addIssue(result, "trial %d linked benchmark phase journal cannot be read", number)
 			} else {
@@ -1219,7 +1294,7 @@ func checkSeriesEnvironment(result *VerifyResult, dir string, series benchmarkru
 		return
 	}
 	var onDisk benchmarkrun.Environment
-	if err := decodeStrict(path, &onDisk); err != nil {
+	if err := decodeStrictBounded(path, maxBenchmarkSeriesBytes, &onDisk); err != nil {
 		addIssue(result, "environment.json parse failed: %v", err)
 		return
 	}
@@ -1462,12 +1537,11 @@ type runRow struct {
 }
 
 func readRunsTSV(path string) ([]runRow, error) {
-	file, err := os.Open(path)
+	content, err := strictjson.ReadFile(path, maxBenchmarkSeriesBytes)
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
-	reader := csv.NewReader(file)
+	reader := csv.NewReader(bytes.NewReader(content))
 	reader.Comma = '\t'
 	records, err := reader.ReadAll()
 	if err != nil {
@@ -1488,6 +1562,72 @@ func readRunsTSV(path string) ([]runRow, error) {
 		rows = append(rows, runRow{Trial: trial, RunID: record[1], Status: record[2], PrimaryValue: record[3], RunRef: record[4]})
 	}
 	return rows, nil
+}
+
+// readDirectoryEntriesBounded returns at most maxExpected+2 entries. complete
+// reports whether that slice is the complete directory. The extra entry keeps
+// legacy exact-count diagnostics for a single unexpected entry; the second is
+// only an overflow probe and prevents an invalid directory flood from being
+// fully materialized by os.ReadDir.
+func readDirectoryEntriesBounded(directory string, maxExpected int) ([]os.DirEntry, bool, error) {
+	if maxExpected < 0 {
+		return nil, false, fmt.Errorf("negative expected directory entry count")
+	}
+	pathInfo, err := os.Lstat(directory)
+	if err != nil {
+		return nil, false, err
+	}
+	if pathInfo.Mode()&os.ModeSymlink != 0 || !pathInfo.IsDir() {
+		return nil, false, fmt.Errorf("path is not a non-symlink directory")
+	}
+	file, err := openArtifactNoFollow(directory)
+	if err != nil {
+		return nil, false, err
+	}
+	defer file.Close()
+	openedInfo, err := file.Stat()
+	if err != nil {
+		return nil, false, err
+	}
+	if !openedInfo.IsDir() || !os.SameFile(pathInfo, openedInfo) {
+		return nil, false, fmt.Errorf("directory changed while it was being opened")
+	}
+	finish := func(entries []os.DirEntry, complete bool) ([]os.DirEntry, bool, error) {
+		terminal, statErr := file.Stat()
+		after, pathErr := os.Lstat(directory)
+		if statErr != nil || pathErr != nil || !terminal.IsDir() || terminal.Mode() != openedInfo.Mode() ||
+			after.Mode()&os.ModeSymlink != 0 || !after.IsDir() || after.Mode() != terminal.Mode() ||
+			!os.SameFile(openedInfo, terminal) || !os.SameFile(terminal, after) {
+			return nil, false, fmt.Errorf("directory changed while it was being read")
+		}
+		return entries, complete, nil
+	}
+
+	limit := maxExpected + 1
+	entries := make([]os.DirEntry, 0, min(limit, directoryReadBatchSize))
+	for len(entries) < limit {
+		want := min(directoryReadBatchSize, limit-len(entries))
+		batch, readErr := file.ReadDir(want)
+		entries = append(entries, batch...)
+		if readErr == io.EOF {
+			return finish(entries, true)
+		}
+		if readErr != nil {
+			return nil, false, readErr
+		}
+	}
+
+	probe, readErr := file.ReadDir(1)
+	if readErr == io.EOF {
+		return finish(entries, true)
+	}
+	if readErr != nil {
+		return nil, false, readErr
+	}
+	if len(probe) != 0 {
+		entries = append(entries, probe[0])
+	}
+	return finish(entries, false)
 }
 
 func inferArtifactRoot(root string, seriesDir string) string {
@@ -1523,7 +1663,30 @@ func decodeStrict(path string, value any) error {
 		return err
 	}
 	defer file.Close()
-	decoder := json.NewDecoder(file)
+	return decodeStrictReader(file, value)
+}
+
+func decodeStrictBounded(path string, maxBytes int64, value any) error {
+	content, err := strictjson.ReadFile(path, maxBytes)
+	if err != nil {
+		return err
+	}
+	return strictjson.ParseRequired(content, value)
+}
+
+func decodeTrialStrictBounded(path string, value *benchmarkrun.Trial) error {
+	content, err := strictjson.ReadFile(path, maxBenchmarkSeriesBytes)
+	if err != nil {
+		return err
+	}
+	if err := strictjson.ParseAllowNull(content, value); err != nil {
+		return err
+	}
+	return rejectUnexpectedBenchmarkNulls(content, "$.trials[]", "$")
+}
+
+func decodeStrictReader(reader io.Reader, value any) error {
+	decoder := json.NewDecoder(reader)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(value); err != nil {
 		return err

@@ -144,16 +144,20 @@ the table makes that storage boundary explicit.
 | `pgworkbench.pgbench-log-result/v1` | [`benchmark-pgbench-log-result.schema.json`](../schemas/benchmark-pgbench-log-result.schema.json) | `trials/NNN.json` under `transaction_log`; parsed from all linked plain worker logs |
 | `pgworkbench.benchmark-postgres-metrics/v2` | [`benchmark-postgres-metrics.schema.json`](../schemas/benchmark-postgres-metrics.schema.json) | mandatory `trials/NNN.json` subdocument for a passed trial; independently derived from linked `metrics.csv`, the declared collector interval, and protocol-v2 reset/timing controls over the measure window |
 | `pgworkbench.benchmark-phase-timeline/v3` | [`benchmark-phase-timeline.schema.json`](../schemas/benchmark-phase-timeline.schema.json) | mandatory in new `trials/NNN.json`; normalized from the linked run's eleven-row `artifacts/benchmark/phases.tsv`, whose run/trial-bound rows must byte-match `driver-logs/trial-NNN-phases.tsv`; the parser retains read/verify compatibility for legacy v1/v2 timelines |
-| `pgworkbench.benchmark-effective-settings/v1` | [`benchmark-effective-settings.schema.json`](../schemas/benchmark-effective-settings.schema.json) | A/B-only `trials/NNN.json` subdocument; independently re-derived from the linked run's narrow `artifacts/benchmark/effective-pg-settings.tsv` inside the prepare phase |
+| `pgworkbench.benchmark-effective-settings/v1` | [`benchmark-effective-settings.schema.json`](../schemas/benchmark-effective-settings.schema.json) | paired A/A and A/B `trials/NNN.json` subdocument; independently re-derived from the linked run's narrow `artifacts/benchmark/effective-pg-settings.tsv` inside the prepare phase |
 | `pgworkbench.benchmark-trial/v1` | [`benchmark-trial.schema.json`](../schemas/benchmark-trial.schema.json) | `trials/NNN.json` |
 | `pgworkbench.benchmark-environment/v1` | [`benchmark-environment.schema.json`](../schemas/benchmark-environment.schema.json) | `environment.json` after at least one valid trial establishes the series environment |
 | `pgworkbench.benchmark-scenario-pack/v1` | [`benchmark-scenario-pack.schema.json`](../schemas/benchmark-scenario-pack.schema.json) | pack-bound series `protocol/scenario-pack.json`; portable full file inventory whose exact bytes and independently recomputed pack digest are bound from `result.json` |
-| `pgworkbench.native-toolchain/v1` | [`native-toolchain.schema.json`](../schemas/native-toolchain.schema.json) | native ordinary-benchmark and operation series `protocol/native-toolchain/manifest.json`, plus A/B v3 `toolchains/<role>/manifest.json`; an A/B-linked ordinary series keeps its own canonical series-local snapshot in addition to the arm-level binding. Each manifest binds an identity-only snapshot of seven native PostgreSQL executables and their observed versions; adjacent installation/system dependencies and source/build provenance remain unattested |
+| `pgworkbench.native-toolchain/v1` | [`native-toolchain.schema.json`](../schemas/native-toolchain.schema.json) | native ordinary-benchmark and operation series `protocol/native-toolchain/manifest.json`, A/A `toolchain/manifest.json`, and A/B v3 `toolchains/<role>/manifest.json`; each linked ordinary series also keeps its canonical series-local snapshot. Every manifest binds an identity-only snapshot of seven native PostgreSQL executables and their observed versions; adjacent installation/system dependencies and source/build provenance remain unattested |
 | `pgworkbench.benchmark-series/v1` | [`benchmark-series.schema.json`](../schemas/benchmark-series.schema.json) | `result.json` |
 | `pgworkbench.benchmark-series/v2` | [`benchmark-series.schema.json`](../schemas/benchmark-series.schema.json) | PgBouncer-target `result.json`; requires the runner-owned published PgBouncer port, while direct-PostgreSQL producers remain exact v1 and omit the inactive field |
 | `pgworkbench.benchmark-comparison/v1` | [`benchmark-comparison.schema.json`](../schemas/benchmark-comparison.schema.json) | `benchmark compare --json` output; not persisted automatically |
 | `pgworkbench.benchmark-bundle/v1` | [`benchmark-bundle-inventory.schema.json`](../schemas/benchmark-bundle-inventory.schema.json) | `benchmark-bundle.json` at the extracted bundle root |
 | `pgworkbench.benchmark-host-qualification/v1` | [`benchmark-host-qualification.schema.json`](../schemas/benchmark-host-qualification.schema.json) | standalone `benchmark host-inspect --output` artifact; unsigned and operator-recorded |
+| `pgworkbench.benchmark-aa-protocol/v1` | [`benchmark-aa-protocol.schema.json`](../schemas/benchmark-aa-protocol.schema.json) | `runs/benchmark-aa/<id>/protocol.json`; binds one unchanged subject, two replication roles, the fixed `AB,BA,...` schedule, strict qualification, and decision-free diagnostics |
+| `pgworkbench.benchmark-aa-run/v1` | [`benchmark-aa-run.schema.json`](../schemas/benchmark-aa-run.schema.json) | `runs/benchmark-aa/<id>/result.json`; embeds reconstructed blocks, bookend/settings assessments, diagnostic results, and the permanent `diagnostic-only` conclusion |
+| `pgworkbench.benchmark-aa-source-closure/v1` | nested in [`benchmark-aa-run.schema.json`](../schemas/benchmark-aa-run.schema.json) | required compact A/A result commitment binding root/file/directory counts, total bytes, and a streamed canonical tree digest over both arm series plus every distinct linked run; the detailed list remains in the bundle inventory, and live private modes normalize to portable bundle modes |
+| `pgworkbench.benchmark-aa-bundle/v1` | [`benchmark-aa-bundle-inventory.schema.json`](../schemas/benchmark-aa-bundle-inventory.schema.json) | `benchmark-aa-bundle.json` at the extracted A/A bundle root |
 | `pgworkbench.benchmark-ab-protocol/v3` | [`benchmark-ab-protocol.schema.json`](../schemas/benchmark-ab-protocol.schema.json) | `runs/benchmark-ab/<id>/protocol.json`; binds `pg_config` or the bounded native executable-byte-set subject plus the assigned-GUC parser/source contract |
 | `pgworkbench.benchmark-ab-run/v3` | [`benchmark-ab-run.schema.json`](../schemas/benchmark-ab-run.schema.json) | `runs/benchmark-ab/<id>/result.json`; includes independently derived per-arm effective-settings assessment |
 | `pgworkbench.benchmark-ab-bundle/v1` | [`benchmark-ab-bundle-inventory.schema.json`](../schemas/benchmark-ab-bundle-inventory.schema.json) | `benchmark-ab-bundle.json` at the extracted A/B bundle root |
@@ -321,6 +325,16 @@ pgworkbench benchmark host-inspect --output host-qualification.json \
   --client-placement same-host
 pgworkbench benchmark host-verify --json host-qualification.json
 
+# Execute one unchanged subject through two fresh roles in a fixed AB,BA
+# schedule. The complete strict options are listed in benchmark-aa.md.
+pgworkbench benchmark aa-run [options] <benchmark>
+pgworkbench benchmark aa-show --json <aa-run-id>
+pgworkbench benchmark aa-verify --json <aa-run-id>
+pgworkbench benchmark aa-bundle \
+  <aa-run-id> generated/benchmark-aa.tar.gz
+pgworkbench benchmark aa-verify --json --bundle \
+  <extracted-root>/runs/benchmark-aa/<aa-run-id>
+
 # Execute two fresh series in a predeclared AB/BA schedule. The complete strict
 # qualification and analysis options are listed in benchmark-ab.md.
 pgworkbench benchmark ab-run [options] \
@@ -408,7 +422,7 @@ runs/<series-id>-t001/
 │       └── <plain worker logs>
 ├── artifacts/benchmark/
 │   ├── phases.tsv                     (primary run/trial-bound journal)
-│   ├── effective-pg-settings.tsv      (counterbalanced A/B trials only)
+│   ├── effective-pg-settings.tsv      (paired A/A and A/B trials only)
 │   └── controls/                      (protocol v2 only)
 │       ├── cache-state.{json,tsv}
 │       ├── statistics-reset.{json,tsv}
@@ -426,9 +440,10 @@ source paths. `result.json` is the authoritative series document. `runs.tsv`
 and `summary.md` are human-oriented indexes, while each trial JSON binds the
 linked experiment run, final summary, raw transaction logs, normalization
 result, normalized phase timeline, validity status/reasons, primary metric, and
-the bounded environment digest when that trial established one. A/B trials also
-bind a normalized `effective_settings` record to the exact raw TSV, A/B
-protocol digest, trial identity, server version, and prepare-phase journal.
+the bounded environment digest when that trial established one. Paired A/A and
+A/B trials also bind a normalized `effective_settings` record to the exact raw
+TSV, paired-protocol digest, trial identity, server version, and prepare-phase
+journal.
 
 When scenario-pack identity is configured, `result.json.scenario_pack` binds the
 pack id/version/content digest, the canonical inventory reference, and the exact
@@ -489,6 +504,48 @@ the exact nominal interval; metrics normalization permits only one separately
 identified untimed terminal boundary sample. These checks
 remain unsigned local evidence, and the cache artifact covers PostgreSQL
 shared-buffer residency rather than the OS page cache.
+
+### Counterbalanced A/A closure
+
+An A/A run lives under `runs/benchmark-aa/<id>/` and references two fresh
+ordinary series under `runs/benchmarks/<id>-a/` and
+`runs/benchmarks/<id>-b/`. The verifier reopens both series and their linked
+runs, reconstructs the fixed `AB,BA,...` blocks, re-parses every narrow
+effective `pg_settings` source, checks cross-arm equality, verifies the strict
+qualification bookends, and recomputes dispersion, confidence-interval width,
+order contrast, time trend, missingness, and terminal status. It cannot derive
+a threshold, winner, A/B verdict, or `GO`; `conclusion` stays
+`diagnostic-only`.
+
+`aa-bundle` captures the A/A directory, both series, and every distinct linked
+experiment run. The inventory binds sorted portable file and directory paths,
+exact file sizes and SHA-256 digests, normalized modes, explicit file and
+directory counts, both series result digests, the A/A result digest, and a
+canonical tree digest over both entry sets. Empty directories are retained.
+
+```text
+pgworkbench-benchmark-aa-<id>/
+├── benchmark-aa-bundle.json
+└── runs/
+    ├── benchmark-aa/<id>/...
+    ├── benchmarks/<id>-a/...
+    ├── benchmarks/<id>-b/...
+    └── <all distinct linked experiment runs>/...
+```
+
+Bundle files are `0644` and directories are `0755`. Preserve those modes when
+extracting under a restrictive umask, then verify from the relocated path:
+
+```bash
+mkdir relocated-aa
+tar -xpzf generated/benchmark-aa.tar.gz -C relocated-aa
+pgworkbench benchmark aa-verify --json --bundle \
+  relocated-aa/pgworkbench-benchmark-aa-<id>/runs/benchmark-aa/<id>
+```
+
+Required-inventory verification rejects missing, changed, duplicate, unlisted,
+mode-drifted, symlinked, hard-linked, or non-regular files, and extra or missing
+directories. The complete contract is in [benchmark-aa.md](benchmark-aa.md).
 
 ### Counterbalanced A/B closure
 

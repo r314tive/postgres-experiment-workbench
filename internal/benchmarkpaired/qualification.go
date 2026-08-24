@@ -48,7 +48,7 @@ func AssessQualification(contract QualificationContract, before, after benchmark
 	}
 	beforeTime, beforeErr := time.Parse(time.RFC3339Nano, before.RecordedAt)
 	afterTime, afterErr := time.Parse(time.RFC3339Nano, after.RecordedAt)
-	if beforeErr == nil && afterErr == nil && afterTime.Sub(beforeTime) > time.Duration(contract.MaxBookendGapSeconds)*time.Second {
+	if beforeErr == nil && afterErr == nil && intervalExceedsWholeSeconds(beforeTime, afterTime, contract.MaxBookendGapSeconds) {
 		add("qualification bookend interval exceeds protocol maximum")
 	}
 	first, last, ok := trialInterval(arms...)
@@ -64,6 +64,17 @@ func AssessQualification(contract QualificationContract, before, after benchmark
 	}
 	assessment.Reasons = uniqueSorted(assessment.Reasons)
 	return assessment
+}
+
+// intervalExceedsWholeSeconds compares an RFC3339 interval without converting
+// the caller's second bound to time.Duration. The conversion overflows for
+// otherwise valid int64 values above roughly 292 years.
+func intervalExceedsWholeSeconds(before, after time.Time, maximum int64) bool {
+	if !after.After(before) {
+		return false
+	}
+	seconds := after.Unix() - before.Unix()
+	return seconds > maximum || seconds == maximum && after.Nanosecond() > before.Nanosecond()
 }
 
 func trialInterval(arms ...SeriesArm) (time.Time, time.Time, bool) {

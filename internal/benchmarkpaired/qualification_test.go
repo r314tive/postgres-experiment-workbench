@@ -3,6 +3,7 @@ package benchmarkpaired
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkphase"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkqualify"
@@ -64,6 +65,19 @@ func TestAssessQualificationAppliesProtocolAndTemporalContract(t *testing.T) {
 	assessment = AssessQualification(contract, before, earlyAfter, SeriesArm{Role: "arm_a", Series: series})
 	if !pairedReasonContains(assessment.Reasons, "after qualification does not follow") {
 		t.Fatalf("missing temporal coverage reason: %v", assessment.Reasons)
+	}
+}
+
+func TestIntervalExceedsWholeSecondsDoesNotOverflow(t *testing.T) {
+	before := time.Date(2026, 8, 12, 0, 0, 0, 0, time.UTC)
+	if intervalExceedsWholeSeconds(before, before.Add(10*time.Minute), 9_223_372_037) {
+		t.Fatal("large whole-second bound overflowed")
+	}
+	if intervalExceedsWholeSeconds(before, before.Add(10*time.Minute), 600) {
+		t.Fatal("exact whole-second boundary was rejected")
+	}
+	if !intervalExceedsWholeSeconds(before, before.Add(10*time.Minute+time.Nanosecond), 600) {
+		t.Fatal("sub-second excess was accepted")
 	}
 }
 

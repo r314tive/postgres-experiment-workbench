@@ -365,14 +365,19 @@ func Start(root string, catalog speccatalog.Catalog, plan benchmarkplan.Plan, op
 	} else if !os.IsNotExist(statErr) {
 		return nil, statErr
 	}
-	stagingDir, err := os.MkdirTemp(runParent, "."+runID+".staging-")
-	if err != nil {
-		return nil, fmt.Errorf("create benchmark staging directory: %w", err)
+	if options.beforeInitialPublish != nil {
+		if err := options.beforeInitialPublish(runDir); err != nil {
+			return nil, fmt.Errorf("benchmark initial publication hook: %w", err)
+		}
 	}
-	stagingOwned := true
+	if err := os.Mkdir(runDir, 0o755); err != nil {
+		return nil, fmt.Errorf("reserve initialized benchmark series: %w", err)
+	}
+	reservedDir := runDir
+	reservationOwned := true
 	defer func() {
-		if stagingOwned {
-			_ = os.RemoveAll(stagingDir)
+		if reservationOwned {
+			_ = os.RemoveAll(reservedDir)
 		}
 	}()
 	if toolchainSnapshotRequired {
@@ -383,7 +388,7 @@ func Start(root string, catalog speccatalog.Catalog, plan benchmarkplan.Plan, op
 		if installation.Manifest.Digest != options.NativeToolchainDigest {
 			return nil, fmt.Errorf("native toolchain byte identity changed before snapshot")
 		}
-		if snapshotErr := nativetoolchain.Snapshot(installation, filepath.Join(stagingDir, "protocol", "native-toolchain")); snapshotErr != nil {
+		if snapshotErr := nativetoolchain.Snapshot(installation, filepath.Join(reservedDir, "protocol", "native-toolchain")); snapshotErr != nil {
 			return nil, fmt.Errorf("snapshot native toolchain: %w", snapshotErr)
 		}
 	}
@@ -448,10 +453,10 @@ func Start(root string, catalog speccatalog.Catalog, plan benchmarkplan.Plan, op
 			InventoryDigest: inventoryDigest,
 		}
 	}
-	if err := snapshotEngineBinary(engine, filepath.Join(stagingDir, filepath.FromSlash(EngineBinarySeriesRef))); err != nil {
+	if err := snapshotEngineBinary(engine, filepath.Join(reservedDir, filepath.FromSlash(EngineBinarySeriesRef))); err != nil {
 		return nil, fmt.Errorf("snapshot benchmark engine binary: %w", err)
 	}
-	capsuleRoot, err := snapshotProtocolInputs(root, stagingDir, plan)
+	capsuleRoot, err := snapshotProtocolInputs(root, reservedDir, plan)
 	if err != nil {
 		return nil, err
 	}
@@ -464,30 +469,19 @@ func Start(root string, catalog speccatalog.Catalog, plan benchmarkplan.Plan, op
 		return nil, fmt.Errorf("immutable benchmark input capsule changed the typed protocol identity")
 	}
 	if packInventory != nil {
-		if err := writeJSON(filepath.Join(stagingDir, filepath.FromSlash(ScenarioPackInventoryRef)), packInventory); err != nil {
+		if err := writeJSON(filepath.Join(reservedDir, filepath.FromSlash(ScenarioPackInventoryRef)), packInventory); err != nil {
 			return nil, fmt.Errorf("retain scenario-pack inventory: %w", err)
 		}
 	}
-	if err := writeJSON(filepath.Join(stagingDir, "plan.json"), portablePlan(plan)); err != nil {
+	if err := writeJSON(filepath.Join(reservedDir, "plan.json"), portablePlan(plan)); err != nil {
 		return nil, err
 	}
-	if options.beforeInitialPublish != nil {
-		if err := options.beforeInitialPublish(stagingDir); err != nil {
-			return nil, fmt.Errorf("benchmark initial publication hook: %w", err)
-		}
-	}
-	if err := os.Rename(stagingDir, runDir); err != nil {
-		return nil, fmt.Errorf("publish initialized benchmark series: %w", err)
-	}
-	stagingOwned = false
 	finalCapsuleRoot := filepath.Join(runDir, "protocol", "capsule")
 	finalCapsulePlan, err := benchmarkplan.Build(speccatalog.New(finalCapsuleRoot), plan.Spec)
 	if err != nil {
-		if rollbackErr := os.Rename(runDir, stagingDir); rollbackErr == nil {
-			stagingOwned = true
-		}
 		return nil, fmt.Errorf("reload published immutable benchmark capsule: %w", err)
 	}
+	reservationOwned = false
 	execution := &Execution{root: root, catalog: speccatalog.New(finalCapsuleRoot), plan: finalCapsulePlan, options: options, series: series, scenarioPack: packInventory, engine: engine}
 	return execution, nil
 }

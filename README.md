@@ -100,12 +100,15 @@ from the linked `metrics.csv`; a reset, counter decrease, database drift, or
 coverage gap invalidates the trial instead of silently producing a delta.
 
 The benchmark layer uses closed, versioned JSON Schema contracts, including
-counterbalanced A/B, descriptive history/campaign, normalized PostgreSQL
-sampler, and offline-import evidence. Every portable bundle has an explicit
-inventory and a relocated verification mode.
+counterbalanced A/A calibration, counterbalanced A/B, descriptive
+history/campaign, normalized PostgreSQL sampler, and offline-import evidence.
+Every portable bundle has an explicit inventory and a relocated verification
+mode. M2.1 remains open until the synthetic, native, and Docker A/A relocation
+gates all pass on one commit.
 
-Ordinary benchmark series initialization is published atomically and retains
-the exact engine binary. Native runs additionally snapshot the selected
+Ordinary benchmark series initialization exclusively reserves its final
+directory before writing protocol inputs and retains the exact engine binary.
+Native runs additionally snapshot the selected
 PostgreSQL toolchain; Docker runs record the local driver and target image IDs
 reported by Compose. These identities prevent accidental population mixing but
 do not claim image-byte, build, or publisher provenance.
@@ -212,6 +215,19 @@ pgworkbench benchmark host-inspect --output host-qualification.json \
   --client-placement same-host
 pgworkbench benchmark host-verify --json host-qualification.json
 
+# A/A runs one unchanged measurement-class spec as two fresh role-specific
+# series in a fixed AB,BA schedule. It reports diagnostics only: no threshold,
+# winner, regression verdict, or GO/NO-GO can be emitted. The complete strict
+# qualification options are documented in docs/benchmark-aa.md.
+pgworkbench benchmark aa-run [analysis-and-qualification-options] \
+  pgbench/read-only
+pgworkbench benchmark aa-show --json <aa-run-id>
+pgworkbench benchmark aa-verify --json <aa-run-id>
+pgworkbench benchmark aa-bundle \
+  <aa-run-id> generated/benchmark-aa.tar.gz
+pgworkbench benchmark aa-verify --json --bundle \
+  <extracted-root>/runs/benchmark-aa/<aa-run-id>
+
 # The counterbalanced path requires the complete strict policy documented in
 # docs/benchmark-ab.md, then supports independent verification and bundling:
 pgworkbench benchmark ab-run [analysis-and-qualification-options] \
@@ -256,12 +272,18 @@ verdict.
 
 The bundled 60-second measurement packs are calibration examples, not qualified
 defaults. Native and Docker results are distinct populations, and `--subject`
-is only a label rather than an A/B configuration override. Ordinary
-independent-series comparison is permanently descriptive. The candidate's
-separate `benchmark ab-run` path may issue a bounded decision only after its
-counterbalanced `AB/BA` schedule, complete fixed qualification policy, and
-before/after bookends all pass. Its v3 decision contract independently
-re-parses the exact assigned settings from every trial. `pg_config` requires a
+is only a label rather than a configuration override. Ordinary
+independent-series comparison is permanently descriptive. The separate
+`benchmark aa-run` path executes one identical plan through two fresh series in
+a fixed `AB,BA` schedule and independently recomputes dispersion, confidence
+interval width, order contrast, time trend, and missingness. Its conclusion is
+always `diagnostic-only`; see [docs/benchmark-aa.md](docs/benchmark-aa.md).
+
+The candidate's separate `benchmark ab-run` path may issue a bounded decision
+only after its counterbalanced `AB/BA` schedule, complete fixed qualification
+policy, and before/after bookends all pass. Its v3 decision contract
+independently re-parses the exact assigned settings from every trial.
+`pg_config` requires a
 real applied cross-arm value/unit difference; `native_toolchain` instead binds
 two byte-distinct seven-file executable snapshots, matching observed versions
 for every selected tool, one cross-arm runtime server version, and per-arm
@@ -615,8 +637,8 @@ lives in [docs/post-v0.2-roadmap.md](docs/post-v0.2-roadmap.md).
 ## Go CLI
 
 The Go CLI is the primary interface for runtime, scenario-pack, experiment,
-utility, benchmark, operation, external-driver, A/B, evidence, and release
-contracts. Selected source-checkout examples:
+utility, benchmark, operation, external-driver, A/A, A/B, evidence, and
+release contracts. Selected source-checkout examples:
 
 ```bash
 go run ./cmd/pgworkbench version
@@ -630,6 +652,7 @@ go run ./cmd/pgworkbench benchmark list
 go run ./cmd/pgworkbench benchmark run --runtime native --subject baseline pgbench/smoke
 go run ./cmd/pgworkbench benchmark operation list
 go run ./cmd/pgworkbench benchmark driver-show sysbench-postgresql-1.0.20
+go run ./cmd/pgworkbench benchmark aa-show <aa-run>
 go run ./cmd/pgworkbench benchmark ab-show <ab-run>
 go run ./cmd/pgworkbench scan failures logs generated
 go run ./cmd/pgworkbench run list

@@ -28,6 +28,15 @@ func TestVerifyRejectsImmutableProtocolCapsuleTampering(t *testing.T) {
 			want: "immutable protocol capsule contains unexpected file",
 		},
 		{
+			name: "unexpected directory",
+			edit: func(t *testing.T, seriesDir string) {
+				if err := os.Mkdir(filepath.Join(seriesDir, "protocol", "capsule", "unexpected"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: "immutable protocol capsule contains unexpected directory",
+		},
+		{
 			name: "symlinked input",
 			edit: func(t *testing.T, seriesDir string) {
 				path := filepath.Join(seriesDir, "protocol", "capsule", "workloads", "pgbench", "tiny.env")
