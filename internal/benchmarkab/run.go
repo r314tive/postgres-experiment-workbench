@@ -9,17 +9,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkcompare"
+	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkpaired"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkplan"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkqualify"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkrun"
-	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarksettings"
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
 	"github.com/r314tive/postgres-experiment-workbench/internal/nativetoolchain"
 	"github.com/r314tive/postgres-experiment-workbench/internal/pathguard"
@@ -150,40 +149,23 @@ func Run(root string, catalog speccatalog.Catalog, baselineInput, candidateInput
 		return Result{RunID: runID, ArtifactDir: abDir}, fmt.Errorf("start candidate benchmark series: %w", err)
 	}
 
-	var scheduleErr error
-	for index, order := range protocol.Orders {
-		roles := []string{"baseline", "candidate"}
-		if order == "BA" {
-			roles[0], roles[1] = roles[1], roles[0]
+	baselineArm := benchmarkpaired.ExecutionArm{Role: "baseline", Execute: baselineExecution.ExecuteTrial}
+	candidateArm := benchmarkpaired.ExecutionArm{Role: "candidate", Execute: candidateExecution.ExecuteTrial}
+	if protocol.SubjectDimension == SubjectNativeToolchain {
+		baselineArm.AfterAttempt = func(benchmarkrun.Trial, error) error {
+			return errors.Join(
+				nativetoolchain.Revalidate(baselineInstallation),
+				options.StopNativeRuntime(root, baselineInstallation.Bindir, options.SeriesOptions.Getenv, options.Stdout, options.Stderr),
+			)
 		}
-		for _, role := range roles {
-			execution := baselineExecution
-			bindir := baselineInstallation.Bindir
-			installation := baselineInstallation
-			if role == "candidate" {
-				execution = candidateExecution
-				bindir = candidateInstallation.Bindir
-				installation = candidateInstallation
-			}
-			trial, executeErr := execution.ExecuteTrial()
-			if protocol.SubjectDimension == SubjectNativeToolchain {
-				executeErr = errors.Join(executeErr, nativetoolchain.Revalidate(installation))
-				stopErr := options.StopNativeRuntime(root, bindir, options.SeriesOptions.Getenv, options.Stdout, options.Stderr)
-				executeErr = errors.Join(executeErr, stopErr)
-			}
-			if executeErr != nil {
-				scheduleErr = errors.Join(scheduleErr, fmt.Errorf("block %d %s execution: %w", index+1, role, executeErr))
-				break
-			}
-			if trial.Status == "failed" {
-				scheduleErr = errors.Join(scheduleErr, fmt.Errorf("block %d %s execution failed", index+1, role))
-				break
-			}
-		}
-		if scheduleErr != nil {
-			break
+		candidateArm.AfterAttempt = func(benchmarkrun.Trial, error) error {
+			return errors.Join(
+				nativetoolchain.Revalidate(candidateInstallation),
+				options.StopNativeRuntime(root, candidateInstallation.Bindir, options.SeriesOptions.Getenv, options.Stdout, options.Stderr),
+			)
 		}
 	}
+	scheduleErr := benchmarkpaired.ExecuteSchedule(protocol.Orders, baselineArm, candidateArm)
 
 	baselineSeries, baselineFinishErr := baselineExecution.Finish()
 	candidateSeries, candidateFinishErr := candidateExecution.Finish()
@@ -382,148 +364,44 @@ func pairedOptions(protocol Protocol) benchmarkcompare.PairedOptions {
 }
 
 func assessQualification(protocol Protocol, before, after benchmarkqualify.Artifact, baseline, candidate benchmarkrun.Series) benchmarkqualify.BookendAssessment {
-	assessment := benchmarkqualify.AssessBookends(before, after)
-	add := func(reason string) {
-		assessment.Reasons = append(assessment.Reasons, reason)
-		assessment.Status = benchmarkqualify.BookendStatusUnqualified
-	}
-	beforePolicyDigest, _ := benchmarkqualify.PolicyDigest(before.Policy)
-	afterPolicyDigest, _ := benchmarkqualify.PolicyDigest(after.Policy)
-	if beforePolicyDigest != protocol.Qualification.PolicyDigest || afterPolicyDigest != protocol.Qualification.PolicyDigest || !reflect.DeepEqual(before.Policy, protocol.Qualification.Policy) || !reflect.DeepEqual(after.Policy, protocol.Qualification.Policy) {
-		add("qualification bookends do not use the protocol policy")
-	}
-	for label, artifact := range map[string]benchmarkqualify.Artifact{"before": before, "after": after} {
-		if artifact.Snapshot.Storage.Label != protocol.Qualification.StorageLabel {
-			add(label + " storage label differs from protocol")
-		}
-		placement := artifact.Snapshot.Client.Placement
-		if placement.Availability != benchmarkqualify.AvailabilityObserved || placement.Value != protocol.Qualification.ClientPlacement {
-			add(label + " client placement differs from protocol")
-		}
-	}
-	beforeTime, beforeErr := time.Parse(time.RFC3339Nano, before.RecordedAt)
-	afterTime, afterErr := time.Parse(time.RFC3339Nano, after.RecordedAt)
-	if beforeErr == nil && afterErr == nil && afterTime.Sub(beforeTime) > time.Duration(protocol.MaxBookendGapSeconds)*time.Second {
-		add("qualification bookend interval exceeds protocol maximum")
-	}
-	first, last, ok := trialInterval(baseline, candidate)
-	if !ok {
-		add("no complete trial timeline is available for temporal qualification")
-	} else {
-		if beforeErr != nil || beforeTime.After(first) {
-			add("before qualification does not precede all trial phases")
-		}
-		if afterErr != nil || afterTime.Before(last) {
-			add("after qualification does not follow all trial phases")
-		}
-	}
-	assessment.Reasons = uniqueSorted(assessment.Reasons)
-	return assessment
-}
-
-func trialInterval(series ...benchmarkrun.Series) (time.Time, time.Time, bool) {
-	var first, last time.Time
-	found := false
-	for _, item := range series {
-		for _, trial := range item.Trials {
-			if trial.PhaseTimeline == nil {
-				continue
-			}
-			started, startErr := time.Parse(time.RFC3339Nano, trial.PhaseTimeline.StartedAt)
-			finished, finishErr := time.Parse(time.RFC3339Nano, trial.PhaseTimeline.FinishedAt)
-			if startErr != nil || finishErr != nil {
-				continue
-			}
-			if !found || started.Before(first) {
-				first = started
-			}
-			if !found || finished.After(last) {
-				last = finished
-			}
-			found = true
-		}
-	}
-	return first, last, found
+	return benchmarkpaired.AssessQualification(
+		benchmarkpaired.QualificationContract{
+			Policy:               protocol.Qualification.Policy,
+			PolicyDigest:         protocol.Qualification.PolicyDigest,
+			StorageLabel:         protocol.Qualification.StorageLabel,
+			ClientPlacement:      protocol.Qualification.ClientPlacement,
+			MaxBookendGapSeconds: protocol.MaxBookendGapSeconds,
+		},
+		before,
+		after,
+		benchmarkpaired.SeriesArm{Role: "baseline", Series: baseline},
+		benchmarkpaired.SeriesArm{Role: "candidate", Series: candidate},
+	)
 }
 
 func assessEffectiveSettings(protocol Protocol, baseline, candidate benchmarkrun.Series) EffectiveSettingsAssessment {
-	assessment := EffectiveSettingsAssessment{
-		Status:               "invalid",
-		Names:                append([]string(nil), protocol.EffectiveSettings.Names...),
-		EffectiveDifferences: []string{},
-		Reasons:              []string{},
-	}
-	var baselineStable, candidateStable *benchmarksettings.Evidence
-	var invalid, unqualified []string
-	for _, arm := range []struct {
-		role   string
-		series benchmarkrun.Series
-		stable **benchmarksettings.Evidence
-	}{
-		{role: "baseline", series: baseline, stable: &baselineStable},
-		{role: "candidate", series: candidate, stable: &candidateStable},
-	} {
-		if len(arm.series.Trials) != protocol.BlocksPlanned {
-			invalid = append(invalid, arm.role+" effective pg_settings population is incomplete")
-		}
-		for index, trial := range arm.series.Trials {
-			if trial.Status != "passed" || trial.EffectiveSettings == nil {
-				invalid = append(invalid, fmt.Sprintf("%s trial %d has no passed effective pg_settings evidence", arm.role, index+1))
-				continue
-			}
-			recorded := trial.EffectiveSettings
-			if err := benchmarksettings.Verify(*recorded); err != nil {
-				invalid = append(invalid, fmt.Sprintf("%s trial %d effective pg_settings evidence is invalid", arm.role, index+1))
-				continue
-			}
-			if recorded.RunID != trial.RunID || recorded.Trial != trial.Trial || recorded.ProtocolDigest != protocol.Digest || !reflect.DeepEqual(recorded.Names, protocol.EffectiveSettings.Names) {
-				invalid = append(invalid, fmt.Sprintf("%s trial %d effective pg_settings identity differs from protocol", arm.role, index+1))
-				continue
-			}
-			for _, setting := range recorded.Settings {
-				if setting.PendingRestart {
-					unqualified = append(unqualified, fmt.Sprintf("%s trial %d setting %s is pending restart", arm.role, index+1, setting.Name))
-				}
-			}
-			if *arm.stable == nil {
-				copy := *recorded
-				*arm.stable = &copy
-			} else if !benchmarksettings.Equivalent(**arm.stable, *recorded) {
-				unqualified = append(unqualified, arm.role+" effective pg_settings drifted between trials")
-			}
-		}
-	}
-	if baselineStable != nil {
-		assessment.BaselineServerVersionNum = baselineStable.ServerVersionNum
-	}
-	if candidateStable != nil {
-		assessment.CandidateServerVersionNum = candidateStable.ServerVersionNum
-	}
-	if len(invalid) > 0 || baselineStable == nil || candidateStable == nil {
-		assessment.Status = "invalid"
-		assessment.Reasons = uniqueSorted(append(invalid, unqualified...))
-		return assessment
-	}
-	if baselineStable.ServerVersionNum != candidateStable.ServerVersionNum {
-		unqualified = append(unqualified, "effective pg_settings arms do not share one PostgreSQL server version")
-	}
-	assessment.EffectiveDifferences = append([]string{}, benchmarksettings.EffectiveDifferenceNames(*baselineStable, *candidateStable)...)
-	if len(unqualified) > 0 {
-		assessment.Status = "unstable"
-		assessment.Reasons = uniqueSorted(unqualified)
-		return assessment
-	}
-	if protocol.EffectiveSettings.RequireCrossArmDifference && len(assessment.EffectiveDifferences) == 0 {
-		assessment.Status = "equivalent"
-		assessment.Reasons = []string{"baseline and candidate have no effective value-and-unit pg_settings difference"}
-		return assessment
-	}
+	rule := benchmarkpaired.SettingsAllowDifference
 	if protocol.EffectiveSettings.RequireCrossArmDifference {
-		assessment.Status = "verified-different"
-	} else {
-		assessment.Status = "verified-stable"
+		rule = benchmarkpaired.SettingsRequireDifference
 	}
-	return assessment
+	shared := benchmarkpaired.AssessEffectiveSettings(
+		benchmarkpaired.EffectiveSettingsContract{
+			ProtocolDigest: protocol.Digest,
+			Names:          protocol.EffectiveSettings.Names,
+			TrialsPlanned:  protocol.BlocksPlanned,
+			CrossArmRule:   rule,
+		},
+		benchmarkpaired.SeriesArm{Role: "baseline", Series: baseline},
+		benchmarkpaired.SeriesArm{Role: "candidate", Series: candidate},
+	)
+	return EffectiveSettingsAssessment{
+		Status:                    shared.Status,
+		Names:                     shared.Names,
+		BaselineServerVersionNum:  shared.BaselineServerVersionNum,
+		CandidateServerVersionNum: shared.CandidateServerVersionNum,
+		EffectiveDifferences:      shared.EffectiveDifferences,
+		Reasons:                   shared.Reasons,
+	}
 }
 
 func deriveTerminal(protocol Protocol, baseline, candidate benchmarkrun.Series, blocks []Block, assessment benchmarkqualify.BookendAssessment, effectiveSettings EffectiveSettingsAssessment, analysis benchmarkcompare.PairedAnalysis) (string, string, []string) {

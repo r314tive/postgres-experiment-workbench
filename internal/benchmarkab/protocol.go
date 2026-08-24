@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkcompare"
+	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkpaired"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkplan"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkqualify"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkrun"
@@ -76,14 +77,7 @@ func BuildProtocol(runID, runtimeName, baselineSubject, candidateSubject string,
 	if err != nil {
 		return Protocol{}, fmt.Errorf("derive counterbalanced effective pg_settings protocol: %w", err)
 	}
-	orders := make([]string, baseline.Trials)
-	for index := range orders {
-		if index%2 == 0 {
-			orders[index] = "AB"
-		} else {
-			orders[index] = "BA"
-		}
-	}
+	orders := benchmarkpaired.FixedOrders(baseline.Trials)
 	minimumUnits := (baseline.MinValidTrials + 1) / 2
 	if minimumUnits < benchmarkcompare.MinimumPairedUnits {
 		minimumUnits = benchmarkcompare.MinimumPairedUnits
@@ -184,14 +178,8 @@ func VerifyProtocol(protocol Protocol) error {
 	if protocol.BlocksPlanned < 2*benchmarkcompare.MinimumPairedUnits || protocol.BlocksPlanned%2 != 0 || len(protocol.Orders) != protocol.BlocksPlanned {
 		return fmt.Errorf("protocol requires an even number of at least %d blocks", 2*benchmarkcompare.MinimumPairedUnits)
 	}
-	for index, order := range protocol.Orders {
-		want := "AB"
-		if index%2 == 1 {
-			want = "BA"
-		}
-		if order != want {
-			return fmt.Errorf("protocol order %d is %q, want %q", index+1, order, want)
-		}
+	if err := benchmarkpaired.ValidateFixedOrders(protocol.Orders, protocol.BlocksPlanned); err != nil {
+		return fmt.Errorf("protocol %w", err)
 	}
 	if protocol.MinValidUnits < benchmarkcompare.MinimumPairedUnits || protocol.MinValidUnits > protocol.BlocksPlanned/2 {
 		return fmt.Errorf("invalid minimum valid counterbalance units")

@@ -11,9 +11,14 @@ const (
 	// MinimumPairedUnits is the smallest predeclared complete AB/BA population
 	// accepted by the paired decision path.
 	MinimumPairedUnits = 5
+	// PairedDiagnosticsVersion identifies the decision-free paired calculation
+	// contract independently from any artifact schema version.
+	PairedDiagnosticsVersion = "1.0.0"
 
 	minimumPairedBootstrapResamples = 1000
 	maximumPairedBootstrapResamples = 1000000
+	pairedDesign                    = "paired-counterbalanced-ab-ba"
+	pairedBootstrapMethod           = "percentile-cluster-bootstrap-of-block-median"
 )
 
 // PairedBlock records one subject-order block within a counterbalance unit.
@@ -41,6 +46,16 @@ type PairedOptions struct {
 	BootstrapResamples     int      `json:"bootstrap_resamples"`
 	ConfidenceLevel        float64  `json:"confidence_level"`
 	Seed                   uint64   `json:"seed"`
+}
+
+// PairedDiagnosticOptions contains only the declared statistical population
+// and resampling contract. It deliberately has no decision threshold.
+type PairedDiagnosticOptions struct {
+	Direction          string  `json:"direction"`
+	MinUnits           int     `json:"min_units"`
+	BootstrapResamples int     `json:"bootstrap_resamples"`
+	ConfidenceLevel    float64 `json:"confidence_level"`
+	Seed               uint64  `json:"seed"`
 }
 
 // PairedUnitEffect preserves the normalized effect for each block and whether
@@ -75,14 +90,37 @@ type PairedAnalysis struct {
 	Reasons                []string           `json:"reasons"`
 }
 
+// PairedDiagnostics is the decision-free projection of the shared paired
+// calculation. Pointer estimates preserve an observed exact zero while
+// keeping unavailable estimates absent from JSON.
+type PairedDiagnostics struct {
+	AlgorithmVersion   string             `json:"algorithm_version"`
+	Design             string             `json:"design"`
+	Direction          string             `json:"direction"`
+	BootstrapMethod    string             `json:"bootstrap_method"`
+	BootstrapResamples int                `json:"bootstrap_resamples"`
+	BootstrapSeed      uint64             `json:"bootstrap_seed"`
+	ConfidenceLevel    float64            `json:"confidence_level"`
+	MinUnits           int                `json:"min_units"`
+	TotalUnits         int                `json:"total_units"`
+	UnitsN             int                `json:"units_n"`
+	BlocksN            int                `json:"blocks_n"`
+	UnitEffects        []PairedUnitEffect `json:"unit_effects"`
+	MedianEffectPct    *float64           `json:"median_effect_pct,omitempty"`
+	CILowPct           *float64           `json:"ci_low_pct,omitempty"`
+	CIHighPct          *float64           `json:"ci_high_pct,omitempty"`
+	Status             string             `json:"status"`
+	Reasons            []string           `json:"reasons"`
+}
+
 // AnalyzePaired evaluates complete counterbalanced AB/BA units. Bootstrap
 // resampling operates on whole units, then takes the median of all block
 // effects in the resampled units, preserving the paired design.
 func AnalyzePaired(units []CounterbalanceUnit, options PairedOptions) PairedAnalysis {
 	analysis := PairedAnalysis{
-		Design:                 "paired-counterbalanced-ab-ba",
+		Design:                 pairedDesign,
 		Direction:              options.Direction,
-		BootstrapMethod:        "percentile-cluster-bootstrap-of-block-median",
+		BootstrapMethod:        pairedBootstrapMethod,
 		BootstrapResamples:     options.BootstrapResamples,
 		BootstrapSeed:          options.Seed,
 		ConfidenceLevel:        options.ConfidenceLevel,
@@ -100,6 +138,85 @@ func AnalyzePaired(units []CounterbalanceUnit, options PairedOptions) PairedAnal
 		return finishPaired(analysis)
 	}
 
+	computed := analyzePairedCore(units, diagnosticOptions(options))
+	analysis.UnitsN = computed.UnitsN
+	analysis.BlocksN = computed.BlocksN
+	analysis.UnitEffects = computed.UnitEffects
+	analysis.Reasons = append(analysis.Reasons, computed.Reasons...)
+	switch computed.Status {
+	case "invalid":
+		return finishPaired(analysis)
+	case "incomplete":
+		analysis.Status = "inconclusive"
+		analysis.Decision = "inconclusive"
+		return finishPaired(analysis)
+	}
+
+	analysis.MedianEffectPct = *computed.MedianEffectPct
+	analysis.CILowPct = *computed.CILowPct
+	analysis.CIHighPct = *computed.CIHighPct
+	if options.RegressionThresholdPct == nil {
+		analysis.Status = "inconclusive"
+		analysis.Decision = "inconclusive"
+		analysis.Reasons = append(analysis.Reasons, "a predeclared regression threshold is required for a paired comparison gate")
+		return finishPaired(analysis)
+	}
+
+	analysis.Status, analysis.Decision, analysis.Reasons = DecideInterval(analysis.CILowPct, analysis.CIHighPct, *options.RegressionThresholdPct)
+	return finishPaired(analysis)
+}
+
+// AnalyzePairedDiagnostics computes the paired population and confidence
+// interval without accepting a threshold or producing a decision.
+func AnalyzePairedDiagnostics(units []CounterbalanceUnit, options PairedDiagnosticOptions) PairedDiagnostics {
+	diagnostics := PairedDiagnostics{
+		AlgorithmVersion:   PairedDiagnosticsVersion,
+		Design:             pairedDesign,
+		Direction:          options.Direction,
+		BootstrapMethod:    pairedBootstrapMethod,
+		BootstrapResamples: options.BootstrapResamples,
+		BootstrapSeed:      options.Seed,
+		ConfidenceLevel:    options.ConfidenceLevel,
+		MinUnits:           options.MinUnits,
+		TotalUnits:         len(units),
+		UnitEffects:        make([]PairedUnitEffect, 0, len(units)),
+		Status:             "invalid",
+		Reasons:            []string{},
+	}
+	diagnostics.Reasons = append(diagnostics.Reasons, validatePairedDiagnosticOptions(options)...)
+	if len(diagnostics.Reasons) > 0 {
+		return finishPairedDiagnostics(diagnostics)
+	}
+
+	computed := analyzePairedCore(units, options)
+	diagnostics.UnitsN = computed.UnitsN
+	diagnostics.BlocksN = computed.BlocksN
+	diagnostics.UnitEffects = computed.UnitEffects
+	diagnostics.MedianEffectPct = cloneFloat64(computed.MedianEffectPct)
+	diagnostics.CILowPct = cloneFloat64(computed.CILowPct)
+	diagnostics.CIHighPct = cloneFloat64(computed.CIHighPct)
+	diagnostics.Status = computed.Status
+	diagnostics.Reasons = append(diagnostics.Reasons, computed.Reasons...)
+	return finishPairedDiagnostics(diagnostics)
+}
+
+type pairedComputation struct {
+	UnitsN          int
+	BlocksN         int
+	UnitEffects     []PairedUnitEffect
+	MedianEffectPct *float64
+	CILowPct        *float64
+	CIHighPct       *float64
+	Status          string
+	Reasons         []string
+}
+
+func analyzePairedCore(units []CounterbalanceUnit, options PairedDiagnosticOptions) pairedComputation {
+	computed := pairedComputation{
+		UnitEffects: make([]PairedUnitEffect, 0, len(units)),
+		Status:      "invalid",
+		Reasons:     []string{},
+	}
 	eligible := make([]pairedEffects, 0, len(units))
 	for index, unit := range units {
 		var ab, ba float64
@@ -111,10 +228,10 @@ func AnalyzePaired(units []CounterbalanceUnit, options PairedOptions) PairedAnal
 			ba, baErr = pairedBlockEffect(unit.BA, options.Direction)
 		}
 		if abErr != nil {
-			analysis.Reasons = append(analysis.Reasons, fmt.Sprintf("unit %d AB: %v", index+1, abErr))
+			computed.Reasons = append(computed.Reasons, fmt.Sprintf("unit %d AB: %v", index+1, abErr))
 		}
 		if baErr != nil {
-			analysis.Reasons = append(analysis.Reasons, fmt.Sprintf("unit %d BA: %v", index+1, baErr))
+			computed.Reasons = append(computed.Reasons, fmt.Sprintf("unit %d BA: %v", index+1, baErr))
 		}
 		if abErr != nil || baErr != nil {
 			continue
@@ -131,51 +248,42 @@ func AnalyzePaired(units []CounterbalanceUnit, options PairedOptions) PairedAnal
 		if unit.BA.Valid {
 			unitEffect.BAEffectPct = pairedFloat64(ba)
 		}
-		analysis.UnitEffects = append(analysis.UnitEffects, unitEffect)
+		computed.UnitEffects = append(computed.UnitEffects, unitEffect)
 		if complete {
 			eligible = append(eligible, pairedEffects{ab: ab, ba: ba})
 		}
 	}
-	if len(analysis.Reasons) > 0 {
-		return finishPaired(analysis)
+	if len(computed.Reasons) > 0 {
+		return computed
 	}
 
-	analysis.UnitsN = len(eligible)
-	analysis.BlocksN = 2 * len(eligible)
-	if analysis.UnitsN < options.MinUnits {
-		analysis.Status = "inconclusive"
-		analysis.Decision = "inconclusive"
-		analysis.Reasons = append(analysis.Reasons, fmt.Sprintf("at least %d complete valid AB/BA units are required; got %d", options.MinUnits, analysis.UnitsN))
-		if excluded := len(units) - analysis.UnitsN; excluded > 0 {
-			analysis.Reasons = append(analysis.Reasons, fmt.Sprintf("%d counterbalance units were excluded because at least one block was invalid", excluded))
+	computed.UnitsN = len(eligible)
+	computed.BlocksN = 2 * len(eligible)
+	if computed.UnitsN < options.MinUnits {
+		computed.Status = "incomplete"
+		computed.Reasons = append(computed.Reasons, fmt.Sprintf("at least %d complete valid AB/BA units are required; got %d", options.MinUnits, computed.UnitsN))
+		if excluded := len(units) - computed.UnitsN; excluded > 0 {
+			computed.Reasons = append(computed.Reasons, fmt.Sprintf("%d counterbalance units were excluded because at least one block was invalid", excluded))
 		}
-		return finishPaired(analysis)
+		return computed
 	}
 
 	effects := flattenPairedEffects(eligible)
 	median, err := pgbenchresult.PercentileType7(effects, 0.5)
 	if err != nil {
-		analysis.Reasons = append(analysis.Reasons, "paired effect median: "+err.Error())
-		return finishPaired(analysis)
+		computed.Reasons = append(computed.Reasons, "paired effect median: "+err.Error())
+		return computed
 	}
 	low, high, err := bootstrapPairedCI(eligible, options)
 	if err != nil {
-		analysis.Reasons = append(analysis.Reasons, err.Error())
-		return finishPaired(analysis)
+		computed.Reasons = append(computed.Reasons, err.Error())
+		return computed
 	}
-	analysis.MedianEffectPct = median
-	analysis.CILowPct = low
-	analysis.CIHighPct = high
-
-	if options.RegressionThresholdPct == nil {
-		analysis.Status = "inconclusive"
-		analysis.Decision = "inconclusive"
-		analysis.Reasons = append(analysis.Reasons, "a predeclared regression threshold is required for a paired comparison gate")
-		return finishPaired(analysis)
-	}
-
-	analysis.Status, analysis.Decision, analysis.Reasons = DecideInterval(low, high, *options.RegressionThresholdPct)
-	return finishPaired(analysis)
+	computed.MedianEffectPct = pairedFloat64(median)
+	computed.CILowPct = pairedFloat64(low)
+	computed.CIHighPct = pairedFloat64(high)
+	computed.Status = "complete"
+	return computed
 }
 
 type pairedEffects struct {
@@ -184,6 +292,14 @@ type pairedEffects struct {
 }
 
 func validatePairedOptions(options PairedOptions) []string {
+	reasons := validatePairedDiagnosticOptions(diagnosticOptions(options))
+	if threshold := options.RegressionThresholdPct; threshold != nil && (!finitePaired(*threshold) || *threshold < 0) {
+		reasons = append(reasons, "regression threshold must be finite and non-negative")
+	}
+	return reasons
+}
+
+func validatePairedDiagnosticOptions(options PairedDiagnosticOptions) []string {
 	var reasons []string
 	if options.Direction != "higher" && options.Direction != "lower" {
 		reasons = append(reasons, "direction must be higher or lower")
@@ -197,10 +313,17 @@ func validatePairedOptions(options PairedOptions) []string {
 	if !finitePaired(options.ConfidenceLevel) || options.ConfidenceLevel <= 0.5 || options.ConfidenceLevel >= 1 {
 		reasons = append(reasons, "confidence level must be finite and greater than 0.5 and less than 1")
 	}
-	if threshold := options.RegressionThresholdPct; threshold != nil && (!finitePaired(*threshold) || *threshold < 0) {
-		reasons = append(reasons, "regression threshold must be finite and non-negative")
-	}
 	return reasons
+}
+
+func diagnosticOptions(options PairedOptions) PairedDiagnosticOptions {
+	return PairedDiagnosticOptions{
+		Direction:          options.Direction,
+		MinUnits:           options.MinUnits,
+		BootstrapResamples: options.BootstrapResamples,
+		ConfidenceLevel:    options.ConfidenceLevel,
+		Seed:               options.Seed,
+	}
 }
 
 func pairedBlockEffect(block PairedBlock, direction string) (float64, error) {
@@ -225,7 +348,7 @@ func flattenPairedEffects(units []pairedEffects) []float64 {
 	return values
 }
 
-func bootstrapPairedCI(units []pairedEffects, options PairedOptions) (float64, float64, error) {
+func bootstrapPairedCI(units []pairedEffects, options PairedDiagnosticOptions) (float64, float64, error) {
 	random := newGenerator(options.Seed)
 	statistics := make([]float64, options.BootstrapResamples)
 	sample := make([]float64, 2*len(units))
@@ -277,4 +400,15 @@ func finishPaired(analysis PairedAnalysis) PairedAnalysis {
 		analysis.Reasons = []string{}
 	}
 	return analysis
+}
+
+func finishPairedDiagnostics(diagnostics PairedDiagnostics) PairedDiagnostics {
+	diagnostics.Reasons = uniqueSorted(diagnostics.Reasons)
+	if diagnostics.UnitEffects == nil {
+		diagnostics.UnitEffects = []PairedUnitEffect{}
+	}
+	if diagnostics.Reasons == nil {
+		diagnostics.Reasons = []string{}
+	}
+	return diagnostics
 }
