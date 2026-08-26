@@ -6,11 +6,11 @@ whether a predeclared PostgreSQL subject change has a practically important
 effect under one recorded protocol. It is not a general benchmark leaderboard,
 capacity promise, TPC result, host-ownership proof, or remote attestation.
 
-Ordinary `benchmark compare` remains permanently descriptive. It analyzes two
-independently scheduled series and therefore cannot separate subject effect
-from time-ordered host drift. No qualification label, command-line switch, or
-post-hoc metadata can elevate that path into a performance verdict. Only the
-counterbalanced runner described here may enter the decision gate.
+Ordinary `benchmark compare` is descriptive. Its two series are scheduled
+independently, so it cannot separate subject effect from time-ordered host
+drift. Qualification labels, command-line switches, and post-hoc metadata do
+not turn that path into a performance verdict. Only the counterbalanced runner
+described here may enter the decision gate.
 
 ## Design in one picture
 
@@ -74,9 +74,9 @@ collector set and interval, collector-overhead mode, client placement, and
 resource-budget declarations. Both `ab-run` and the independent artifact
 verifier require the declared client placement to equal the strict
 before/after qualification gate. The other declarations remain
-operator-recorded conditions: an A/B artifact does not prove a cold cache,
-execute an operator-managed statistics reset, attest a calibration, or enforce
-CPU/memory limits.
+operator-recorded conditions. They do not establish a cold cache, perform an
+operator-managed statistics reset, attest a calibration, or enforce CPU/memory
+limits.
 
 ## Execution and retained evidence
 
@@ -181,12 +181,12 @@ the declared storage label and client placement, and project to the same stable
 recorded host class. The elapsed bookend interval must not exceed
 `max_bookend_gap_seconds`.
 
-These artifacts are deliberately unsigned and operator-recorded. Their hashes
-protect recorded-content integrity; they do not prove physical host identity,
-exclusive ownership, current state, collection provenance, or absence of a
-noisy neighbour between samples. A successful bookend assessment is therefore
-reported as `recorded-policy-passed`, not “attested”, “dedicated”, or “trusted”.
-The A/B verdict is bounded to those recorded observations and the enclosed run.
+These artifacts are unsigned operator records. Their hashes protect
+recorded-content integrity; physical host identity, exclusive ownership,
+current state, collection provenance, and interference between samples remain
+outside the evidence. `recorded-policy-passed` means that both records passed
+the fixed policy. The A/B verdict is bounded to those observations and the
+enclosed run.
 
 A policy is complete for the v3 decision gate only when strict mode and all of
 the following gates are fixed: minimum memory headroom, minimum storage
@@ -195,10 +195,9 @@ and required client placement. Additional recorded gates may make the policy
 stricter. Missing, unavailable, changed, or failed required observations close
 the performance-decision gate.
 
-Unavailable platform observations fail the corresponding strict gate rather
-than being guessed. In particular, a macOS or Linux host that cannot report the
-required clocksource, governor, placement, or headroom remains `inconclusive`;
-platform name alone never waives the policy.
+An unavailable platform observation fails its strict gate. A macOS or Linux
+host that cannot report the required clocksource, governor, placement, or
+headroom remains `inconclusive`; no platform name waives the policy.
 
 ## Paired analysis and decisions
 
@@ -284,8 +283,8 @@ pgworkbench benchmark ab-show --json <ab-run>
 pgworkbench benchmark ab-verify --json <ab-run>
 pgworkbench benchmark ab-bundle <ab-run> generated/config-ab.tar.gz
 
-# Bounded same-version native executable-byte-set subject. This does not prove
-# source/build identity, dependency identity, or source-patch causality.
+# Same-version native subject bounded to executable-byte identity; source/build
+# identity, dependency identity, and source-patch causality remain unverified.
 pgworkbench benchmark ab-run --runtime native \
   --subject-dimension native_toolchain \
   --baseline-native-bindir /absolute/postgres-a/bin \

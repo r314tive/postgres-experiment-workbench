@@ -1,10 +1,10 @@
 # Roadmap
 
-The exact `v0.2.7` candidate and its v1 completion contract are the current
-release track. The ordered post-v0.2 implementation plan is maintained in
+The `v0.2.7` candidate and its v1 completion contract are the current release
+track. The ordered post-v0.2 implementation plan is maintained in
 [post-v0.2-roadmap.md](post-v0.2-roadmap.md). Release evidence is bound to one
-full commit; any later source or documentation byte creates a new candidate
-and requires the exact-candidate gates again.
+full commit; changing source or documentation creates a new candidate and
+requires another run of the candidate gates.
 
 The project direction is a portable PostgreSQL experiment engine: a scenario is
 planned, executed against an isolated disposable runtime, and produces a
@@ -38,35 +38,35 @@ from a source checkout:
 - release gates include source checks, Docker and native runtime checks,
   archive extraction, fresh-directory CLI smoke tests, artifact verification,
   privacy scans, deterministic checksums and archives, one SPDX SBOM per
-  archive, an exact stable Go patch pin, a manifest binding every artifact to
-  the exact commit, embedded Go toolchain, and pack, and
+  archive, a pinned stable Go patch, a manifest binding every artifact to the
+  commit, embedded Go toolchain, and pack, and
   signed provenance/attestations in the tag workflow.
 - the machine-readable release-platform ledger separates runtime-gated
   Linux/amd64 and Darwin/arm64 archives from compile/package-only Darwin/amd64
   and Linux/arm64 outputs, preventing cross-compilation from becoming a runtime
   support claim.
 
-The implementation is complete only when the exact candidate passes the gates
-in [v1-completion-contract.md](v1-completion-contract.md). Code present in a
-working tree is not release evidence.
+The implementation is complete only when the candidate passes the gates in
+[v1-completion-contract.md](v1-completion-contract.md). A working tree alone is
+not release evidence.
 
 ## v0.2 authoring and compatibility foundation
 
 The local contracts are now implemented in the candidate:
 
 1. `pack init` creates a complete executable third-party starter.
-2. Declarative SQL assertions and explicitly trusted host-shell hooks have
+2. Declarative SQL assertions and trusted host-shell hooks have
    different fail-closed capabilities.
 3. `engine_constraint` is enforced with strict SemVer migration diagnostics.
 4. Machine-readable evidence records runtime OS/architecture and the observed
-   PostgreSQL version, while the compatibility ledger declares exact candidate
+   PostgreSQL version, while the compatibility ledger declares candidate
    cells and required gates without claiming they passed.
 5. The release-first authoring tutorial ends with a relocated verified bundle.
 
 What remains is execution evidence rather than another local feature: exercise
 all seven declared candidate cells from downloaded draft artifacts before
 publication, repeat the same seven cells from public immutable artifacts after
-publication, and attach both sets of outputs to the exact candidate. The
+publication, and attach both sets of outputs to the candidate. The
 declaration is not qualified if either set is absent.
 
 ## Performance-regression laboratory
@@ -76,7 +76,7 @@ load-generator clone. Its methodology and assurance boundary are specified in
 [benchmarking.md](benchmarking.md). The current candidate contains a usable,
 unqualified local `pgbench` foundation plus a bounded counterbalanced A/B
 decision path. The older compact experiment-run comparison is not statistical
-benchmark evidence, and code in the working tree is not release evidence.
+benchmark evidence.
 
 ### Implemented foundation
 
@@ -87,7 +87,7 @@ benchmark evidence, and code in the working tree is not release evidence.
 - Docker and isolated-native execution for the single-node `pgbench` path,
   with separate warm-up and measured invocations;
 - atomic initial publication for ordinary series, counterbalanced A/B, and
-  campaigns; exact retained/revalidated `pgworkbench` bytes, native seven-tool
+  campaigns; retained and revalidated `pgworkbench` bytes, native seven-tool
   snapshots, measured endpoint evidence, and actual Docker driver/target image
   IDs segment each environment population;
 - strict final-summary parsing for PostgreSQL 15-18 and current PostgreSQL 19
@@ -109,7 +109,8 @@ benchmark evidence, and code in the working tree is not release evidence.
   no-regression verdict;
 - standalone unsigned host inspection/verification, deterministic paired AB/BA
   cluster-bootstrap analysis, and a counterbalanced producer/verifier that
-  binds fresh series, exact order, complete policy, and qualification bookends;
+  binds fresh series, recorded order, complete policy, and qualification
+  bookends;
 
 The smoke class is emitted as `unqualified-local-smoke`; measurement-class
 calibration is emitted as `unqualified-local-measurement`. The supplied
@@ -135,25 +136,25 @@ qualified defaults.
 - **Implemented journal binding:** every v3 phase row is run/trial-bound,
   independently rebuilt from the linked primary journal, and checked against
   its byte-identical series mirror.
-- **Implemented declaration identity:** explicit cache regime,
+- **Implemented declaration identity:** declared cache regime,
   statistics-reset policy/boundary, fixed v1 collector set and interval,
-  declared overhead mode, client placement, resource budget, and exact
+  declared overhead mode, client placement, resource budget, and fixed
   phase-split seed semantics are validated and bound into both protocol
   identities. The runner configures the sampler interval, independently checks
   measurement-window coverage, records the observed maximum gap, and fails
-  above the explicit two-interval bound; qualified A/B placement must match its
+  above the two-interval bound; qualified A/B placement must match its
   bookend gate. The remaining v1 values are recorded declarations.
-- **Implemented opt-in protocol v2 controls:** exact-relation PostgreSQL
+- **Implemented opt-in protocol v2 controls:** relation-specific PostgreSQL
   shared-buffer residency, runner-owned database/WAL statistics resets,
-  exact-cadence collector duty-cycle evidence, and Docker single-container
-  Linux cgroup-v2 CPU/memory enforcement. Reset/cache operations have exact
+  collector-cadence duty-cycle evidence, and Docker single-container Linux
+  cgroup-v2 CPU/memory enforcement. Reset/cache operations have dedicated
   control phases outside both workload windows, and typed evidence is sealed
-  only after the complete lifecycle. Native v2 runs remain explicitly
+  only after the complete lifecycle. Native v2 runs remain
   unbounded; OS page-cache control and portable cross-runtime enforcement are
   still outside the assurance boundary.
 - **Implemented sampler/reset normalization v2:** the metrics digest binds the
-  declared cadence and typed timing/reset raw evidence. Exact regular timing
-  rows are correlated with `metrics.csv`; one terminal boundary row is explicit.
+  declared cadence and typed timing/reset raw evidence. Regular timing rows are
+  correlated with `metrics.csv`, with one terminal boundary row.
   A counter decrease is accepted only across the matching proven database/WAL
   reset timestamp and is retained as a two-segment observed lower bound.
 
@@ -167,11 +168,11 @@ qualified defaults.
   analysis over complete AB/BA units, with a predeclared threshold and closed
   decision taxonomy.
 - **Implemented candidate:** one counterbalanced A/B scheduler and independent
-  verifier, with exact order, distinct populations, complete fixed policy, and
+  verifier, with a fixed order, distinct populations, complete policy, and
   before/after qualification bookends. The two independent-series comparison
   path and `--subject` label cannot provide this design; see
   [benchmark-ab.md](benchmark-ab.md).
-- **Implemented:** counterbalanced protocol v3 derives the exact assigned-GUC
+- **Implemented:** counterbalanced protocol v3 derives the assigned-GUC
   union from both configuration snapshots, captures only those effective
   `pg_settings` rows per trial, independently reparses the raw source, and
   requires within-arm stability, one server version, no pending restart, and a
@@ -179,13 +180,12 @@ qualified defaults.
   verdict. Its separate `native_toolchain` mode binds two byte-distinct
   seven-file executable snapshots, requires matching observed versions for
   all seven tools, one runtime server version across arms, and per-arm
-  stability, and does not invent an
-  unrelated cross-arm GUC requirement.
+  stability without imposing an unrelated cross-arm GUC requirement.
 - **Implemented:** native executable-byte-set AB/BA snapshots and rehashes
   `postgres`, `initdb`, `pg_ctl`, `pg_isready`, `createdb`, `psql`, and
   `pgbench`; arm-specific bindirs cannot be overridden by ambient environment.
   Adjacent installation/system dependencies, source commit/build provenance,
-  and source-patch causality remain explicitly outside the claim.
+  and source-patch causality remain outside the claim.
 - **Implemented candidate:** deterministic A/B bundle inventory, full
   transitive-closure capture, and relocated inventory verification.
 - **Implemented:** complete synthetic A/B producer, deterministic archive,
@@ -206,32 +206,33 @@ qualified defaults.
 - **Implemented pgbench breadth:** fixed closed-loop saturation points at 1,
   4, 16, and 64 clients; a rate-limited latency/SLO probe with a typed
   exceeded-limit budget; digest-bound per-transaction connection churn; and a
-  custom WAL/explicit-checkpoint workload with default versus deliberately
-  fsync-heavy config subjects. These remain unqualified local study templates.
+  custom WAL/explicit-checkpoint workload with default versus fsync-heavy
+  config subjects. These remain unqualified local study templates.
 - **Implemented descriptive foundation:** immutable offline imports include
   strict pinned parsers for the real BenchBase `33c0047` summary and HammerDB
   v6.0 `hammerdb-job-report-v1` layouts, plus sysbench 1.0 console summaries and
   generic mapped structured JSON. Raw bytes/digests are retained; only generic
-  HammerDB/BenchBase values require explicit typed JSON Pointers. Pinned reports
-  retain driver commit identity and honest incomplete-error/timing bases. All imports remain outside the
-  pgbench series/AB decision path. Relocated directories verify, and a
+  HammerDB/BenchBase values require typed JSON Pointers. Pinned reports retain
+  driver commit identity and mark incomplete error/timing coverage. All imports
+  remain outside the pgbench series/AB decision path. Relocated directories
+  verify, and a
   deterministic inventory-bound import bundle independently re-normalizes the
   retained input after extraction.
-- **Implemented operation foundation:** strict JSON operation specs repeat exact
+- **Implemented operation foundation:** strict JSON operation specs repeat
   ordinary experiment runs, bind complete linked-run tree digests and precise
   standardized result bytes, recompute robust/classical statistics and CV, and
   produce deterministic relocated bundles. The runner also uses a clean,
   runner-owned child environment with `.env.example`, rejects runtime/output
   roots from a 1,024-file/64-MiB input closure, snapshots and revalidates the
-  engine binary, and for native runs snapshots and revalidates the exact seven
+  engine binary, and for native runs snapshots and revalidates all seven
   PostgreSQL executable bytes. Bundle verification derives the canonical
   extracted root and binds `series_ref` to the directory being verified.
-  These are unsigned internal-integrity controls, not build provenance, host
+  These unsigned controls cover internal integrity, not build provenance, host
   attestation, or publisher authentication. Native/Docker packs cover both
   massive-DML offline bulk-load index strategies and bracketed manual vacuum
   after fixed churn. Docker packs additionally cover logical-marker convergence
-  and multi-version dump/restore. Their measurements remain deliberately
-  narrow: polling-inflated convergence upper bound and complete linked-run wall
+  and multi-version dump/restore. Measurements are limited to a polling-inflated
+  convergence upper bound and complete linked-run wall
   time, not pure apply latency, physical replication, `pg_upgrade`, recovery,
   RTO, or SLA. This path is permanently descriptive and cannot enter pgbench
   comparison or AB/BA decisions.
@@ -241,30 +242,30 @@ qualified defaults.
   envelopes. Contract v2 stages an adapter-selected runtime closure, retains
   its normalized path/digest/size/mode inventory and tree digest, and
   independently reconstructs that closure during relocated verification. It
-  covers BenchBase's manifest-linked JARs plus `config/plugin.xml`, the exact
+  covers BenchBase's manifest-linked JARs plus `config/plugin.xml`, the
   HammerDB launcher, and sysbench's executable plus selected/common Lua files.
-  The artifacts also retain exact config, stdout/stderr and result bytes, the
+  The artifacts also retain config, stdout/stderr and result bytes, the
   driver lock, a closed directory inventory, and a nested strict import that is
   independently re-derived. Password material exists only in an ephemeral
   process input and is rejected from retained output. These are
   descriptive normalized single trials, not pgbench series or decision input.
   All three adapters require an integrity-bound external-disposable-target
-  acknowledgement and accept only exact loopback, non-system database targets;
+  acknowledgement and accept only loopback, non-system database targets;
   the assertion is not ownership or database-identity proof.
   HammerDB accepts only closed PostgreSQL TPROC-C/TPROC-H execute-only configs,
-  generates Tcl internally, binds the exact `vurun` job id to one saved public
+  generates Tcl internally, binds the recorded `vurun` job id to one saved public
   report, and never claims complete errors or TPC compliance. Runtime-closure
   integrity does not attest source-to-binary provenance, the JRE/system dynamic
   libraries, host identity, or dataset preparation.
 - **Implemented hosted release-smoke contract:** the protected
-  `draft-external-drivers` job runs on GitHub `ubuntu-24.04`, acquires exact
+  `draft-external-drivers` job runs on GitHub `ubuntu-24.04`, acquires
   pinned inputs, builds curated 28/1/3-file runtime roots, creates an owned
   loopback PostgreSQL 16 cluster, prepares all three datasets, and locally
   verifies the real adapters. Success and failure uploads are metadata-only
   allowlists; all upstream runtime, generated-script, build, execution, and
-  database bytes are deleted on every outcome. This closes the workflow and
-  offline fail-closed implementation, not the live-release gate: a successful
-  protected tag run for the exact candidate is still required. The 20W/4VU
+  database bytes are deleted on every outcome. This implements the workflow and
+  offline fail-closed mechanics; the live-release gate still requires a
+  successful candidate-bound protected tag run. The 20W/4VU
   HammerDB release cell is compatibility-only; the existing 100W/32VU config
   stays manual and performance-unqualified.
 - extend bounded executable packs only where new evidence demands broader
@@ -279,7 +280,7 @@ qualified defaults.
 - **Implemented:** pinned sysbench native Lua execution envelope plus strict
   console-summary normalization; v2 retains the selected workload and required
   common Lua closure while keeping source-to-binary and host-library provenance
-  explicitly unattested;
+  unattested;
 - **Implemented:** compare compatible immutable benchmark series over time in
   a descriptive history, preserving chronological intervals, full transitive
   evidence, deterministic bundles, a canonical environment-population digest
@@ -325,7 +326,7 @@ requires all of the following on one immutable candidate:
 
 External pilots, signatures, publication, and independent reproduction cannot
 be completed by a local source edit. They stay visibly open until evidence is
-attached to the exact candidate through the durable release evidence index in
+attached to the candidate through the durable release evidence index in
 [release-evidence.md](release-evidence.md). A public release whose public-asset
 or published-compatibility gate fails exists, but remains `NO-GO` for v1 and
 adoption claims.

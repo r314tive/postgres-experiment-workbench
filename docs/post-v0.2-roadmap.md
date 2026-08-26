@@ -65,11 +65,11 @@ Current state:
   implemented; the tamper/fault/race matrix passes on supported native and
   cross-build paths. The bundle verifies the local revision chain, not the
   referenced external objects.
-- M2.1 implementation is in progress: the candidate contains versioned A/A
-  protocol, run, and bundle contracts; producer/reader/verifier CLI; paired
-  diagnostics; and deterministic complete-closure bundling. Acceptance is
-  still pending synthetic, native, and Docker relocation gates on one unchanged
-  commit. M2.2 and later M2 work have not started.
+- M2.1 implementation is in progress. The candidate includes versioned A/A
+  protocol, run, and bundle contracts; producer, reader, and verifier commands;
+  paired diagnostics; and deterministic complete-closure bundles. Acceptance
+  still requires synthetic, native, and Docker relocation gates on one commit.
+  M2.2 and later M2 work have not started.
 
 ## M0 — publish v0.2.7
 
@@ -195,14 +195,14 @@ Exit gate:
 
 ## M2 — benchmark method qualification: A/A before A/B
 
-The first scientific gap is not another workload. It is proof that the method
-does not invent changes under a known-no-change subject.
+A known-no-change run checks whether the method reports changes that are not
+present in the subject.
 
 ### M2.1 A/A protocol and run
 
-State: implementation in progress; acceptance pending. The contracts and CLI
-below must not be described as a closed milestone until synthetic, native, and
-Docker A/A bundles all verify after relocation on the same candidate commit.
+State: implementation in progress; acceptance pending. M2.1 closes only after
+synthetic, native, and Docker A/A bundles verify after relocation on the same
+candidate commit.
 
 Artifacts:
 
@@ -219,10 +219,10 @@ pgworkbench benchmark aa-verify <run>
 pgworkbench benchmark aa-bundle <run> <archive>
 ```
 
-The A/A path permits intentionally identical byte/config subjects, reuses the
-complete paired schedule and qualification contract, and is permanently
-diagnostic. It can report dispersion, confidence-interval width, order effect,
-time trend, and missingness asymmetry, but never `improved` or `regressed`.
+A/A uses identical byte/config subjects with the paired schedule and
+qualification contract. It reports dispersion, confidence-interval width,
+order effect, time trend, and missingness asymmetry. Its conclusion remains
+diagnostic and cannot be `improved` or `regressed`.
 
 ### M2.2 Immutable study design
 
@@ -453,24 +453,22 @@ them as supported.
 
 ## Next implementation slice
 
-M2.1 is the active code slice. Before it can close:
+M2.1 is the active code slice. Closing it requires:
 
-1. the zero-effect synthetic producer, independent verifier, deterministic
-   archive, relocation check, and complete tamper/fault matrix must pass;
-2. one native A/A run and bundle must verify after permission-preserving
-   extraction at a different absolute path;
-3. one isolated Docker A/A run and bundle must pass the same relocation gate;
-4. all three paths and the repository checks must name one unchanged full
-   commit.
+1. a passing zero-effect synthetic producer, independent verifier,
+   deterministic archive, relocation check, and complete tamper/fault matrix;
+2. relocated verification of one native A/A run and bundle after
+   permission-preserving extraction at a different absolute path;
+3. the same relocation gate for one isolated Docker A/A run and bundle;
+4. one unchanged full commit for all three paths and the repository checks.
 
-Until then, roadmap status remains implementation in progress and acceptance
-pending. M2.2 study design and M2.3 randomized scheduling do not start inside
-this slice.
+Until then, M2.1 remains in progress. M2.2 study design and M2.3 randomized
+scheduling stay outside this slice.
 
-The M1 release/adoption work also remains open: attach durable real records,
+M1 release and adoption work remains separate: attach durable real records,
 complete two external pilots, add independently authenticated remote-retention
 evidence, and close the evidence chain with a relocated bundle and re-derived
-decision. Parallel M2.1 implementation does not satisfy those adoption gates.
+decision. M2.1 work does not satisfy those gates.
 
 ## Method references
 

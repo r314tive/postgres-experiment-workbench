@@ -99,12 +99,11 @@ exact raw CSV identity, and boundary coverage. Verification recalculates it
 from the linked `metrics.csv`; a reset, counter decrease, database drift, or
 coverage gap invalidates the trial instead of silently producing a delta.
 
-The benchmark layer uses closed, versioned JSON Schema contracts, including
-counterbalanced A/A calibration, counterbalanced A/B, descriptive
-history/campaign, normalized PostgreSQL sampler, and offline-import evidence.
-Every portable bundle has an explicit inventory and a relocated verification
-mode. M2.1 remains open until the synthetic, native, and Docker A/A relocation
-gates all pass on one commit.
+The benchmark layer uses closed, versioned JSON Schema contracts for
+counterbalanced A/A and A/B, descriptive histories and campaigns, normalized
+PostgreSQL sampler data, and offline imports. Portable bundles include an
+inventory and a relocated verification mode. M2.1 remains open until the
+synthetic, native, and Docker A/A relocation gates pass on one commit.
 
 Ordinary benchmark series initialization exclusively reserves its final
 directory before writing protocol inputs and retains the exact engine binary.
@@ -215,10 +214,9 @@ pgworkbench benchmark host-inspect --output host-qualification.json \
   --client-placement same-host
 pgworkbench benchmark host-verify --json host-qualification.json
 
-# A/A runs one unchanged measurement-class spec as two fresh role-specific
-# series in a fixed AB,BA schedule. It reports diagnostics only: no threshold,
-# winner, regression verdict, or GO/NO-GO can be emitted. The complete strict
-# qualification options are documented in docs/benchmark-aa.md.
+# Run one unchanged measurement-class spec as two role-specific series in a
+# fixed AB,BA schedule. A/A reports diagnostics only; strict qualification
+# options are documented in docs/benchmark-aa.md.
 pgworkbench benchmark aa-run [analysis-and-qualification-options] \
   pgbench/read-only
 pgworkbench benchmark aa-show --json <aa-run-id>
@@ -270,14 +268,14 @@ series artifact. Ordinary series record `qualification=unqualified-local`, so
 even a valid standalone measurement series cannot produce a performance
 verdict.
 
-The bundled 60-second measurement packs are calibration examples, not qualified
-defaults. Native and Docker results are distinct populations, and `--subject`
-is only a label rather than a configuration override. Ordinary
-independent-series comparison is permanently descriptive. The separate
-`benchmark aa-run` path executes one identical plan through two fresh series in
-a fixed `AB,BA` schedule and independently recomputes dispersion, confidence
-interval width, order contrast, time trend, and missingness. Its conclusion is
-always `diagnostic-only`; see [docs/benchmark-aa.md](docs/benchmark-aa.md).
+The bundled 60-second measurement packs are calibration examples, not
+qualified defaults. Native and Docker results are separate populations, and
+`--subject` is a label, not a configuration override. Ordinary
+independent-series comparisons remain descriptive. `benchmark aa-run` executes
+one plan as two fresh series in a fixed `AB,BA` schedule and independently
+recomputes dispersion, confidence-interval width, order contrast, time trend,
+and missingness. Its conclusion is always `diagnostic-only`; see
+[docs/benchmark-aa.md](docs/benchmark-aa.md).
 
 The candidate's separate `benchmark ab-run` path may issue a bounded decision
 only after its counterbalanced `AB/BA` schedule, complete fixed qualification

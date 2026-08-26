@@ -18,18 +18,17 @@ MATRIX_PROFILE_SIZES=medium MATRIX_REPEATS=3 \
   make matrix-run MATRIX_SPEC=massive-dml-strategy
 ```
 
-After committing those exact bytes, build one candidate binary and run the
+After committing those bytes, build one candidate binary and run the
 immutable-candidate gates from a fresh detached worktree with no prior ignored
 or generated state. Do not reuse a development checkout: an old `.env`, `runs/`,
 `generated/`, or `.tmp/` tree can otherwise alter or contaminate the evidence.
-`candidate-preflight`, and therefore `release-check`, deliberately reject a
-dirty worktree. They also
-require the exact stable Go patch release recorded in `.go-version`; the same
+`candidate-preflight`, and therefore `release-check`, reject a dirty worktree.
+They also require the stable Go patch recorded in `.go-version`; the same
 pin is used by every GitHub build job. Supplying the candidate binary to both
 the manual matrix and `release-check` keeps generated manifests bound to the
 candidate SemVer and commit instead of `dev`/`unknown`. Before running the
-block, set `PGWORKBENCH_RELEASE_DOCKER_HOST` to the local daemon's explicit
-`unix://` socket and `PGWORKBENCH_RELEASE_COMPOSE_PLUGIN` to an absolute,
+block, set `PGWORKBENCH_RELEASE_DOCKER_HOST` to the local daemon's `unix://`
+socket and `PGWORKBENCH_RELEASE_COMPOSE_PLUGIN` to an absolute,
 executable Docker Compose plugin. Execute the whole block with Bash 4 or newer;
 the block stages only that plugin into an otherwise empty Docker CLI
 configuration. For the current candidate, export
@@ -249,28 +248,25 @@ assert_release_project_absent
 trap - EXIT
 ```
 
-The intentionally inherited user values are process bootstrap only and remain
-outside the experiment evidence claim. `HOME` is replaced with a
-candidate-private directory. The Go executable is resolved to an absolute path
-before scrubbing and its exact patch version is enforced by
-`candidate-preflight`; its caches also live under the candidate checkout.
-`PATH` is reconstructed from that Go binary's directory, the explicit native
-PostgreSQL bindir, and a fixed list of conventional host tool locations; the
-temporary root is fixed to the physical path behind `/tmp`. Docker uses an
-explicit local socket and a candidate-private context/config containing only
-the selected Compose plugin, so the user's current context, credential store,
-and other CLI plugins are not inputs. The checkout name combines the candidate
-SHA with a hash of its temporary path. Compose uses that name as the project
-name, so concurrent gates for the same commit get separate containers, volumes,
-and networks. The matrix and release gates share one set of dynamically
-allocated loopback ports, leaving the example ports available to another
-checkout. Preflight and cleanup select resources only by the candidate project
-label; neither addresses a fixed container name.
-Persistent Go environment/workspace state, ambient build flags, and
-system/global Git configuration, checkout-time hooks, and automatic CRLF
-conversion are disabled explicitly. All workbench, PostgreSQL, profile,
-workload, and experiment controls are removed before each gate and only the
-values shown above are reintroduced.
+The inherited `USER` and `LOGNAME` values are process bootstrap only and remain
+outside the experiment evidence claim. `HOME` and Go caches are private to the
+candidate. `candidate-preflight` enforces the pinned Go patch after the
+executable has been resolved to an absolute path. `PATH` contains that Go
+directory, the configured native PostgreSQL bindir, and a fixed set of host tool
+locations; `TMPDIR` resolves to the physical `/tmp` path.
+
+Docker uses the configured local socket and a candidate-private CLI context
+containing only the selected Compose plugin. The user's context, credential
+store, and other plugins are excluded. A checkout name derived from the commit
+and temporary path becomes the Compose project name, isolating concurrent runs
+of the same candidate. The matrix and release gates share dynamically allocated
+loopback ports. Cleanup selects resources by the project label, never by a fixed
+container name.
+
+The gate disables persistent Go state, ambient build flags, system/global Git
+configuration, checkout hooks, and automatic CRLF conversion. It removes all
+workbench, PostgreSQL, profile, workload, and experiment controls before
+reintroducing only the values shown above.
 
 If merging the pull request creates a different commit SHA, create another
 fresh detached worktree, rebuild the binary, and repeat this block for that
@@ -299,7 +295,7 @@ accepting it.
 Archive availability and runtime support are separate contracts. The
 machine-readable [`compatibility/matrix.json`](../compatibility/matrix.json)
 classifies Linux/amd64 and Darwin/arm64 as `runtime-gated`, requiring downloaded
-archives to execute exact compatibility cells on those platforms before
+archives to execute their compatibility cells on those platforms before
 release. Darwin/amd64 and Linux/arm64 are `compile-package-only`: they require
 cross-compilation, deterministic packaging, checksum, SBOM, provenance, and
 clean-download gates but no runtime cell. The static ledger records these
@@ -312,27 +308,28 @@ runtime-supported until real execution cells are added and pass.
    complete candidate bytes and open or update its pull request. A release-branch
    push alone does not trigger the required workflows.
 2. Require the pull-request `check` and source-mode `compatibility` workflows to
-   pass, review the exact diff, and merge it into `main`. Pull-request jobs test
+   pass, review the candidate diff, and merge it into `main`. Pull-request jobs
+   test
    GitHub's synthetic merge commit; their green result alone is not authority to
    tag the release-branch HEAD.
 3. Require both workflows to pass again from the `push` event on the resulting
-   exact `main` commit. Verify their `headSha` equals the intended candidate SHA.
+   `main` commit. Verify their `headSha` equals the intended candidate SHA.
    Any later edit, including release-note text, creates a new candidate and
-   requires every exact-commit gate again.
+   requires every commit-bound gate again.
 4. Before consuming the version tag, optionally dispatch `release-snapshot.yml`
-   on that exact `main` commit with `version=<version>`. The untagged path runs source
+   on that `main` commit with `version=<version>`. The untagged path runs source
    compatibility, both aggregate attempts, snapshot construction, and read-only
    candidate verification without entering publication jobs; verify its
    `headSha` before continuing.
-5. Tag that unchanged exact green `main` commit.
+5. Tag that unchanged green `main` commit.
 6. Push the tag and require the GitHub `release-snapshot` workflow to pass.
 7. Require both sequential clean-checkout aggregate attempts to pass before
-   `build-snapshot` creates its exact ten-file unsigned artifact. Require the
+   `build-snapshot` creates its fixed ten-file unsigned artifact. Require the
    separate read-only verifier to bind its ID, digest, producer run/commit, and
    fingerprint and to validate manifest/SBOM semantics from the downloaded
    Linux binary.
 8. Approve the tag-only `attest-and-create-draft` deployment in the protected
-   `release-publication` environment. It must statically reverify the exact
+   `release-publication` environment. It must statically reverify the bound
    artifact without checking out or executing candidate code, verify tag
    creation/update/deletion and immutable-release controls, sign the bytes, and
    create the draft as its final mutation. Verify that the draft GitHub Release
@@ -375,22 +372,21 @@ before the pinned workbench release is reachable.
 
 ## Release supply-chain artifacts
 
-The read-only release builder creates one deterministic SPDX 2.3 SBOM for each of the
-four archives, then creates a deterministic release manifest that binds the
-archive and SBOM names, sizes, SHA-256 digests, exact Git commit, exact embedded
-Go toolchain, and scenario-pack identity. All four archive binaries must report
-the same exact stable Go patch release. It exports exactly those four archives, four SBOMs, one archive
-checksum file, and one manifest as an unsigned, attempt-qualified Actions
-artifact. A separate read-only job downloads and semantically verifies that
-exact artifact ID. Only then does the protected tag-only publisher download the
-same ID and use `actions/attest` to create signed Sigstore-backed provenance for
-the archives, archive checksum file, and release manifest, plus an SBOM
-attestation for each archive. The generated Sigstore bundles are retained as
-ordinary release assets as well as in GitHub's attestation service.
+The read-only release builder creates one deterministic SPDX 2.3 SBOM for each
+of the four archives. A deterministic release manifest binds their names,
+sizes, SHA-256 digests, candidate commit, embedded Go toolchain, and scenario
+pack. All four binaries must report the pinned stable Go patch. The builder
+exports ten unsigned files under an attempt-qualified Actions artifact: four
+archives, four SBOMs, one archive checksum file, and one manifest. A separate
+read-only job downloads that artifact ID and verifies its contents. The
+protected tag-only publisher then uses the same ID and `actions/attest` to sign
+provenance for the archives, checksum file, and manifest, plus one SBOM
+attestation per archive. The Sigstore bundles are retained both as release
+assets and in GitHub's attestation service.
 
 Each SBOM has one file-analyzed root package covering every archive file and a
 package verification code derived only from that root file inventory. The
-checked-in `third_party/go-modules.json` must exactly match `go.mod`, `go.sum`,
+checked-in `third_party/go-modules.json` must match `go.mod`, `go.sum`,
 and retained upstream license bytes before SBOM creation. Its current modules
 are source-pack schema-gate dependencies represented as dependency-package
 `TEST_DEPENDENCY_OF` relationships with SPDX licenses and Go package URLs;
@@ -398,9 +394,8 @@ they are not described as runtime-linked. Runtime module relationships are
 derived separately and fail closed against the embedded Go build information
 in the packaged `pgworkbench` binary. The current candidate's runtime set is empty.
 
-Standalone SBOM verification must be bound to the exact extracted package root;
-document-only validation is intentionally not exposed as a successful release
-gate:
+Standalone SBOM verification must use the extracted package root; validating
+the document alone does not satisfy the release gate:
 
 ```sh
 release_version="${PGWORKBENCH_RELEASE_VERSION:?export PGWORKBENCH_RELEASE_VERSION}"
@@ -409,7 +404,7 @@ pgworkbench release sbom verify \
   "pgworkbench-${release_version}-linux-amd64.spdx.json"
 ```
 
-The release asset set is intentionally fixed at 16 files:
+The release uses a fixed 16-file asset set:
 
 - four `.tar.gz` archives;
 - one archive `SHA256SUMS` and one metadata `SHA256SUMS` file;
@@ -423,20 +418,19 @@ documents, and all five downloaded Sigstore bundles.
 The tag workflow refuses to replace an existing GitHub Release. The job that
 builds and executes candidate code has no repository-write, attestation, or
 OIDC permission and does not persist checkout credentials. The protected
-`attest-and-create-draft` job has those publication capabilities but no checkout
-and never extracts or executes candidate bytes; it uses only static inventory,
-hash, JSON, and tar-listing checks before signing and creating the release. It first creates
-a fixed 16-asset draft, then verifies a clean download, runs every
-release-artifact compatibility cell, and executes every advertised pinned
-external-driver adapter while the release is still non-public. Only the final
-job, after all three gates succeed, flips that same draft to public. This
-final job compares the draft asset IDs, names, sizes, and GitHub-computed SHA-256
-digests with the verified inventory immediately before publication. GitHub
-drafts are mutable, so this check and the refusal to use `--clobber` are part of
-the gate. A clean public job then requires `isImmutable=true`, verifies the
-release attestation, and confirms the same 16-asset fingerprint. A failed draft
-requires an explicit maintainer decision; a failed public gate leaves an
-existing release but no v1/adoption `GO`.
+`attest-and-create-draft` job has publication capabilities but no checkout; it
+never extracts or executes candidate bytes. Static inventory, hash, JSON, and
+tar-listing checks precede signing and creation of the fixed 16-asset draft.
+
+While the release remains a draft, clean-download verification runs every
+release compatibility cell and advertised pinned external-driver adapter. After
+all three gates succeed, the final job compares asset IDs, names, sizes, and
+GitHub-computed SHA-256 digests with the verified inventory and makes the same
+draft public. GitHub drafts are mutable, so this comparison and the refusal to
+use `--clobber` are part of the gate. A clean public job then requires
+`isImmutable=true`, verifies the release attestation, and confirms the 16-asset
+fingerprint. A failed draft requires a maintainer decision; a failed public gate
+leaves an existing release but no v1/adoption `GO`.
 
 GitHub artifact attestations are available on all current plans for public
 repositories, but private/internal repositories outside GitHub Enterprise Cloud
@@ -459,7 +453,7 @@ gh attestation verify pgworkbench-<version>-linux-amd64.tar.gz -R OWNER/REPO \
 It verifies every SPDX document with the downloaded Linux/amd64 binary, repeats
 the SBOM-attestation checks for every platform, verifies provenance for all four
 archives, the archive checksum file, and the release manifest, and subsequently
-runs the exact compatibility workflow from downloaded release archives. The
+runs the compatibility workflow from downloaded release archives. The
 release remains a draft throughout those gates and becomes public only after
 they succeed.
 
@@ -477,8 +471,8 @@ That environment supplies the Administration-read credential and
 ruleset-review variables listed below. A manual `workflow_dispatch` never
 enters this environment and is build/verification only.
 
-`draft-external-drivers` deliberately does not use the bounded fake producers
-from local contract tests. It runs on GitHub's exact `ubuntu-24.04` hosted label
+`draft-external-drivers` uses real drivers instead of the bounded fake producers
+from local contract tests. It runs on GitHub's `ubuntu-24.04` hosted label
 behind the protected `release-external-drivers` approval environment. The job
 has only `actions`, `attestations`, and `contents` read permissions. It receives
 no driver password, pre-provisioned runtime path, administration token, or
@@ -486,33 +480,33 @@ ruleset-review variable. Candidate provisioning and execution receive no
 write/admin token. Configure this environment with a required reviewer,
 self-review prevention, and the selected `v*` tag deployment policy; the YAML
 reference alone does not configure those repository-side protections.
-Candidate and upstream code run under a dedicated unprivileged UID and exact
+Candidate and upstream code run under a dedicated unprivileged UID and a
 credential-free environment, without GitHub command-file, artifact, cache,
 write, or administration credentials.
 
 The workflow installs PostgreSQL 16/build prerequisites, stops the distro
 service, and rejects an existing server on numeric loopback. The downloaded
-candidate's helper then acquires all six exact digest/size-pinned archives,
+candidate's helper then acquires all six digest/size-pinned archives,
 builds curated roots with 28 BenchBase, one HammerDB, and three sysbench files,
 and creates an owned PostgreSQL 16 cluster with fresh loopback-only trust
-authentication. Exact acquisition identities, archive safety checks, runtime
+authentication. Acquisition identities, archive safety checks, runtime
 layouts, and claim limits are in
 [external-driver-runner.md](external-driver-runner.md).
 
 The protected `release-publication` environment is the preventive-control and
-repository-mutation boundary. It must require administrator review and expose the dedicated
-`PGWORKBENCH_ADMIN_READ_TOKEN` secret: a repository-scoped fine-grained PAT or
-GitHub App token with only `Administration: read`. It is used solely for
+repository-mutation boundary. It must require administrator review and expose
+the dedicated `PGWORKBENCH_ADMIN_READ_TOKEN` secret: a repository-scoped
+fine-grained PAT or GitHub App token with only `Administration: read`. It is used solely for
 `GET /repos/{owner}/{repo}/immutable-releases`; publication continues to use a
 separate `github.token`. The environment also supplies the administrator-signed
-bypass-review reference, digest, reviewer, review time, exact ruleset ID, and
+bypass-review reference, digest, reviewer, review time, ruleset ID, and
 ruleset `updated_at` through the
 `PGWORKBENCH_TAG_RULESET_ADMIN_REVIEW_*`/`PGWORKBENCH_TAG_RULESET_ADMIN_REVIEWED_*`
 variables. Both draft creation and final publication deployments use that
 environment. `release-external-drivers` consumes the
 digest-bound control artifact and does not receive the administrative token,
 review variables, driver secrets, or runtime variables. See
-[release-evidence.md](release-evidence.md) for exact names, formats, and claim
+[release-evidence.md](release-evidence.md) for field names, formats, and claim
 limits.
 
 The helper prepares all three datasets in that fresh cluster: BenchBase TPC-C
@@ -528,41 +522,38 @@ performance qualification.
 
 The job authenticates and extracts the draft Linux archive, checks its embedded
 version and full candidate commit, and uses only that downloaded `pgworkbench`
-binary for the three executions and independent verifications. It also requires
-the draft archive's advertised registry to contain exactly those three drivers,
-so a newly advertised adapter cannot bypass the gate. `gate.json`
+binary for the three executions and independent verifications. The advertised
+registry must contain all and only those three drivers, so a newly advertised
+adapter cannot bypass the gate. `gate.json`
 binds each locally verified execution summary as well as the acquisition,
 runtime, dataset, host, external config, draft archive, candidate, tag, and
 16-asset fingerprint digests. Full execution directories and every third-party
 runtime byte stay in runner-temporary storage and are deleted on every outcome.
-The Actions artifact is an exact nine-JSON metadata allowlist inside
+The Actions artifact is a nine-JSON metadata allowlist inside
 `metadata-only.tar.gz`; failure upload is limited to `failure.json` and
 contains no candidate-produced provisioning JSON. The separate read-only
 `verify-publication-evidence` job rehashes those sanitized records, downloads
 and authenticates the draft archive again, and checks its binary/registry
-identity. It intentionally does not rerun the closed execution verifier after
-the licensed runtime bytes have been destroyed. The final protected publisher
-consumes those exact artifact IDs and digests, performs only static
+identity. It cannot rerun the closed execution verifier after the licensed
+runtime bytes have been destroyed. The final protected publisher consumes those
+artifact IDs and digests, performs only static
 hash/control/fingerprint checks, and changes the draft state as its final
 command. Missing hosted capacity, approval, acquisition, dataset preparation,
 real-driver execution, metadata, or cleanup therefore leaves publication
-`NO-GO`. The same is true if the exact active
+`NO-GO`. The same is true if the active
 `refs/tags/v*` creation/update/deletion ruleset, current bypass review, or
 immutable-release setting cannot be proven both during preflight and directly
 before the final state transition.
 
-This remains adapter-compatibility evidence. External binary provenance is
-explicitly unattested, and the gate creates no benchmark-comparability,
-source-to-binary, TPC-compliance, or performance claim. Its metadata records
-the reviewed driver license expressions while leaving the complete dependency
-license/source closure unattested. The metadata-only transport is a technical
-compliance boundary, not legal advice, and does not make runtime replay
-available or authorize project redistribution of those upstream bytes.
+This proves adapter compatibility only. It does not attest external binary
+provenance or establish benchmark comparability, source-to-binary provenance,
+TPC compliance, or performance. The metadata records reviewed driver license
+expressions, not the complete dependency license/source closure. Metadata-only
+transport neither enables runtime replay nor authorizes redistribution of
+upstream bytes; it is a technical compliance boundary, not legal advice.
 
-This section specifies a required publication gate; it does not assert that a
-protected hosted real-driver execution has passed.
-Only candidate-bound gate artifacts copied into the durable release evidence
-index close that requirement.
+The publication requirement closes only when candidate-bound gate artifacts
+are copied into the durable release evidence index.
 
 ## What `make release-check` covers
 
@@ -577,13 +568,12 @@ index close that requirement.
 - `make privacy-scan`
 - `make release-smoke`
 
-`make check` also exercises the benchmark phase/preflight contracts, strict
-parsers and import CLI, and the synthetic deterministic/tamper suites for
-series, history, campaign, import, A/B, PostgreSQL sampler, and pgdrill
-baseline provenance. These gates prove artifact mechanics; they do not replace
-a qualified-host run or any publication/adoption gate.
+`make check` also exercises benchmark phase/preflight contracts, strict parsers,
+the import CLI, and synthetic deterministic/tamper suites for series, history,
+campaign, import, A/B, the PostgreSQL sampler, and pgdrill baseline provenance.
+Qualified-host, publication, and adoption checks remain separate gates.
 
-When Docker daemon access is intentionally unavailable, use
+When Docker daemon access is unavailable, use
 `make doctor DOCTOR_FLAGS=--skip-docker-daemon` only for prerequisite triage. A
 tag still waits for a full Docker-backed local gate or a green GitHub `check`.
 
@@ -592,5 +582,5 @@ tag still waits for a full Docker-backed local gate or a green GitHub `check`.
 Use `0.x` versions while public contracts are settling. Every version bump must
 have a changelog entry, green spec-doc drift checks, a successful local release
 snapshot, complete checksums and SBOMs, signed provenance, and green tag
-workflows. Workflow code creates the gates; only a successful run for the exact
-tag produces release evidence.
+workflows. Workflow code creates the gates; only a successful run for the
+tagged commit produces release evidence.

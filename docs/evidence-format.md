@@ -23,9 +23,9 @@ effective execution parameters (including environment overrides), resolved
 experiment identity, runtime backend, optional scenario-pack identity, metrics
 mode, an observed runtime fingerprint, and portable artifact root. The logical
 closed-field contract is mirrored by
-[`schemas/run-manifest.schema.json`](../schemas/run-manifest.schema.json). It
-intentionally does not store raw hook parameters merely to make the digest
-reproducible; hooks may contain private operator values.
+[`schemas/run-manifest.schema.json`](../schemas/run-manifest.schema.json). Raw
+hook parameters are omitted because they may contain private operator values;
+digest reproducibility does not justify retaining them.
 
 Operation benchmark trials use run-manifest v2 and carry a required canonical
 `runtime_ports_digest`. It binds the runner-owned six-port snapshot retained in
@@ -106,9 +106,9 @@ Use `pgworkbench run verify --bundle <extracted-run-dir>` for an extracted
 bundle. In this mode `.pgworkbench-bundle.json` is mandatory, and every regular
 file other than the inventory itself must have exactly one matching size and
 SHA-256 entry. A missing inventory, a missing or changed inventoried artifact,
-or an unlisted artifact fails verification. Plain `run verify` deliberately
-keeps inventory optional for a live run directory that has not been bundled;
-it must not be used to claim verification of an extracted complete bundle.
+or an unlisted artifact fails verification. Plain `run verify` keeps the
+inventory optional for an unbundled live run directory and cannot support a
+complete extracted-bundle claim.
 For utility-derived bundles the verifier also requires captured generated and
 source spec bytes and compares both to their manifest digests. Declared utility
 outputs must each exist as a non-empty regular file below `artifacts/utility/`
@@ -193,7 +193,7 @@ The invocation records `adapter-owned-staged-driver-runtime-v2`,
 `staged-copy-with-pre-post-tree-match`, and `minimal-fixed-v2`; a verifier does
 not accept the legacy invocation policy under this schema.
 
-The three runtime strategies have intentionally different closures. BenchBase
+The three runtime strategies close different file sets. BenchBase
 uses `jar-manifest-transitive-closure/v1`, follows the entry JAR's transitive
 manifest `Class-Path`, and adds `config/plugin.xml`; HammerDB uses
 `hammerdb-self-contained-launcher/v1` and requires exactly the staged `hammerdbcli`
@@ -215,7 +215,7 @@ against `plan.json`. Replacing a valid plan value and
 recomputing its identity digests therefore does not detach it from its source
 spec snapshot.
 
-The final summary and transaction-log normalizations are deliberately separate.
+The final summary and transaction-log normalizations cover different evidence.
 The former records pgbench's run-level totals and means; the latter derives
 per-transaction latency distributions and counter evidence. The raw files stay
 unchanged in the linked experiment run and are referenced from each trial by
@@ -224,8 +224,8 @@ pgbench's summary mean is derived from its global client-time window rather
 than the plain log's transaction-interval accumulator; verification retains
 both. The summary is bound to an interval re-derived from TPS, clients,
 transaction counts, and the original printed precisions. A full raw-log mean
-may not exceed that interval's upper bound. There is deliberately no empirical
-lower-gap percentage: pgbench provides no universal bound for time outside its
+may not exceed that interval's upper bound. No empirical lower-gap percentage
+is recorded because pgbench provides no universal bound for time outside its
 per-transaction intervals. Typed execution fixes progress output off, so the
 detailed-summary marker is itself protocol-bound: it is present exactly for a
 declared rate or latency limit, not accepted as a summary-controlled switch.
@@ -237,8 +237,8 @@ gap of two declared intervals, lossless decimal deltas for
 `pg_stat_database`/`pg_stat_wal` cumulative counters, and mean/max values for
 session/lock gauges. Protocol v2 additionally binds the typed collector/reset
 artifacts and their raw sources. Calibrated timing rows must correlate one for
-one with regular `metrics.csv` rows; at most one intentionally untimed terminal
-boundary row is allowed.
+one with regular `metrics.csv` rows; at most one untimed terminal boundary row
+is allowed.
 
 Before any measured workload starts, the experiment runner waits for an empty,
 non-symlink `.metrics-ready` directory token. Under benchmark contract v2, the
@@ -484,26 +484,28 @@ local driver/target image IDs reported by Compose; native rows bind the seven-fi
 PostgreSQL toolchain snapshot. Environment drift inside one series makes the
 affected trial invalid.
 
-This is a **bounded runtime fingerprint**, not an exact environment capture. It
-does not attest hardware topology, kernel policy, image publisher/signature or
-repository digest, firmware, storage path, declared client placement, clocks, thermal state, or
-background interference. `plan.json` identity-binds cache/reset/collector,
-client-placement, and resource-budget declarations, but declaration is not
-attestation or enforcement. A separate host-qualification artifact records a selected subset
-of those observations, but remains unsigned and operator-recorded: verification
-does not establish host identity, dedicated ownership, current state, or
-collection provenance. The v1 PostgreSQL sampler identity and interval are
-bound and its measurement-window coverage is verified. Metrics v2 also records
-and enforces the explicit two-interval wall-clock cadence bound; v1 declarations for
-cache state, operator-managed resets, overhead calibration, and resource
-budgets are not independently proved by an ordinary series. Explicit protocol
-v2 instead requires the four run/trial/protocol-bound control artifacts above.
-Each is strictly parsed, bound to a phase window, checked against its raw digest
-and size, and independently re-derived. Calibrated overhead rows must follow
-the exact nominal interval; metrics normalization permits only one separately
-identified untimed terminal boundary sample. These checks
-remain unsigned local evidence, and the cache artifact covers PostgreSQL
-shared-buffer residency rather than the OS page cache.
+`environment.json` is a bounded runtime fingerprint. Its closure excludes
+hardware topology, kernel policy, image publisher/signature and repository
+digest, firmware, storage path, declared client placement, clocks, thermal
+state, and background interference. `plan.json` identity-binds the
+cache/reset/collector, client-placement, and resource-budget declarations
+without attesting or enforcing them. A separate unsigned, operator-recorded
+host-qualification artifact covers a selected subset of those observations;
+verification checks its internal content, not host identity, dedicated
+ownership, current state, or collection provenance.
+
+The v1 PostgreSQL sampler identity and interval are bound, and its
+measurement-window coverage is verified. Metrics v2 also records and enforces
+the explicit two-interval wall-clock cadence bound. An ordinary series does not
+independently prove v1 declarations for cache state, operator-managed resets,
+overhead calibration, or resource budgets. Explicit protocol v2 requires the
+four run/trial/protocol-bound control artifacts above instead. Each is strictly
+parsed, bound to a phase window, checked against its raw digest and size, and
+independently re-derived. Calibrated overhead rows must follow the exact nominal
+interval; metrics normalization permits only one separately identified untimed
+terminal boundary sample. These checks remain unsigned local evidence, and the
+cache artifact covers PostgreSQL shared-buffer residency rather than the OS
+page cache.
 
 ### Counterbalanced A/A closure
 

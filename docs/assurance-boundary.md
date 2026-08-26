@@ -17,13 +17,13 @@ filesystem sandbox.
 The pgbench producer executes retained typed protocol inputs and also records
 the complete configured scenario-pack inventory. It validates that full pack
 before reservation, before and after every trial, and again before series
-finalization. This detects persistent boundary drift and invalidates all
-recorded trials, but it does not prove that a live pack file was not changed
-and restored entirely inside one trial. Operation benchmarks likewise execute
-from the live workspace: their retained static-input closure is checked before
-and after each linked run, but a transient change-and-revert inside that window
-remains outside the claim. Neither contract describes its live input tree as an
-immutable execution sandbox.
+finalization. Persistent boundary drift invalidates all recorded trials. A pack
+file changed and restored entirely inside one trial remains outside this check.
+Operation benchmarks likewise execute from the live workspace: their retained
+static-input closure is checked before and after each linked run, while a
+transient change-and-revert inside that window remains outside the claim.
+Neither contract describes its live input tree as an immutable execution
+sandbox.
 
 An operation run narrows ambient process influence by starting each linked
 experiment from a small runner-owned protocol environment and passing
@@ -45,13 +45,12 @@ to run after relocation.
 Any passed run using a versioned manifest also records the producer
 OS/architecture, a named fingerprint target, and that target's live PostgreSQL
 `server_version_num`/derived major. `multi-version-upgrade` names only its
-`upgrade-new` destination here; the field does not claim to identify the old
-and new version pair. These values describe only that observation. They do not
-attest the host, authenticate the server, provide performance evidence, or
-declare the tuple supported. An early failed run may record the fingerprint as
-unavailable when PostgreSQL never became queryable.
+`upgrade-new` destination here, not the old and new version pair. The
+fingerprint is a runtime observation; it supplies no host or server
+authentication, performance evidence, or support declaration. An early failed
+run may record it as unavailable when PostgreSQL never became queryable.
 
-It does not prove:
+Across these contracts, the assurance boundary excludes:
 
 - safety on a production database;
 - representative throughput, latency, sizing, or a universal tuning choice;
@@ -59,68 +58,67 @@ It does not prove:
   dataset size, or runtime backend;
 - absence of failures that the scenario did not observe;
 - backup validity, restore completeness, PITR correctness, RPO, RTO, or SLA;
-- authenticity of an unsigned artifact or honesty of the machine that produced
-  it.
+- authenticity of an unsigned artifact or integrity of the machine that
+  produced it.
 
-This authenticity limit applies specifically to operation bundles. Their
-closed inventory is bound to the canonical series location and prevents a
-verifier from borrowing linked runs from another tree, but the inventory is
-self-signed and unsigned. Recomputing both content and inventory can create a
-different internally consistent bundle; trust in the publisher requires an
-external signature, trusted digest, or release provenance.
+For operation bundles, the closed inventory binds linked runs to the canonical
+series location. The inventory is unsigned and self-signed, so recomputing the
+content and inventory can produce a different internally consistent bundle.
+Publisher authenticity requires an external signature, trusted digest, or
+release provenance.
 
 Shell hooks are trusted code from the selected scenario pack. Pack validation
 provides deterministic identity and path safety; it is not a sandbox or a code
 signature. Review untrusted packs before execution.
 
-The native external-driver envelope is also not a sandbox. It invokes trusted
-caller-selected files through an adapter-owned fixed argv and minimal
-environment, bounds the process group and output, and rejects retained secret
-bytes, symlinked required paths, and overwrite destinations. Execution contract
-v2 first stages an adapter-selected runtime closure below `inputs/runtime/`,
-normalizes its retained file modes, and binds a sorted path/digest/size/mode
-inventory plus a canonical tree digest. Verification independently reconstructs
-the BenchBase manifest/JAR/plugin closure, the exact one-file HammerDB launcher
-root, or the sysbench executable/workload/common-Lua closure. The staged tree is
-rehashed before and after execution and as part of relocated verification.
+The native external-driver envelope invokes trusted caller-selected files
+through an adapter-owned fixed argv and minimal environment. It bounds the
+process group and output, and rejects retained secret bytes, symlinked required
+paths, and overwrite destinations, but provides no process sandbox. Execution
+contract v2 first stages an adapter-selected runtime closure below
+`inputs/runtime/`, normalizes its retained file modes, and binds a sorted
+path/digest/size/mode inventory plus a canonical tree digest. Verification
+independently reconstructs the BenchBase manifest/JAR/plugin closure, the exact
+one-file HammerDB launcher root, or the sysbench
+executable/workload/common-Lua closure. The staged tree is rehashed before and
+after execution and during relocated verification.
 
-This is deliberately `driver_runtime_closure_attested=true`, not complete
-runtime or provenance attestation. BenchBase still runs through an external
-Java executable whose bytes are retained and checked before and after the run;
-the JRE tree is not captured. HammerDB and sysbench execute their staged
-retained launchers, but the dynamic loader, libc, libz, libpq, OpenSSL, libaio,
-kernel, and other host dependencies remain ambient. The artifact therefore
-requires `host_runtime_dependencies_attested=false`. It also does not prove
-that any executable or JAR was built from the registry's pinned source, so
-`source_to_binary_attested=false` remains mandatory.
+`driver_runtime_closure_attested=true` covers only that staged tree. BenchBase
+still uses an external Java executable whose bytes are retained and checked
+before and after the run; the JRE tree is outside the closure. HammerDB and
+sysbench use their staged launchers, while the dynamic loader, libc, libz,
+libpq, OpenSSL, libaio, kernel, and other host dependencies remain ambient.
+The artifact therefore requires `host_runtime_dependencies_attested=false`.
+Because the closure does not link an executable or JAR to the registry's pinned
+source, `source_to_binary_attested=false` also remains mandatory.
 
 Before execution the guard requires an explicit operator acknowledgement, an
 exactly numeric-loopback config host, and a non-system database. BenchBase JDBC
 target extraction is fail-closed. The acknowledgement and extracted endpoint
-are integrity-bound and independently re-derived, but this proves neither
-database identity nor ownership nor that the target is actually disposable or
-non-production; there is deliberately no remote-target override. Nor does the
-closure prove that schema preparation, scale, resource isolation, or workload
-fairness was correct.
+are integrity-bound and independently re-derived. Database identity, ownership,
+and disposability remain operator assertions, and no remote-target override
+exists. Schema preparation, scale, resource isolation, and workload fairness
+also fall outside the runtime closure.
 
 HammerDB's adapter-generated Tcl, exact `vurun` job-id binding, one saved public
 report, and strict normalization are verified, but the public report does not
 expose every generated execution setting and has no exhaustive error channel.
-Password bytes are ephemeral and forbidden from retained evidence; this does
-not turn any native process into a credential sandbox. Consequently the
-artifact is a descriptive external single trial only; it cannot become a
-pgbench series, A/B decision, TPC, or cross-system evidence. Protected-runner
-provisioning and its additional limits are documented in
-[external-driver-runner.md](external-driver-runner.md); that document is not
-live-runner or release-gate evidence.
+Password bytes are ephemeral and forbidden from retained evidence; native
+processes still run outside a credential sandbox. The artifact remains a
+descriptive external single trial and cannot become a pgbench series, A/B
+decision, TPC, or cross-system evidence. Protected-runner provisioning and its
+additional limits are specified in
+[external-driver-runner.md](external-driver-runner.md). That specification
+describes the gate; only verified candidate-bound artifacts from a successful
+protected run are live release-gate evidence.
 
 The native backend owns and manages a dedicated workbench `PGDATA`. The general
-experiment runner intentionally does not accept an arbitrary external target.
-It checks the primary and every topology-specific endpoint before creating a
-run, requires loopback addresses, and rejects both non-local and system-database
-override capabilities even when the generic utility guard would allow them.
-Utilities that inspect external systems need a separate, explicit contract and
-must not reuse the disposable-runtime safety claim.
+experiment runner accepts no arbitrary external target. It checks the primary
+and every topology-specific endpoint before creating a run, requires loopback
+addresses, and rejects both non-local and system-database override capabilities
+even when the generic utility guard would allow them. Utilities that inspect
+external systems need a separate, explicit contract and must not reuse the
+disposable-runtime safety claim.
 
 An explicitly selected benchmark protocol v2 adds four independently
 re-derived, run/protocol/trial-bound control records: PostgreSQL shared-buffer
@@ -128,12 +126,12 @@ residency for exact relations, runner-managed database/WAL statistics resets,
 regular-grid PostgreSQL sampler duty-cycle calibration, and Docker
 single-container CPU/memory enforcement. A satisfied record means only that
 its bounded raw source, phase window, declared threshold, and derived status
-agree. It does not establish OS page-cache state, a genuinely cold cache,
-privileged-host honesty, dedicated hardware, absence of interference, or
-resource enforcement outside the recorded container. The records are unsigned
-and their SHA-256 digests provide content integrity, not attestation. Native
-benchmark runs therefore support only the v2 `unbounded` resource mode;
-runner-enforced budgets fail closed instead of being treated as declarations.
+agree. Coverage ends at the recorded source and container: OS page-cache state,
+a genuinely cold cache, privileged-host honesty, dedicated hardware, ambient
+interference, and enforcement elsewhere remain unobserved. The records are
+unsigned; their SHA-256 digests provide content integrity. Native benchmark
+runs therefore support only the v2 `unbounded` resource mode, and
+runner-enforced budgets fail closed instead of becoming declarations.
 The normalized PostgreSQL sampler summary enforces an explicit maximum gap of
 two declared intervals. In calibrated v2 mode, every regular metrics row must
 also correlate with its exact monotonic-grid timing row; one untimed terminal
@@ -147,15 +145,15 @@ role-specific series in the fixed `AB,BA,...` schedule. It requires strict
 before/after qualification bookends and stable, equal effective `pg_settings`,
 then independently reconstructs blocks and recomputes the paired interval,
 interval width, dispersion, order contrast, time trend, and missingness. These
-are diagnostic observations. A completed run, a narrow interval, or an exact
-zero does not prove universal equivalence, establish an acceptable-noise
-threshold, qualify a later A/B design, or authorize `GO`. The result conclusion
-is permanently `diagnostic-only`.
+observations are diagnostic only. A completed run, narrow interval, or exact
+zero supplies no universal-equivalence claim, acceptable-noise threshold,
+qualification for a later A/B design, or `GO` authorization. The `conclusion`
+field remains `diagnostic-only`.
 
-The A/A bookends remain unsigned and operator-recorded. They can show that the
-stored observations passed one fixed policy and retained one stable recorded
-host class around the run; they cannot prove physical host identity, exclusive
-ownership, continuous absence of interference, or collection provenance.
+The A/A bookends are unsigned operator records. They bind passage of one fixed
+policy and one stable recorded host class around the run; physical host
+identity, exclusive ownership, continuous absence of interference, and
+collection provenance remain outside their scope.
 
 Counterbalanced A/B protocol v3 additionally records only the `pg_settings`
 rows named by the union of assignments in the two snapshotted configuration
@@ -163,29 +161,27 @@ files. The verifier re-parses that bounded raw source, binds it to the prepare
 phase, and requires stable effective rows, one server version, no pending
 restart, and at least one cross-arm `setting` plus `unit` difference. This
 prevents comment-only, spelling-only, or unapplied configuration changes from
-supporting a performance verdict. It is not proof that PostgreSQL consumed no
-other configuration source, that an operator did not alter the server outside
-the observed rows, or that the chosen setting caused every observed effect.
+supporting a performance verdict. Other configuration sources, changes outside
+the observed rows, and causal attribution remain outside this bounded record.
 Likely credential-, connection-string-, secret-, token-, passphrase-, and
-command-bearing names are refused, but the narrow collector is not a general
-secret scanner.
+command-bearing names are refused; the narrow collector covers only those
+name patterns.
 
-The v3 `native_toolchain` A/B subject is narrower than its name may suggest.
-It binds identity-only snapshots of exactly seven executable files and requires
-matching observed version strings for all seven selected tools plus one
-runtime `server_version_num` across both arms. It does not capture or attest
-adjacent `share`/`lib` trees, extensions, dynamic or system libraries, build
-flags, source commits, or build provenance, and therefore cannot establish
-that a source patch was the sole causal difference. `source_commit` and
-`build_provenance` deliberately remain `unattested`; any performance decision
-is bounded to the selected seven-file executable byte sets and the recorded
-runtime environment.
+The v3 `native_toolchain` A/B subject binds identity-only snapshots of exactly
+seven executable files and requires matching observed version strings for all
+seven selected tools plus one runtime `server_version_num` across both arms.
+Adjacent `share`/`lib` trees, extensions, dynamic or system libraries, build
+flags, source commits, and build provenance remain outside the closure, so it
+cannot establish a source patch as the sole causal difference. `source_commit`
+and `build_provenance` remain `unattested`; any performance decision is bounded
+to the selected seven-file executable byte sets and the recorded runtime
+environment.
 
 Selecting a native-toolchain bindir also authorizes pre-reservation execution
 of the seven selected local files with `--version`. Each direct command has a
-30-second context deadline, but this inspection is not sandboxing, code
+30-second context deadline. The inspection provides no sandboxing, code
 signing, provenance attestation, or complete containment of arbitrary
-descendant processes. Only trusted local installations should be selected.
+descendant processes, so only trusted local installations should be selected.
 
 Ordinary pgbench series retain the exact `pgworkbench` executable and bind its
 digest into `environment.json`; the producer and verifier reject byte drift.

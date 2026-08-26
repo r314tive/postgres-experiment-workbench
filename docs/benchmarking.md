@@ -24,11 +24,10 @@ exists and passes.
 
 ## Current implementation boundary
 
-The repository currently implements a **local bounded benchmark system**.
-Ordinary series remain unqualified; only the separate paired A/A and A/B paths
-apply recorded qualification bookends. The distinction below is part of the
-contract. A/A is implemented, but M2.1 remains open until its synthetic,
-native, and Docker relocation gates all pass on one commit.
+The repository implements a **local bounded benchmark system**. Ordinary
+series remain unqualified. Only the paired A/A and A/B paths record
+qualification bookends. A/A is implemented, but M2.1 remains open until its
+synthetic, native, and Docker relocation gates pass on one commit.
 
 | Capability | Current state |
 | --- | --- |
@@ -39,32 +38,30 @@ native, and Docker relocation gates all pass on one commit.
 | Normalization | Strict final-summary and transaction-log parsing plus cadence-bounded, measure-scoped PostgreSQL counter deltas and session/lock gauges re-derived from raw `metrics.csv`; protocol v2 also reopens typed reset/timing controls |
 | Repetition | Independent sequential trials, retained individually, with a declared minimum-valid count and maximum CV |
 | Statistics | Mean, median, sample standard deviation, CV, MAD, robust CV, minimum, and maximum; no automatic outlier removal |
-| Portability | Verifiable series, histories, campaigns, imports, counterbalanced A/A calibration, and counterbalanced A/B artifacts, with deterministic inventory-bound bundles containing their complete evidence closure |
+| Portability | Verifiable series, histories, campaigns, imports, counterbalanced A/A calibration, and counterbalanced A/B artifacts; deterministic inventory-bound bundles contain their complete evidence closure |
 | Qualification | A standalone strict host snapshot/verification contract exists, but it is unsigned, operator-recorded, and cannot elevate an ordinary series; benchmark environments remain `unqualified-local` |
 | Paired methods | A/A runs one unchanged subject through two independent roles and remains diagnostic-only; A/B may decide only after all execution, population, policy, and bookend gates pass |
 | Operation benchmarks | A separate descriptive contract repeats exact experiment runs for non-TPS metrics, strictly parses standardized result JSON (or a declared linked-run wall clock), recomputes statistics, and bundles complete linked-run evidence; it is permanently decision-ineligible |
 
-Ordinary `benchmark run` records a first-class eleven-phase timeline but does not
-itself become paired evidence. `benchmark aa-run` and `benchmark ab-run`
-predeclare and execute alternating AB/BA blocks, record before/after host
-qualification, and bind two fresh role-specific series. A/A requires one
-identical plan and can emit diagnostics only; A/B binds one permitted subject
-difference and has a separate decision gate. Neither path yet binds versioned
-host performance time series. The plan binds target name,
-endpoint-contract version, target topology and topology-spec digest as well as
-the collector set and interval selected by its explicit protocol contract: v1 uses
-`pgbench-driver` plus `postgresql-sampler-v1`, while v2 uses
-`pgbench-driver` plus `postgresql-sampler-v2` and the controls described below.
-Standalone host inspection remains a bounded recorded observation, not proof
-of a dedicated host.
+Ordinary `benchmark run` records an eleven-phase timeline but is not paired
+evidence. `benchmark aa-run` and `benchmark ab-run` predeclare alternating
+AB/BA blocks, record before/after host qualification, and bind two fresh
+role-specific series. A/A uses one plan and produces diagnostics only; A/B
+binds one permitted subject difference and has a separate decision gate.
+Neither path binds versioned host performance time series yet. The plan binds
+the target name, endpoint-contract version, target topology and spec digest,
+plus the collector set and interval selected by the protocol: v1 uses
+`pgbench-driver` with `postgresql-sampler-v1`; v2 uses `pgbench-driver` with
+`postgresql-sampler-v2` and the controls described below. Standalone host
+inspection records a bounded observation, not proof of a dedicated host.
 
-The `--subject` option records a label. It does not apply a configuration,
-checkout, binary, or database change. A/A keeps one shared subject identity and
-uses distinct arm labels only to separate its two fresh populations. A real A/B
-subject difference must be introduced through a reviewed protocol input and
-permitted by the comparison identity. Counterbalanced A/B v3 supports exactly
-`pg_config` or `native_toolchain`; the latter requires the dedicated
-`pgbench/source-patch` spec and two explicit absolute trusted native bindirs.
+The `--subject` option records a label; it does not apply a configuration,
+checkout, binary, or database change. A/A keeps one subject identity and uses
+separate arm labels for its two populations. An A/B subject difference must
+come from a reviewed protocol input allowed by the comparison identity.
+Counterbalanced A/B v3 supports exactly `pg_config` and `native_toolchain`; the
+latter requires the `pgbench/source-patch` spec and two explicit absolute
+trusted native bindirs.
 
 ## Descriptive offline imports
 
@@ -545,14 +542,13 @@ canonical series path. These controls provide bounded internal consistency,
 not a process sandbox, complete dependency/build provenance, host attestation,
 or authentication of the unsigned self-signed bundle inventory.
 
-The same series-local closure applies to every ordinary native pgbench series.
-When such a series is produced inside native A/A or native-toolchain A/B, the
-external protocol snapshot is first verified and the selected bytes are then
-copied into that series' canonical `protocol/native-toolchain/` snapshot. A/A
-uses one shared run-level toolchain identity; A/B binds one snapshot per role.
-Generic series verification requires the local copy, while paired verification
-requires both levels and rejects drift at either one. This duplicates bounded
-identity evidence for relocation and does not extend it into source, build,
+Every ordinary native pgbench series uses the same series-local closure. Inside
+native A/A or native-toolchain A/B, the runner verifies the external protocol
+snapshot and copies the selected bytes into the series' canonical
+`protocol/native-toolchain/` snapshot. A/A shares one run-level toolchain
+identity; A/B binds one per role. Generic series verification checks the local
+copy, while paired verification checks both levels and rejects drift. The
+duplicated identity supports relocation but does not cover source, build,
 library, or host provenance.
 
 Broader bloat/autovacuum, temporary/parallel-query,
@@ -581,14 +577,12 @@ discussion. The only performance-decision path is the counterbalanced
 AB/BA protocol in [benchmark-ab.md](benchmark-ab.md), with a complete fixed
 qualification policy and before/after bookends.
 
-Before designing such a comparison, `benchmark aa-run` can execute one
-unchanged measurement-class plan as two independent roles through the same
-fixed `AB,BA` schedule. Its verifier reconstructs blocks and recomputes the
-paired median and confidence interval, interval width, dispersion, order
-contrast, time trend, and missingness. These values are diagnostics, not
-acceptance thresholds or evidence of equivalence. The result conclusion is
-always `diagnostic-only`; the closed contract is in
-[benchmark-aa.md](benchmark-aa.md).
+`benchmark aa-run` executes one unchanged measurement-class plan as two roles
+in a fixed `AB,BA` schedule. Its verifier rebuilds the blocks and recomputes
+the paired median, confidence interval and width, dispersion, order contrast,
+time trend, and missingness. These are diagnostics, not acceptance thresholds
+or evidence of equivalence. The conclusion is always `diagnostic-only`; see
+[benchmark-aa.md](benchmark-aa.md) for the contract.
 
 ## Decision protocol
 
@@ -659,17 +653,17 @@ unique series/run id for a retry.
 
 The A/A protocol binds one benchmark spec, plan, PostgreSQL configuration,
 runtime, comparison key, and subject label. `arm_a` and `arm_b` are replication
-roles with distinct series and linked-trial populations. The runner requires
-an even fixed `AB,BA,...` schedule of 10 to 100 blocks, where one complete
-unit contains one AB and one BA block. It also requires stable, equal effective
-`pg_settings` rows across both roles and one server version.
+roles with separate series and linked-trial populations. The fixed
+`AB,BA,...` schedule contains an even 10 to 100 blocks; one complete unit is an
+AB block plus a BA block. Effective `pg_settings` must be stable and equal
+across roles, with one server version.
 
-The stored diagnostics contain no practical threshold, decision, or winner.
-Missing observations remain visible; incomplete units are excluded as whole
-clusters and can leave diagnostics partial. Verification reopens both series,
-qualification bookends, and raw settings evidence before deriving the result.
-See [benchmark-aa.md](benchmark-aa.md) for the CLI, formulas, artifact tree, and
-relocated bundle contract.
+Stored diagnostics contain no practical threshold, decision, or winner.
+Missing observations remain visible. Incomplete units are excluded as whole
+clusters and may leave the diagnostics partial. Verification reopens both
+series, qualification bookends, and raw settings evidence before deriving the
+result. See [benchmark-aa.md](benchmark-aa.md) for the CLI, formulas, artifact
+tree, and relocated bundle contract.
 
 ### Counterbalanced A/B design
 

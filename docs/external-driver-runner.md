@@ -5,20 +5,19 @@ GitHub's `ubuntu-24.04` hosted runner. It acquires the exact BenchBase,
 HammerDB, sysbench, Java, and Maven inputs for that job, creates a fresh owned
 PostgreSQL 16 cluster, prepares all three datasets, executes each advertised
 adapter once, verifies the complete local execution artifacts, emits sanitized
-metadata, and destroys every acquired runtime and database byte.
+metadata, and deletes the acquired runtimes and database files.
 
-This is a release gate, not a performance benchmark. A passing job supports
-only this bounded claim:
+The compatibility smoke is a release gate. A passing protected tag run supports
+one bounded finding: the downloaded draft candidate executed and locally
+verified the three pinned adapter contracts against fresh loopback PostgreSQL
+16 datasets in that hosted job.
 
-> The downloaded draft candidate executed and locally verified the three
-> pinned adapter contracts against fresh loopback PostgreSQL 16 datasets in
-> this hosted job.
-
-It does not attest source-to-binary provenance, all host dependencies, dataset
-equivalence outside this job, TPC compliance, benchmark comparability,
-throughput, latency, capacity, or suitability for production. The repository
-document is a design contract; only a successful protected tag run supplies
-live evidence for an exact candidate.
+The evidence is limited to that execution. Source-to-binary provenance,
+complete host dependencies, dataset equivalence outside the job, TPC
+compliance, benchmark comparability, performance, capacity, and production
+suitability remain outside its scope. This document defines the gate; live
+evidence for an exact candidate exists only after a successful protected tag
+run.
 
 ## Trust and credential boundary
 
@@ -158,9 +157,9 @@ The release-only execution configs are closed and validated by the helper:
   `424242`.
 
 The existing 100-warehouse/32-VU HammerDB config remains available for manual
-studies. It is deliberately not used by the release gate and remains
-descriptive and performance-unqualified unless a separate benchmark protocol
-closes the host and comparison controls.
+studies. The release gate excludes it. Without a separate benchmark protocol
+that closes the host and comparison controls, its output remains descriptive
+and performance-unqualified.
 
 ## Execution and local verification
 
@@ -179,9 +178,10 @@ the helper's source runtime inventory.
 
 Only after those local checks pass does the workflow create one project-authored
 JSON summary per driver. A downstream read-only job rehashes and validates
-these summaries and the candidate/registry identity. It intentionally cannot
-rerun `driver-run-verify`: the full execution directory and third-party runtime
-bytes have already been destroyed and must not be conveyed through Actions.
+these summaries and the candidate/registry identity. It cannot rerun
+`driver-run-verify` because the full execution directory and third-party
+runtime bytes have already been destroyed and must not be conveyed through
+Actions.
 
 ## License and artifact boundary
 
