@@ -2,7 +2,12 @@ package benchmarkab
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+
+	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkphase"
+	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkqualify"
+	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkrun"
 )
 
 // This is the exact v3 protocol encoding produced by the pre-M2.1 baseline
@@ -23,4 +28,52 @@ func TestProtocolV3MatchesPreM21WireGolden(t *testing.T) {
 	if string(content) != preM21ProtocolV3Golden {
 		t.Fatalf("A/B v3 protocol encoding changed\ngot:  %s\nwant: %s", content, preM21ProtocolV3Golden)
 	}
+}
+
+func TestQualificationPreservesPreM21DurationOverflow(t *testing.T) {
+	policy := benchmarkqualify.Policy{Strict: true}
+	policyDigest, err := benchmarkqualify.PolicyDigest(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifact := func(recordedAt string) benchmarkqualify.Artifact {
+		return benchmarkqualify.Artifact{
+			RecordedAt: recordedAt,
+			Policy:     policy,
+			Snapshot: benchmarkqualify.Snapshot{
+				Storage: benchmarkqualify.StorageSnapshot{Label: "postgres-data"},
+				Client: benchmarkqualify.ClientSnapshot{Placement: benchmarkqualify.StringObservation{
+					Availability: benchmarkqualify.AvailabilityObserved,
+					Value:        "same-host",
+				}},
+			},
+		}
+	}
+	series := benchmarkrun.Series{Trials: []benchmarkrun.Trial{{PhaseTimeline: &benchmarkphase.Timeline{
+		StartedAt:  "2026-08-12T00:01:00Z",
+		FinishedAt: "2026-08-12T00:09:00Z",
+	}}}}
+	protocol := Protocol{
+		Qualification: QualificationProtocol{
+			Policy:          policy,
+			PolicyDigest:    policyDigest,
+			StorageLabel:    "postgres-data",
+			ClientPlacement: "same-host",
+		},
+		MaxBookendGapSeconds: 9_223_372_037,
+	}
+
+	assessment := assessQualification(
+		protocol,
+		artifact("2026-08-12T00:00:00Z"),
+		artifact("2026-08-12T00:10:00Z"),
+		series,
+		series,
+	)
+	for _, reason := range assessment.Reasons {
+		if strings.Contains(reason, "interval exceeds protocol maximum") {
+			return
+		}
+	}
+	t.Fatalf("pre-M2.1 duration-overflow behavior changed: %v", assessment.Reasons)
 }

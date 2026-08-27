@@ -22,6 +22,9 @@ type QualificationContract struct {
 	StorageLabel         string
 	ClientPlacement      string
 	MaxBookendGapSeconds int64
+	// LegacyDurationGap preserves the pre-M2.1 A/B v3 time.Duration
+	// conversion, including overflow for schema-valid large second values.
+	LegacyDurationGap bool
 }
 
 // AssessQualification verifies policy identity, declared storage/client
@@ -48,8 +51,14 @@ func AssessQualification(contract QualificationContract, before, after benchmark
 	}
 	beforeTime, beforeErr := time.Parse(time.RFC3339Nano, before.RecordedAt)
 	afterTime, afterErr := time.Parse(time.RFC3339Nano, after.RecordedAt)
-	if beforeErr == nil && afterErr == nil && intervalExceedsWholeSeconds(beforeTime, afterTime, contract.MaxBookendGapSeconds) {
-		add("qualification bookend interval exceeds protocol maximum")
+	if beforeErr == nil && afterErr == nil {
+		exceedsMaximum := intervalExceedsWholeSeconds(beforeTime, afterTime, contract.MaxBookendGapSeconds)
+		if contract.LegacyDurationGap {
+			exceedsMaximum = afterTime.Sub(beforeTime) > time.Duration(contract.MaxBookendGapSeconds)*time.Second
+		}
+		if exceedsMaximum {
+			add("qualification bookend interval exceeds protocol maximum")
+		}
 	}
 	first, last, ok := trialInterval(arms...)
 	if !ok {

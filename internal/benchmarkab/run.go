@@ -371,6 +371,7 @@ func assessQualification(protocol Protocol, before, after benchmarkqualify.Artif
 			StorageLabel:         protocol.Qualification.StorageLabel,
 			ClientPlacement:      protocol.Qualification.ClientPlacement,
 			MaxBookendGapSeconds: protocol.MaxBookendGapSeconds,
+			LegacyDurationGap:    true,
 		},
 		before,
 		after,
