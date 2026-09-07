@@ -158,6 +158,9 @@ the table makes that storage boundary explicit.
 | `pgworkbench.benchmark-aa-run/v1` | [`benchmark-aa-run.schema.json`](../schemas/benchmark-aa-run.schema.json) | `runs/benchmark-aa/<id>/result.json`; embeds reconstructed blocks, bookend/settings assessments, diagnostic results, and the permanent `diagnostic-only` conclusion |
 | `pgworkbench.benchmark-aa-source-closure/v1` | nested in [`benchmark-aa-run.schema.json`](../schemas/benchmark-aa-run.schema.json) | required compact A/A result commitment binding root/file/directory counts, total bytes, and a streamed canonical tree digest over both arm series plus every distinct linked run; the detailed list remains in the bundle inventory, and live private modes normalize to portable bundle modes |
 | `pgworkbench.benchmark-aa-bundle/v1` | [`benchmark-aa-bundle-inventory.schema.json`](../schemas/benchmark-aa-bundle-inventory.schema.json) | `benchmark-aa-bundle.json` at the extracted A/A bundle root |
+| `pgworkbench.benchmark-noise-profile/v1` | [`benchmark-noise-profile.schema.json`](../schemas/benchmark-noise-profile.schema.json) | `runs/benchmark-design/<id>/noise-profile.json`; derived only from a completed independently verified A/A closure and remains calibration-only |
+| `pgworkbench.benchmark-design/v1` | [`benchmark-design.schema.json`](../schemas/benchmark-design.schema.json) | `runs/benchmark-design/<id>/design.json`; binds prospective effect, sample-size, randomization, analysis, exclusion, and fixed-stopping inputs without executing A/B |
+| `pgworkbench.benchmark-design-bundle/v1` | [`benchmark-design-bundle-inventory.schema.json`](../schemas/benchmark-design-bundle-inventory.schema.json) | `benchmark-design-bundle.json` at the extracted design bundle root; inventories the design plus the complete transitive A/A closure |
 | `pgworkbench.benchmark-ab-protocol/v3` | [`benchmark-ab-protocol.schema.json`](../schemas/benchmark-ab-protocol.schema.json) | `runs/benchmark-ab/<id>/protocol.json`; binds `pg_config` or the bounded native executable-byte-set subject plus the assigned-GUC parser/source contract |
 | `pgworkbench.benchmark-ab-run/v3` | [`benchmark-ab-run.schema.json`](../schemas/benchmark-ab-run.schema.json) | `runs/benchmark-ab/<id>/result.json`; includes independently derived per-arm effective-settings assessment |
 | `pgworkbench.benchmark-ab-bundle/v1` | [`benchmark-ab-bundle-inventory.schema.json`](../schemas/benchmark-ab-bundle-inventory.schema.json) | `benchmark-ab-bundle.json` at the extracted A/B bundle root |
@@ -548,6 +551,39 @@ pgworkbench benchmark aa-verify --json --bundle \
 Required-inventory verification rejects missing, changed, duplicate, unlisted,
 mode-drifted, symlinked, hard-linked, or non-regular files, and extra or missing
 directories. The complete contract is in [benchmark-aa.md](benchmark-aa.md).
+
+### Immutable design closure
+
+`design-create` is offline. It accepts only a completed, independently verified
+A/A closure, derives one `pgworkbench.benchmark-noise-profile/v1`, and writes it
+beside one `pgworkbench.benchmark-design/v1` under
+`runs/benchmark-design/<id>/`. The profile treats a
+complete AB/BA pair as one independent unit. The design fixes its effect and
+practical-boundary inputs, confidence and power targets, analysis and
+randomization seeds, derived unit count, exclusion policy, and no-extension
+stopping rule before a later study runs.
+
+The design bundle contains that directory plus the source A/A run, both source
+series, and every distinct linked experiment run. Its inventory binds the
+design, profile, A/A, and series identities and the exact normalized file and
+directory closure:
+
+```text
+pgworkbench-benchmark-design-<id>/
+├── benchmark-design-bundle.json
+└── runs/
+    ├── benchmark-design/<id>/...
+    ├── benchmark-aa/<aa-id>/...
+    ├── benchmarks/<aa-id>-a/...
+    ├── benchmarks/<aa-id>-b/...
+    └── <all distinct linked A/A experiment runs>/...
+```
+
+Relocated verification first checks the outer inventory, then reopens the
+entire A/A closure and independently recalculates the noise profile and sample
+size. It does not execute a benchmark or promote calibration into an outcome.
+See [benchmark-design.md](benchmark-design.md) for the estimator, CLI, and
+assurance boundary.
 
 ### Counterbalanced A/B closure
 

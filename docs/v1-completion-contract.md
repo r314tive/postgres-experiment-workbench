@@ -40,7 +40,9 @@ identity.
     extra, changed, mode-drifted, and adapter-invalid runtime-closure files;
     external adapters may use bounded fake producers at this local contract
     gate. A synthetic A/A producer proves only this artifact contract; M2.1
-    also requires relocated native and Docker A/A bundles on the same commit.
+    also requires native and Docker A/A artifacts and bundles to verify after
+    permission-preserving relocation on a qualifying Linux host at the same
+    exact full commit SHA.
     Synthetic A/A and A/B evidence does not imply a locally qualified host.
     A/A verification must require one identical subject and two distinct trial
     populations, reconstruct the fixed `AB,BA,...` schedule, reparse effective
@@ -61,6 +63,19 @@ identity.
 13. Every release binary embeds the pinned exact Go patch toolchain, and the
     release manifest independently binds the same toolchain across all archives.
 14. The same unchanged candidate passes this aggregate gate twice.
+
+## Current M2 qualification boundary
+
+M2.2a local implementation and evidence are complete. The repository contains
+strict schemas and registry coverage for the immutable noise profile, benchmark
+design, and complete-closure bundle; offline create, show, verify, and bundle
+commands; independent re-derivation from verified A/A evidence; deterministic
+archive and relocation checks; and the declared tamper/fault tests. This proves
+the local artifact contract only.
+
+M2.1 remains acceptance-pending until the exact-SHA native and Docker Linux gate
+above is recorded. A/B v3 is unchanged and does not consume the M2.2a artifacts.
+M2.3 design consumption and balanced seeded scheduling are not implemented.
 
 ## Required publication gates
 

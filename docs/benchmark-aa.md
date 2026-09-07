@@ -27,8 +27,9 @@ least another 1 MiB for A/A files and parent paths. The limits are enforced
 during the scan so an untrusted tree cannot consume unbounded memory or
 temporary disk space.
 
-M2.1 remains open until the synthetic, native, and Docker gates, including
-relocated bundle verification, pass on one commit.
+The synthetic local M2.1 evidence is complete. M2.1 remains
+acceptance-pending until native and Docker bundles pass permission-preserving
+relocated verification on the exact final SHA on a qualifying Linux host.
 
 ## Schedule and identity
 

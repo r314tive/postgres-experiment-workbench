@@ -26,8 +26,10 @@ exists and passes.
 
 The repository implements a **local bounded benchmark system**. Ordinary
 series remain unqualified. Only the paired A/A and A/B paths record
-qualification bookends. A/A is implemented, but M2.1 remains open until its
-synthetic, native, and Docker relocation gates pass on one commit.
+qualification bookends. A/A is implemented and its synthetic local evidence is
+complete, but M2.1 remains acceptance-pending until native and Docker bundles
+pass permission-preserving relocated verification on the exact final SHA on a
+qualifying Linux host.
 
 | Capability | Current state |
 | --- | --- |
@@ -38,7 +40,7 @@ synthetic, native, and Docker relocation gates pass on one commit.
 | Normalization | Strict final-summary and transaction-log parsing plus cadence-bounded, measure-scoped PostgreSQL counter deltas and session/lock gauges re-derived from raw `metrics.csv`; protocol v2 also reopens typed reset/timing controls |
 | Repetition | Independent sequential trials, retained individually, with a declared minimum-valid count and maximum CV |
 | Statistics | Mean, median, sample standard deviation, CV, MAD, robust CV, minimum, and maximum; no automatic outlier removal |
-| Portability | Verifiable series, histories, campaigns, imports, counterbalanced A/A calibration, and counterbalanced A/B artifacts; deterministic inventory-bound bundles contain their complete evidence closure |
+| Portability | Verifiable series, histories, campaigns, imports, counterbalanced A/A calibration, immutable noise profiles and study designs, and counterbalanced A/B artifacts; deterministic inventory-bound bundles contain their complete evidence closure |
 | Qualification | A standalone strict host snapshot/verification contract exists, but it is unsigned, operator-recorded, and cannot elevate an ordinary series; benchmark environments remain `unqualified-local` |
 | Paired methods | A/A runs one unchanged subject through two independent roles and remains diagnostic-only; A/B may decide only after all execution, population, policy, and bookend gates pass |
 | Operation benchmarks | A separate descriptive contract repeats exact experiment runs for non-TPS metrics, strictly parses standardized result JSON (or a declared linked-run wall clock), recomputes statistics, and bundles complete linked-run evidence; it is permanently decision-ineligible |

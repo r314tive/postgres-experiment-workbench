@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -21,6 +22,7 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkartifact"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkcampaign"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkcompare"
+	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkdesign"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkdrivers"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkexternal"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkhistory"
@@ -116,7 +118,7 @@ func run(args []string) error {
 		}
 		return runPGDrillBridge(root, args[2:])
 	}
-	if args[0] == "benchmark" && len(args) > 1 && (args[1] == "operation" || oneOfString(args[1], "import", "import-verify", "import-bundle", "driver-run-verify", "run-show", "run-verify", "run-bundle", "compare", "history-create", "history-show", "history-verify", "history-bundle", "campaign-show", "campaign-verify", "campaign-bundle", "host-inspect", "host-verify", "aa-show", "aa-verify", "aa-bundle", "ab-show", "ab-verify", "ab-bundle")) {
+	if args[0] == "benchmark" && len(args) > 1 && (args[1] == "operation" || oneOfString(args[1], "import", "import-verify", "import-bundle", "driver-run-verify", "run-show", "run-verify", "run-bundle", "compare", "history-create", "history-show", "history-verify", "history-bundle", "campaign-show", "campaign-verify", "campaign-bundle", "host-inspect", "host-verify", "aa-show", "aa-verify", "aa-bundle", "design-create", "design-show", "design-verify", "design-bundle", "ab-show", "ab-verify", "ab-bundle")) {
 		root, rootErr := findRepoRoot()
 		if rootErr != nil {
 			root, rootErr = os.Getwd()
@@ -262,6 +264,10 @@ func usage() {
   pgworkbench benchmark aa-show [--json] <aa-run-dir-or-id>
   pgworkbench benchmark aa-verify [--json] [--bundle] <aa-run-dir-or-id>
   pgworkbench benchmark aa-bundle [--json] <aa-run-dir-or-id> [output.tar.gz]
+  pgworkbench benchmark design-create [--json] --design-id id --minimum-detectable-effect-pct value --practical-regression-threshold-pct value --confidence value --power value --bootstrap-resamples n --analysis-seed n --randomization-seed n [--minimum-noise-scale-pct value] <aa-run-dir-or-id>
+  pgworkbench benchmark design-show [--json] <design-dir-or-id>
+  pgworkbench benchmark design-verify [--json] [--bundle] <design-dir-or-id>
+  pgworkbench benchmark design-bundle [--json] <design-dir-or-id> [output.tar.gz]
   pgworkbench benchmark ab-run [--json] [--runtime docker|native] [--run-id id] [--subject-dimension pg_config|native_toolchain] [--native-bindir absolute-path] [--baseline-native-bindir absolute-path] [--candidate-native-bindir absolute-path] [--baseline-subject label] [--candidate-subject label] [analysis-options] [qualification-options] <baseline-benchmark> <candidate-benchmark>
   pgworkbench benchmark ab-show [--json] <ab-run-dir-or-id>
   pgworkbench benchmark ab-verify [--json] [--bundle] <ab-run-dir-or-id>
@@ -2986,6 +2992,78 @@ func runBenchmark(root string, catalog speccatalog.Catalog, args []string) error
 			return benchmarkaa.RenderJSON(os.Stdout, bundle)
 		}
 		return benchmarkaa.RenderBundle(os.Stdout, bundle)
+	case "design-create":
+		options, inputs, err := parseBenchmarkDesignCreateArgs(args[1:])
+		if err != nil {
+			return err
+		}
+		if len(inputs) != 1 {
+			return fmt.Errorf("usage: pgworkbench benchmark design-create [options] <aa-run-dir-or-id>")
+		}
+		result, err := benchmarkdesign.Create(root, inputs[0], options.Design)
+		if err != nil {
+			return err
+		}
+		return renderBenchmarkDesign(os.Stdout, options.JSON, result)
+	case "design-show":
+		jsonOutput, inputs, err := parseBenchmarkDesignShowArgs(args[1:])
+		if err != nil {
+			return err
+		}
+		if len(inputs) != 1 {
+			return fmt.Errorf("usage: pgworkbench benchmark design-show [--json] <design-dir-or-id>")
+		}
+		verification, err := benchmarkdesign.Verify(root, inputs[0])
+		if err != nil {
+			return err
+		}
+		if !verification.IsValid() || verification.Profile == nil || verification.Design == nil {
+			return fmt.Errorf("benchmark design verification failed: %s", strings.Join(verification.Issues, "; "))
+		}
+		return renderBenchmarkDesign(os.Stdout, jsonOutput, benchmarkdesign.Result{
+			Dir: verification.Dir, Profile: *verification.Profile, Design: *verification.Design,
+		})
+	case "design-verify":
+		jsonOutput, requireBundle, inputs, err := parseBenchmarkDesignVerifyArgs(args[1:])
+		if err != nil {
+			return err
+		}
+		if len(inputs) != 1 {
+			return fmt.Errorf("usage: pgworkbench benchmark design-verify [--json] [--bundle] <design-dir-or-id>")
+		}
+		var verification benchmarkdesign.VerifyResult
+		if requireBundle {
+			verification, err = benchmarkdesign.VerifyBundle(root, inputs[0])
+		} else {
+			verification, err = benchmarkdesign.Verify(root, inputs[0])
+		}
+		if err != nil {
+			return err
+		}
+		if err := renderBenchmarkDesignVerification(os.Stdout, jsonOutput, verification); err != nil {
+			return err
+		}
+		if !verification.IsValid() {
+			return fmt.Errorf("benchmark design verification failed")
+		}
+		return nil
+	case "design-bundle":
+		jsonOutput, inputs, err := parseBenchmarkDesignShowArgs(args[1:])
+		if err != nil {
+			return err
+		}
+		if len(inputs) < 1 || len(inputs) > 2 {
+			return fmt.Errorf("usage: pgworkbench benchmark design-bundle [--json] <design-dir-or-id> [output.tar.gz]")
+		}
+		output := ""
+		if len(inputs) == 2 {
+			output = inputs[1]
+		}
+		bundle, err := benchmarkdesign.CreateBundle(root, inputs[0], output, time.Unix(0, 0).UTC())
+		if err != nil {
+			return err
+		}
+		return renderBenchmarkDesignBundle(os.Stdout, jsonOutput, bundle)
 	case "ab-run":
 		options, inputs, err := parseBenchmarkABRunArgs(args[1:])
 		if err != nil {
@@ -3366,6 +3444,231 @@ type benchmarkABRunCLIOptions struct {
 type benchmarkAARunCLIOptions struct {
 	JSON bool
 	Run  benchmarkaa.Options
+}
+
+type benchmarkDesignCreateCLIOptions struct {
+	JSON   bool
+	Design benchmarkdesign.Options
+}
+
+func parseBenchmarkDesignCreateArgs(args []string) (benchmarkDesignCreateCLIOptions, []string, error) {
+	var options benchmarkDesignCreateCLIOptions
+	var inputs []string
+	seen := make(map[string]bool)
+	for index := 0; index < len(args); index++ {
+		argument := args[index]
+		if argument == "--" {
+			inputs = append(inputs, args[index+1:]...)
+			break
+		}
+		if !strings.HasPrefix(argument, "-") {
+			inputs = append(inputs, argument)
+			continue
+		}
+		if seen[argument] {
+			return options, nil, fmt.Errorf("duplicate option: %s", argument)
+		}
+		seen[argument] = true
+		if argument == "--json" {
+			options.JSON = true
+			continue
+		}
+		if !oneOfString(argument,
+			"--design-id",
+			"--minimum-detectable-effect-pct",
+			"--practical-regression-threshold-pct",
+			"--confidence",
+			"--power",
+			"--bootstrap-resamples",
+			"--analysis-seed",
+			"--randomization-seed",
+			"--minimum-noise-scale-pct",
+		) {
+			return options, nil, fmt.Errorf("unknown option: %s", argument)
+		}
+		if index+1 >= len(args) {
+			return options, nil, fmt.Errorf("%s requires a value", argument)
+		}
+		value := args[index+1]
+		index++
+		switch argument {
+		case "--design-id":
+			if !benchmarkrun.ValidRunID(value) {
+				return options, nil, fmt.Errorf("invalid benchmark design id %q", value)
+			}
+			options.Design.DesignID = value
+		case "--minimum-detectable-effect-pct":
+			parsed, err := parseBenchmarkDesignFiniteFloat(argument, value)
+			if err != nil || parsed <= 0 {
+				return options, nil, fmt.Errorf("%s must be a finite positive number", argument)
+			}
+			options.Design.MinimumDetectableEffectPct = parsed
+		case "--practical-regression-threshold-pct":
+			parsed, err := parseBenchmarkDesignFiniteFloat(argument, value)
+			if err != nil || parsed < 0 {
+				return options, nil, fmt.Errorf("%s must be a finite non-negative number", argument)
+			}
+			options.Design.PracticalRegressionThresholdPct = parsed
+		case "--confidence":
+			parsed, err := parseBenchmarkDesignFiniteFloat(argument, value)
+			if err != nil || parsed <= 0.5 || parsed >= 1 {
+				return options, nil, fmt.Errorf("--confidence must be finite, greater than 0.5, and less than 1")
+			}
+			options.Design.ConfidenceLevel = parsed
+		case "--power":
+			parsed, err := parseBenchmarkDesignFiniteFloat(argument, value)
+			if err != nil || parsed <= 0.5 || parsed >= 1 {
+				return options, nil, fmt.Errorf("--power must be finite, greater than 0.5, and less than 1")
+			}
+			options.Design.PowerTarget = parsed
+		case "--bootstrap-resamples":
+			parsed, err := strconv.Atoi(value)
+			if err != nil || parsed < 1000 || parsed > 1000000 {
+				return options, nil, fmt.Errorf("--bootstrap-resamples must be between 1000 and 1000000")
+			}
+			options.Design.BootstrapResamples = parsed
+		case "--analysis-seed", "--randomization-seed":
+			parsed, err := strconv.ParseUint(value, 10, 64)
+			if err != nil || parsed > 9_007_199_254_740_991 {
+				return options, nil, fmt.Errorf("%s must be a JSON-safe unsigned integer", argument)
+			}
+			if argument == "--analysis-seed" {
+				options.Design.AnalysisSeed = parsed
+			} else {
+				options.Design.RandomizationSeed = parsed
+			}
+		case "--minimum-noise-scale-pct":
+			parsed, err := parseBenchmarkDesignFiniteFloat(argument, value)
+			if err != nil || parsed < 0 {
+				return options, nil, fmt.Errorf("--minimum-noise-scale-pct must be a finite non-negative number")
+			}
+			options.Design.MinimumNoiseScalePct = parsed
+		}
+	}
+
+	required := []string{
+		"--design-id",
+		"--minimum-detectable-effect-pct",
+		"--practical-regression-threshold-pct",
+		"--confidence",
+		"--power",
+		"--bootstrap-resamples",
+		"--analysis-seed",
+		"--randomization-seed",
+	}
+	var missing []string
+	for _, option := range required {
+		if !seen[option] {
+			missing = append(missing, option)
+		}
+	}
+	if len(missing) > 0 {
+		return options, nil, fmt.Errorf("missing required benchmark design options: %s", strings.Join(missing, ", "))
+	}
+	if options.Design.MinimumDetectableEffectPct <= options.Design.PracticalRegressionThresholdPct {
+		return options, nil, fmt.Errorf("--minimum-detectable-effect-pct must be greater than --practical-regression-threshold-pct")
+	}
+	return options, inputs, nil
+}
+
+func parseBenchmarkDesignFiniteFloat(option, value string) (float64, error) {
+	parsed, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+		return 0, fmt.Errorf("%s must be a finite number", option)
+	}
+	return parsed, nil
+}
+
+func parseBenchmarkDesignShowArgs(args []string) (bool, []string, error) {
+	jsonOutput, _, inputs, err := parseBenchmarkDesignStandaloneArgs(args, false)
+	return jsonOutput, inputs, err
+}
+
+func parseBenchmarkDesignVerifyArgs(args []string) (bool, bool, []string, error) {
+	return parseBenchmarkDesignStandaloneArgs(args, true)
+}
+
+func parseBenchmarkDesignStandaloneArgs(args []string, allowBundle bool) (bool, bool, []string, error) {
+	jsonOutput, requireBundle := false, false
+	seen := make(map[string]bool)
+	var inputs []string
+	for index := 0; index < len(args); index++ {
+		argument := args[index]
+		if argument == "--" {
+			inputs = append(inputs, args[index+1:]...)
+			break
+		}
+		if !strings.HasPrefix(argument, "-") {
+			inputs = append(inputs, argument)
+			continue
+		}
+		if seen[argument] {
+			return false, false, nil, fmt.Errorf("duplicate option: %s", argument)
+		}
+		seen[argument] = true
+		switch argument {
+		case "--json":
+			jsonOutput = true
+		case "--bundle":
+			if !allowBundle {
+				return false, false, nil, fmt.Errorf("unknown option: %s", argument)
+			}
+			requireBundle = true
+		default:
+			return false, false, nil, fmt.Errorf("unknown option: %s", argument)
+		}
+	}
+	return jsonOutput, requireBundle, inputs, nil
+}
+
+func renderBenchmarkDesign(writer io.Writer, jsonOutput bool, result benchmarkdesign.Result) error {
+	if jsonOutput {
+		return renderBenchmarkDesignJSON(writer, result)
+	}
+	_, err := fmt.Fprintf(writer,
+		"Benchmark design: %s\nCalibration: %s\nFixed units: %d\nFixed blocks: %d\nConclusion: %s\nArtifact: %s\n",
+		result.Design.DesignID, result.Profile.Calibration.RunID, result.Design.SampleSize.FixedUnits,
+		result.Design.SampleSize.FixedBlocks, result.Design.Conclusion, result.Dir,
+	)
+	return err
+}
+
+func renderBenchmarkDesignVerification(writer io.Writer, jsonOutput bool, result benchmarkdesign.VerifyResult) error {
+	if jsonOutput {
+		return renderBenchmarkDesignJSON(writer, result)
+	}
+	if result.IsValid() && result.Design != nil && result.Profile != nil {
+		_, err := fmt.Fprintf(writer, "VALID: benchmark design dir=%s id=%s calibration=%s fixed_units=%d conclusion=%s\n",
+			result.Dir, result.Design.DesignID, result.Profile.Calibration.RunID,
+			result.Design.SampleSize.FixedUnits, result.Design.Conclusion)
+		return err
+	}
+	if _, err := fmt.Fprintf(writer, "INVALID: benchmark design dir=%s issues=%d\n", result.Dir, len(result.Issues)); err != nil {
+		return err
+	}
+	for _, issue := range result.Issues {
+		if _, err := fmt.Fprintf(writer, "- %s\n", issue); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func renderBenchmarkDesignBundle(writer io.Writer, jsonOutput bool, result benchmarkdesign.BundleResult) error {
+	if jsonOutput {
+		return renderBenchmarkDesignJSON(writer, result)
+	}
+	_, err := fmt.Fprintf(writer,
+		"CREATED: benchmark design bundle output=%s digest=%s design=%s files=%d bytes=%d tree_digest=%s\n",
+		result.Output, result.Digest, result.DesignID, result.Files, result.Bytes, result.TreeDigest,
+	)
+	return err
+}
+
+func renderBenchmarkDesignJSON(writer io.Writer, value any) error {
+	encoder := json.NewEncoder(writer)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(value)
 }
 
 func parseBenchmarkAARunArgs(args []string) (benchmarkAARunCLIOptions, []string, error) {

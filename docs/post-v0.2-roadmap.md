@@ -65,11 +65,16 @@ Current state:
   implemented; the tamper/fault/race matrix passes on supported native and
   cross-build paths. The bundle verifies the local revision chain, not the
   referenced external objects.
-- M2.1 implementation is in progress. The candidate includes versioned A/A
-  protocol, run, and bundle contracts; producer, reader, and verifier commands;
-  paired diagnostics; and deterministic complete-closure bundles. Acceptance
-  still requires synthetic, native, and Docker relocation gates on one commit.
-  M2.2 and later M2 work have not started.
+- M2.1 repository implementation and synthetic contract evidence are complete.
+  Acceptance remains pending until native and Docker A/A artifacts and bundles
+  both verify after permission-preserving relocation on a qualifying Linux host
+  at the same exact full commit SHA.
+- M2.2a local implementation and evidence are complete: immutable noise-profile
+  and benchmark-design contracts, offline producer/reader/verifier commands,
+  deterministic complete-closure bundling, schema coverage, and relocation and
+  tamper/fault tests are present and pass locally.
+- A/B v3 is unchanged and does not consume the M2.2a artifacts. M2.3 design
+  consumption and balanced randomized scheduling are not implemented.
 
 ## M0 — publish v0.2.7
 
@@ -200,9 +205,10 @@ present in the subject.
 
 ### M2.1 A/A protocol and run
 
-State: implementation in progress; acceptance pending. M2.1 closes only after
-synthetic, native, and Docker A/A bundles verify after relocation on the same
-candidate commit.
+State: repository implementation and synthetic contract evidence complete;
+acceptance pending. M2.1 closes only after native and Docker A/A artifacts and
+bundles both verify after permission-preserving relocation on a qualifying
+Linux host at the same exact full commit SHA.
 
 Artifacts:
 
@@ -226,18 +232,35 @@ diagnostic and cannot be `improved` or `regressed`.
 
 ### M2.2 Immutable study design
 
+State: M2.2a local implementation and evidence complete. This is an offline
+design-only contract slice; it does not close the M2 acceptance gate or alter
+the existing A/B v3 protocol.
+
 Artifacts:
 
-- `benchmark-noise-profile/v1`, derived only from verified A/A evidence;
-- `benchmark-design/v1`, binding minimum detectable effect, practical
-  regression threshold, confidence/power target, fixed unit count,
+- `pgworkbench.benchmark-noise-profile/v1`, derived only from verified A/A
+  evidence;
+- `pgworkbench.benchmark-design/v1`, binding minimum detectable effect,
+  practical regression threshold, confidence/power target, fixed unit count,
   randomization algorithm, seeds, exclusion policy, and stopping rule.
+- `pgworkbench.benchmark-design-bundle/v1`, inventorying the immutable design
+  and its complete transitive A/A source closure.
 
 The design command estimates a fixed sample size from calibration evidence.
 Execution cannot extend the run after observing results. A calibration run may
 design a later study but cannot be reused as an A/B outcome.
 
+The repository provides offline `design-create`, `design-show`,
+`design-verify`, and `design-bundle` commands. The independent verifier
+re-derives the profile and fixed sample-size plan from the retained A/A closure;
+the deterministic bundle verifies after relocation and rejects the declared
+content, mode, path, and closure tamper matrix. These are local contract proofs,
+not native or Docker M2.1 acceptance evidence and not an A/B result.
+
 ### M2.3 Balanced randomized scheduling
+
+State: not implemented. A/B v3 remains unchanged: it does not consume a
+benchmark-design artifact or regenerate a seeded balanced schedule.
 
 Replace the permanently fixed `AB,BA` unit orientation with a predeclared,
 seeded, balanced schedule. Every complete unit still contains both orders.
@@ -453,17 +476,20 @@ them as supported.
 
 ## Next implementation slice
 
-M2.1 is the active code slice. Closing it requires:
+M2.1 Linux qualification is the active acceptance slice. Its repository
+implementation and synthetic contract evidence are already complete. Closing
+it still requires:
 
-1. a passing zero-effect synthetic producer, independent verifier,
-   deterministic archive, relocation check, and complete tamper/fault matrix;
-2. relocated verification of one native A/A run and bundle after
+1. relocated verification of one native A/A run and bundle after
    permission-preserving extraction at a different absolute path;
-3. the same relocation gate for one isolated Docker A/A run and bundle;
-4. one unchanged full commit for all three paths and the repository checks.
+2. the same relocation gate for one isolated Docker A/A run and bundle; and
+3. one qualifying Linux host and the same exact full commit SHA for both paths
+   and the repository checks.
 
-Until then, M2.1 remains in progress. M2.2 study design and M2.3 randomized
-scheduling stay outside this slice.
+Until then, M2.1 remains acceptance-pending. The M2.2a offline design contract
+and its local evidence are complete but do not bypass that gate. A/B v3 remains
+unchanged; M2.3 design consumption and randomized scheduling have not been
+implemented.
 
 M1 release and adoption work remains separate: attach durable real records,
 complete two external pilots, add independently authenticated remote-retention

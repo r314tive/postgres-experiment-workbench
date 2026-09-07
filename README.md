@@ -102,8 +102,10 @@ coverage gap invalidates the trial instead of silently producing a delta.
 The benchmark layer uses closed, versioned JSON Schema contracts for
 counterbalanced A/A and A/B, descriptive histories and campaigns, normalized
 PostgreSQL sampler data, and offline imports. Portable bundles include an
-inventory and a relocated verification mode. M2.1 remains open until the
-synthetic, native, and Docker A/A relocation gates pass on one commit.
+inventory and a relocated verification mode. The synthetic local M2.1 evidence
+is complete. M2.1 remains acceptance-pending until native and Docker A/A
+bundles pass permission-preserving relocated verification on the exact final
+SHA on a qualifying Linux host.
 
 Ordinary benchmark series initialization exclusively reserves its final
 directory before writing protocol inputs and retains the exact engine binary.
@@ -226,6 +228,24 @@ pgworkbench benchmark aa-bundle \
 pgworkbench benchmark aa-verify --json --bundle \
   <extracted-root>/runs/benchmark-aa/<aa-run-id>
 
+# Derive an immutable prospective design offline from verified A/A evidence.
+# The explicit floor is needed when a synthetic calibration has exact zero
+# observed dispersion; it is a planning assumption, not measured noise.
+pgworkbench benchmark design-create \
+  --design-id read-only-study-v1 \
+  --minimum-detectable-effect-pct 8 \
+  --practical-regression-threshold-pct 5 \
+  --confidence 0.95 --power 0.80 \
+  --bootstrap-resamples 10000 \
+  --analysis-seed 17 --randomization-seed 29 \
+  --minimum-noise-scale-pct 1 \
+  <aa-run-id>
+pgworkbench benchmark design-verify read-only-study-v1
+pgworkbench benchmark design-bundle \
+  read-only-study-v1 generated/benchmark-design.tar.gz
+pgworkbench benchmark design-verify --json --bundle \
+  <extracted-root>/runs/benchmark-design/read-only-study-v1
+
 # The counterbalanced path requires the complete strict policy documented in
 # docs/benchmark-ab.md, then supports independent verification and bundling:
 pgworkbench benchmark ab-run [analysis-and-qualification-options] \
@@ -276,6 +296,13 @@ one plan as two fresh series in a fixed `AB,BA` schedule and independently
 recomputes dispersion, confidence-interval width, order contrast, time trend,
 and missingness. Its conclusion is always `diagnostic-only`; see
 [docs/benchmark-aa.md](docs/benchmark-aa.md).
+
+`benchmark design-create` can turn a completed verified A/A closure into an
+immutable noise profile and prospective fixed-size study design without
+starting a runtime. It binds the planning assumptions, thresholds, confidence
+and power targets, seeds, exclusion policy, and fixed stopping rule, but does
+not feed A/B v3 or make the still-pending M2.1 Linux gates pass. See
+[docs/benchmark-design.md](docs/benchmark-design.md).
 
 The candidate's separate `benchmark ab-run` path may issue a bounded decision
 only after its counterbalanced `AB/BA` schedule, complete fixed qualification

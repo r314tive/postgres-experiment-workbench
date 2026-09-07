@@ -52,6 +52,11 @@ BENCHMARK_AA_RUN_ID ?=
 BENCHMARK_AA_RUN ?=
 BENCHMARK_AA_OPTIONS ?=
 BENCHMARK_AA_BUNDLE_OUT ?=
+BENCHMARK_DESIGN_ID ?=
+BENCHMARK_DESIGN_AA_RUN ?=
+BENCHMARK_DESIGN ?=
+BENCHMARK_DESIGN_OPTIONS ?=
+BENCHMARK_DESIGN_BUNDLE_OUT ?=
 BENCHMARK_DRIVER_ID ?=
 BENCHMARK_DRIVER_RUNTIME_ROOT ?=
 BENCHMARK_DRIVER_BINARY ?=
@@ -248,6 +253,11 @@ help:
 	@printf '  %-24s %s\n' 'make benchmark-aa-verify' 'Verify BENCHMARK_AA_RUN artifact'
 	@printf '  %-24s %s\n' 'make benchmark-aa-verify-bundle' 'Verify an extracted A/A bundle'
 	@printf '  %-24s %s\n' 'make benchmark-aa-bundle' 'Bundle BENCHMARK_AA_RUN and transitive evidence'
+	@printf '  %-24s %s\n' 'make benchmark-design-create' 'Create immutable design from BENCHMARK_DESIGN_AA_RUN'
+	@printf '  %-24s %s\n' 'make benchmark-design-show' 'Show BENCHMARK_DESIGN artifact'
+	@printf '  %-24s %s\n' 'make benchmark-design-verify' 'Verify BENCHMARK_DESIGN artifact'
+	@printf '  %-24s %s\n' 'make benchmark-design-verify-bundle' 'Verify an extracted benchmark-design bundle'
+	@printf '  %-24s %s\n' 'make benchmark-design-bundle' 'Bundle BENCHMARK_DESIGN and A/A source closure'
 	@printf '  %-24s %s\n' 'make benchmark-ab-run' 'Run qualified counterbalanced A/B protocol'
 	@printf '  %-24s %s\n' 'make benchmark-ab-show' 'Show BENCHMARK_AB_RUN artifact'
 	@printf '  %-24s %s\n' 'make benchmark-ab-verify' 'Verify BENCHMARK_AB_RUN artifact'
@@ -956,6 +966,33 @@ benchmark-aa-verify-bundle:
 benchmark-aa-bundle:
 	@test -n "$(BENCHMARK_AA_RUN)" || { echo 'Usage: make benchmark-aa-bundle BENCHMARK_AA_RUN=<aa-id-or-dir> [BENCHMARK_AA_BUNDLE_OUT=generated/aa.tar.gz]' >&2; exit 2; }
 	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark aa-bundle "$(BENCHMARK_AA_RUN)" $(if $(strip $(BENCHMARK_AA_BUNDLE_OUT)),"$(BENCHMARK_AA_BUNDLE_OUT)",)
+
+.PHONY: benchmark-design-create
+benchmark-design-create:
+	@test -n "$(BENCHMARK_DESIGN_ID)" || { echo 'Usage: make benchmark-design-create BENCHMARK_DESIGN_ID=<id> BENCHMARK_DESIGN_AA_RUN=<aa-id-or-dir> BENCHMARK_DESIGN_OPTIONS="<required design options>"' >&2; exit 2; }
+	@test -n "$(BENCHMARK_DESIGN_AA_RUN)" || { echo 'Usage: make benchmark-design-create BENCHMARK_DESIGN_ID=<id> BENCHMARK_DESIGN_AA_RUN=<aa-id-or-dir> BENCHMARK_DESIGN_OPTIONS="<required design options>"' >&2; exit 2; }
+	@test -n "$(BENCHMARK_DESIGN_OPTIONS)" || { echo 'BENCHMARK_DESIGN_OPTIONS must supply MDE, practical threshold, confidence, power, bootstrap resamples, analysis seed, and randomization seed' >&2; exit 2; }
+	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark design-create --design-id "$(BENCHMARK_DESIGN_ID)" $(BENCHMARK_DESIGN_OPTIONS) "$(BENCHMARK_DESIGN_AA_RUN)"
+
+.PHONY: benchmark-design-show
+benchmark-design-show:
+	@test -n "$(BENCHMARK_DESIGN)" || { echo 'Usage: make benchmark-design-show BENCHMARK_DESIGN=<design-id-or-dir>' >&2; exit 2; }
+	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark design-show "$(BENCHMARK_DESIGN)"
+
+.PHONY: benchmark-design-verify
+benchmark-design-verify:
+	@test -n "$(BENCHMARK_DESIGN)" || { echo 'Usage: make benchmark-design-verify BENCHMARK_DESIGN=<design-id-or-dir>' >&2; exit 2; }
+	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark design-verify "$(BENCHMARK_DESIGN)"
+
+.PHONY: benchmark-design-verify-bundle
+benchmark-design-verify-bundle:
+	@test -n "$(BENCHMARK_DESIGN)" || { echo 'Usage: make benchmark-design-verify-bundle BENCHMARK_DESIGN=<extracted-design-dir>' >&2; exit 2; }
+	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark design-verify --bundle "$(BENCHMARK_DESIGN)"
+
+.PHONY: benchmark-design-bundle
+benchmark-design-bundle:
+	@test -n "$(BENCHMARK_DESIGN)" || { echo 'Usage: make benchmark-design-bundle BENCHMARK_DESIGN=<design-id-or-dir> [BENCHMARK_DESIGN_BUNDLE_OUT=generated/design.tar.gz]' >&2; exit 2; }
+	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark design-bundle "$(BENCHMARK_DESIGN)" $(if $(strip $(BENCHMARK_DESIGN_BUNDLE_OUT)),"$(BENCHMARK_DESIGN_BUNDLE_OUT)",)
 
 .PHONY: benchmark-ab-run
 benchmark-ab-run:
