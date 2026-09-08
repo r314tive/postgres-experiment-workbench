@@ -121,6 +121,23 @@ func TestDoctorRejectsBashThree(t *testing.T) {
 	assertCheck(t, result, Fail, "bash version")
 }
 
+func TestDoctorUsesConfiguredDockerConnectionForAllProbes(t *testing.T) {
+	root := testRoot(t, "COMPOSE='bin/docker --context compose --config settings compose --project-name test'\n")
+	deps := fakeDeps(t, root, map[string]string{
+		"bash --version": "GNU bash, version 5.2.0(1)-release",
+		"go version":     "go version go1.26.5 test/fixture",
+		"bin/docker --context compose --config settings --version":                                                                                         "Docker version 27.0.0",
+		"bin/docker --context compose --config settings compose --project-name test version":                                                               "Docker Compose version v2.29.0",
+		"bin/docker --context compose --config settings compose --project-name test --env-file " + filepath.Join(root, ".env.example") + " config --quiet": "",
+		"bin/docker --context compose --config settings info --format {{.ServerVersion}}":                                                                  "27.0.0",
+	})
+	result := Run(root, Options{}, deps)
+	if !result.Valid() {
+		t.Fatalf("configured Docker connection was not used: %#v", result.Checks)
+	}
+	assertCheck(t, result, Pass, "docker daemon")
+}
+
 func testRoot(t *testing.T, env string) string {
 	t.Helper()
 	root := t.TempDir()
@@ -148,14 +165,18 @@ func fakeDeps(t *testing.T, root string, outputs map[string]string) Deps {
 		LookupPath: func(command string) (string, error) {
 			return "/fake/bin/" + command, nil
 		},
-		RunCommand: func(command string, args ...string) (string, error) {
-			key := strings.Join(append([]string{command}, args...), " ")
+		RunCommand: func(command Command) (string, error) {
+			if command.Dir != root {
+				t.Errorf("command cwd = %q, want %q", command.Dir, root)
+			}
+			key := strings.Join(append([]string{command.Name}, command.Args...), " ")
 			if output, ok := outputs[key]; ok {
 				return output, nil
 			}
 			return "", errors.New("unexpected command: " + key)
 		},
-		Stat: os.Stat,
+		Stat:    os.Stat,
+		Environ: func() []string { return []string{"PATH=/fake/bin"} },
 	}
 }
 

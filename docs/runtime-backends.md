@@ -57,6 +57,55 @@ example the Homebrew installation) ahead of the system Bash 3.2 on `PATH`.
 `pg_dump`, `pg_dumpall`, and `pg_restore` are required only when the matching
 utility workload adapter is selected.
 
+## Doctor configuration
+
+`pgworkbench doctor` checks prerequisites and target guards; it does not start
+PostgreSQL, run a workload, or qualify benchmark measurements. All subprocess
+probes run from the resolved workspace root, including when the binary is
+invoked from another directory with `PGWORKBENCH_ROOT` set.
+
+Runtime selection is `--runtime`, then inherited `PGWORKBENCH_RUNTIME`, then
+`docker`. The env file does not select the dispatcher backend. Inherited
+`ENV_FILE` selects the file (relative to the workspace root); otherwise the
+regular `.env` file is used, falling back to `.env.example`. Like the shell
+loaders, an absent/non-regular selected file leaves inherited values and
+runtime defaults in effect; doctor reports a warning.
+
+Doctor applies the backend's process-override rules, including explicitly
+empty values. Empty values use shell defaults where the runtime uses
+`${NAME:-default}`; whitespace and case are not normalized. Native binary
+selection uses `PGWORKBENCH_NATIVE_BINDIR`, then `PG_INSTALL_DIR/bin`, then
+`PATH`; relative directories resolve from the workspace root. Native targets
+must use exactly `127.0.0.1` or `localhost`, a port in 1024–65535, and simple
+database/user identifiers.
+
+For Docker, doctor checks the configured `COMPOSE` command, selected env file,
+and effective environment, including `COMPOSE_FILE`. Compose performs its
+normal workspace-root file discovery; doctor does not force `compose.yaml`.
+Docker connection options in `COMPOSE` also apply to the daemon probe.
+Only recognized `docker [options] compose [options]` and
+`docker-compose [options]` probe prefixes are accepted. Opaque wrappers,
+subcommands, and unsupported options require manual inspection: doctor cannot
+assume that appending `version` or `config` to an arbitrary command is safe.
+As with other prerequisite tools, the selected installed executables must be
+trusted.
+`PGWORKBENCH_EXACT_ENVIRONMENT=1` skips shell-style env-file loading, but the
+selected file is still passed to Compose, just as in the runtime.
+
+Env files are parsed without executing shell code. Declarative assignments,
+`export`, quoting, named variable expansion, and `${NAME:-fallback}` /
+`${NAME-fallback}` defaults are supported. Unsupported shell constructs fail
+the configuration check before command probes run; use a declarative env file
+or export the already-resolved values. Doctor never prints Compose config
+output or failed-probe output, which may contain credentials. Inherited shell
+startup hooks and exported functions also require manual inspection. A passing
+result requires an explicitly set `PATH` (inherited or assigned in the env
+file), rather than guessing Bash's build-specific default search path. It is
+prerequisite triage, not proof of a running server or native/Docker Linux
+acceptance.
+
+## Standalone native distribution
+
 The intended standalone distribution is the release archive, which keeps the
 binary beside the complete scenario pack. It discovers that pack from the
 executable location, so neither the original checkout nor Go is required. If a

@@ -322,13 +322,7 @@ func usage() {
 }
 
 func runDoctor(root string, args []string) error {
-	nativeBindir := strings.TrimSpace(os.Getenv("PGWORKBENCH_NATIVE_BINDIR"))
-	if nativeBindir == "" {
-		if installDir := strings.TrimSpace(os.Getenv("PG_INSTALL_DIR")); installDir != "" {
-			nativeBindir = filepath.Join(installDir, "bin")
-		}
-	}
-	options := doctor.Options{NativeBindir: nativeBindir}
+	options := doctor.Options{}
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--skip-docker-daemon":
@@ -338,6 +332,9 @@ func runDoctor(root string, args []string) error {
 				return fmt.Errorf("--runtime requires a value")
 			}
 			options.Runtime = args[i+1]
+			if options.Runtime != "docker" && options.Runtime != "native" {
+				return fmt.Errorf("--runtime must be docker or native")
+			}
 			i++
 		default:
 			return fmt.Errorf("usage: pgworkbench doctor [--runtime docker|native] [--skip-docker-daemon]")
