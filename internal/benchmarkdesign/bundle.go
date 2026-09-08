@@ -36,7 +36,7 @@ func createBundleWithArchiveValidationHook(root, input, output string, epoch tim
 	if !verification.IsValid() || verification.Profile == nil || verification.Design == nil {
 		return BundleResult{}, fmt.Errorf("benchmark design is invalid: %s", strings.Join(verification.Issues, "; "))
 	}
-	profile, design := *verification.Profile, *verification.Design
+	profile, design := *verification.Profile, verification.Design.metadata()
 	artifactRoot := inferArtifactRoot(root, verification.Dir)
 	if output == "" {
 		output = verification.Dir + ".tar.gz"
@@ -279,7 +279,7 @@ func VerifyBundle(root, input string) (VerifyResult, error) {
 	if result.Profile != nil && result.Design != nil {
 		designFileDigest, designErr := evidence.DigestFile(filepath.Join(result.Dir, "design.json"))
 		profileFileDigest, profileErr := evidence.DigestFile(filepath.Join(result.Dir, "noise-profile.json"))
-		wantDesignRef := filepath.ToSlash(filepath.Join("runs", "benchmark-design", result.Design.DesignID))
+		wantDesignRef := filepath.ToSlash(filepath.Join("runs", "benchmark-design", result.Design.ID()))
 		calibrationPath, calibrationErr := safeExistingJoin(artifactRoot, result.Profile.Calibration.RunRef)
 		var aaResult *benchmarkaa.Result
 		if calibrationErr == nil {
@@ -288,7 +288,7 @@ func VerifyBundle(root, input string) (VerifyResult, error) {
 				aaResult = checked.Result
 			}
 		}
-		identityOK := designErr == nil && profileErr == nil && inventory.DesignID == result.Design.DesignID && inventory.DesignRef == wantDesignRef && inventory.DesignFileDigest == designFileDigest && inventory.DesignDigest == result.Design.Digest && inventory.NoiseProfileFileDigest == profileFileDigest && inventory.NoiseProfileDigest == result.Profile.Digest && inventory.CalibrationRunRef == result.Profile.Calibration.RunRef && inventory.CalibrationResultFileDigest == result.Profile.Calibration.ResultFileDigest
+		identityOK := designErr == nil && profileErr == nil && inventory.DesignID == result.Design.ID() && inventory.DesignRef == wantDesignRef && inventory.DesignFileDigest == designFileDigest && inventory.DesignDigest == result.Design.DigestValue() && inventory.NoiseProfileFileDigest == profileFileDigest && inventory.NoiseProfileDigest == result.Profile.Digest && inventory.CalibrationRunRef == result.Profile.Calibration.RunRef && inventory.CalibrationResultFileDigest == result.Profile.Calibration.ResultFileDigest
 		if aaResult == nil || inventory.ArmARef != aaResult.ArmA.Ref || inventory.ArmAResultDigest != aaResult.ArmA.ResultDigest || inventory.ArmBRef != aaResult.ArmB.Ref || inventory.ArmBResultDigest != aaResult.ArmB.ResultDigest {
 			identityOK = false
 		} else {

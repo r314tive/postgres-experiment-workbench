@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Versioned benchmark study designs as v2 to align calibration noise, sample
+  planning, and analysis on the mean of complete AB/BA unit centers. Planning
+  enumerates finite-sample Student-t power with a calibration sigma upper bound
+  under an explicitly acknowledged independent-normal, common-variance model.
+  Existing v1 artifacts retain byte-preserving reading and verification but
+  are marked legacy planning-only; A/B v3 is unchanged.
+- Added independent statistical reference values, reproducible coverage/power
+  checks and order-effect counterexamples, and retained v1 bundle fixtures.
+  This is local method evidence, not M2.1 Linux acceptance or study execution.
+
 ## [0.2.7] - 2026-08-19
 
 ### Added

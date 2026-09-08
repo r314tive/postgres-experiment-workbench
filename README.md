@@ -232,19 +232,19 @@ pgworkbench benchmark aa-verify --json --bundle \
 # The explicit floor is needed when a synthetic calibration has exact zero
 # observed dispersion; it is a planning assumption, not measured noise.
 pgworkbench benchmark design-create \
-  --design-id read-only-study-v1 \
+  --design-id read-only-study-v2 \
   --minimum-detectable-effect-pct 8 \
   --practical-regression-threshold-pct 5 \
   --confidence 0.95 --power 0.80 \
-  --bootstrap-resamples 10000 \
-  --analysis-seed 17 --randomization-seed 29 \
+  --assume-independent-normal-centers \
+  --randomization-seed 29 \
   --minimum-noise-scale-pct 1 \
   <aa-run-id>
-pgworkbench benchmark design-verify read-only-study-v1
+pgworkbench benchmark design-verify read-only-study-v2
 pgworkbench benchmark design-bundle \
-  read-only-study-v1 generated/benchmark-design.tar.gz
+  read-only-study-v2 generated/benchmark-design.tar.gz
 pgworkbench benchmark design-verify --json --bundle \
-  <extracted-root>/runs/benchmark-design/read-only-study-v1
+  <extracted-root>/runs/benchmark-design/read-only-study-v2
 
 # The counterbalanced path requires the complete strict policy documented in
 # docs/benchmark-ab.md, then supports independent verification and bundling:
@@ -299,9 +299,11 @@ and missingness. Its conclusion is always `diagnostic-only`; see
 
 `benchmark design-create` can turn a completed verified A/A closure into an
 immutable noise profile and prospective fixed-size study design without
-starting a runtime. It binds the planning assumptions, thresholds, confidence
-and power targets, seeds, exclusion policy, and fixed stopping rule, but does
-not feed A/B v3 or make the still-pending M2.1 Linux gates pass. See
+starting a runtime. New v2 designs align noise, finite-sample Student-t power,
+and analysis on the mean of complete AB/BA unit centers. They require an
+explicit independent-normal, common-variance assumption; power is conditional,
+not guaranteed. V1 remains verifiable as legacy planning-only. Neither version
+feeds A/B v3 or makes the still-pending M2.1 Linux gates pass. See
 [docs/benchmark-design.md](docs/benchmark-design.md).
 
 The candidate's separate `benchmark ab-run` path may issue a bounded decision

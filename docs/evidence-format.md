@@ -159,7 +159,8 @@ the table makes that storage boundary explicit.
 | `pgworkbench.benchmark-aa-source-closure/v1` | nested in [`benchmark-aa-run.schema.json`](../schemas/benchmark-aa-run.schema.json) | required compact A/A result commitment binding root/file/directory counts, total bytes, and a streamed canonical tree digest over both arm series plus every distinct linked run; the detailed list remains in the bundle inventory, and live private modes normalize to portable bundle modes |
 | `pgworkbench.benchmark-aa-bundle/v1` | [`benchmark-aa-bundle-inventory.schema.json`](../schemas/benchmark-aa-bundle-inventory.schema.json) | `benchmark-aa-bundle.json` at the extracted A/A bundle root |
 | `pgworkbench.benchmark-noise-profile/v1` | [`benchmark-noise-profile.schema.json`](../schemas/benchmark-noise-profile.schema.json) | `runs/benchmark-design/<id>/noise-profile.json`; derived only from a completed independently verified A/A closure and remains calibration-only |
-| `pgworkbench.benchmark-design/v1` | [`benchmark-design.schema.json`](../schemas/benchmark-design.schema.json) | `runs/benchmark-design/<id>/design.json`; binds prospective effect, sample-size, randomization, analysis, exclusion, and fixed-stopping inputs without executing A/B |
+| `pgworkbench.benchmark-design/v1` | [`benchmark-design.schema.json`](../schemas/benchmark-design.schema.json) | existing `runs/benchmark-design/<id>/design.json`; byte-preserving read/verify support, marked legacy planning-only and ineligible as a current-method design |
+| `pgworkbench.benchmark-design/v2` | [`benchmark-design-v2.schema.json`](../schemas/benchmark-design-v2.schema.json) | current `design-create` output; explicit independent-normal model, calibration sigma upper bound, finite-sample power enumeration and Student-t interval for the same unit-center mean |
 | `pgworkbench.benchmark-design-bundle/v1` | [`benchmark-design-bundle-inventory.schema.json`](../schemas/benchmark-design-bundle-inventory.schema.json) | `benchmark-design-bundle.json` at the extracted design bundle root; inventories the design plus the complete transitive A/A closure |
 | `pgworkbench.benchmark-ab-protocol/v3` | [`benchmark-ab-protocol.schema.json`](../schemas/benchmark-ab-protocol.schema.json) | `runs/benchmark-ab/<id>/protocol.json`; binds `pg_config` or the bounded native executable-byte-set subject plus the assigned-GUC parser/source contract |
 | `pgworkbench.benchmark-ab-run/v3` | [`benchmark-ab-run.schema.json`](../schemas/benchmark-ab-run.schema.json) | `runs/benchmark-ab/<id>/result.json`; includes independently derived per-arm effective-settings assessment |
@@ -556,12 +557,17 @@ directories. The complete contract is in [benchmark-aa.md](benchmark-aa.md).
 
 `design-create` is offline. It accepts only a completed, independently verified
 A/A closure, derives one `pgworkbench.benchmark-noise-profile/v1`, and writes it
-beside one `pgworkbench.benchmark-design/v1` under
+beside one `pgworkbench.benchmark-design/v2` under
 `runs/benchmark-design/<id>/`. The profile treats a
 complete AB/BA pair as one independent unit. The design fixes its effect and
-practical-boundary inputs, confidence and power targets, analysis and
-randomization seeds, derived unit count, exclusion policy, and no-extension
-stopping rule before a later study runs.
+practical-boundary inputs, conditional confidence and power targets,
+randomization seed, derived unit count, exclusion policy, and no-extension
+stopping rule before a later study runs. V2 uses sample SD and a one-sided sigma
+bound to plan a Student-t interval of the mean of these same unit centers;
+the independent-normal/common-variance assumptions require explicit operator
+acknowledgement. V1 remains readable and verifiable with its original wire
+semantics and digests, but is legacy planning-only. Neither version executes
+or feeds the unchanged A/B v3 path.
 
 The design bundle contains that directory plus the source A/A run, both source
 series, and every distinct linked experiment run. Its inventory binds the

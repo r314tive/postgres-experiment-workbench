@@ -1,0 +1,69 @@
+{
+  "schema_version": "pgworkbench.benchmark-design/v1",
+  "artifact_type": "pgworkbench.benchmark-design",
+  "design_version": "1.0.0",
+  "design_id": "legacy-v1-nonzero-study",
+  "noise_profile": {
+    "path": "noise-profile.json",
+    "digest": "sha256:e84830fd0302fd52ba9f44a18535a0f0ac45a4e2ca684aec47453f219ead8530",
+    "size": 3204,
+    "semantic_digest": "sha256:c19d76d22222b458f35dc712421418dc9c460739c1cc6a2db0d8fb8ac0867021"
+  },
+  "population": {
+    "benchmark": "pgbench/read-only",
+    "subject": "unchanged-postgres",
+    "runtime": "native",
+    "comparison_key_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "primary_metric": "pgbench.tps",
+    "direction": "higher",
+    "qualification_policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "storage_label": "postgres-data",
+    "client_placement": "same-host",
+    "effective_settings_names": [
+      "shared_buffers"
+    ]
+  },
+  "effect": {
+    "scale": "direction-normalized-percent",
+    "target": "regression",
+    "minimum_detectable_effect_pct": 5,
+    "practical_regression_threshold_pct": 2,
+    "boundary_separation_pct": 3
+  },
+  "sample_size": {
+    "method": "normal-approximation-counterbalanced-cluster-median/v1",
+    "planning_assumption": "independent-symmetric-unit-centers-normal-approximation",
+    "confidence_level": 0.95,
+    "power_target": 0.8,
+    "confidence_z": 1.959963984541,
+    "power_z": 0.841621233573,
+    "calibration_scale_pct": 3.1622776601683795,
+    "minimum_noise_scale_pct": 0.5,
+    "effective_base_scale_pct": 3.1622776601683795,
+    "median_efficiency_factor": 1.2533141373155001,
+    "effective_sigma_pct": 3.963327297606011,
+    "minimum_units": 5,
+    "maximum_units": 50,
+    "raw_units": 13.698879395756,
+    "fixed_units": 14,
+    "fixed_blocks": 28,
+    "required_valid_units": 14
+  },
+  "randomization": {
+    "algorithm": "balanced-unit-orientation-splitmix64-fisher-yates/v1",
+    "seed": 29
+  },
+  "analysis": {
+    "method": "percentile-cluster-bootstrap-of-block-median",
+    "bootstrap_resamples": 10000,
+    "confidence_level": 0.95,
+    "seed": 17
+  },
+  "exclusion_policy": "exclude-whole-incomplete-unit-no-replacement",
+  "stopping_rule": "fixed-planned-units-no-extension",
+  "calibration_use": "design-only-not-outcome",
+  "calibration_outcome_reuse_allowed": false,
+  "post_observation_extension_allowed": false,
+  "conclusion": "predeclared-design-only",
+  "digest": "sha256:c36e57a4d4aad823bf2756d78c223242ebbe4caa94ca73700a318d5bd4064816"
+}

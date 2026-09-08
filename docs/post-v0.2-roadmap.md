@@ -69,10 +69,11 @@ Current state:
   Acceptance remains pending until native and Docker A/A artifacts and bundles
   both verify after permission-preserving relocation on a qualifying Linux host
   at the same exact full commit SHA.
-- M2.2a local implementation and evidence are complete: immutable noise-profile
-  and benchmark-design contracts, offline producer/reader/verifier commands,
-  deterministic complete-closure bundling, schema coverage, and relocation and
-  tamper/fault tests are present and pass locally.
+- M2.2a has an offline versioned method correction: v2 uses the mean of AB/BA
+  unit centers consistently for noise, Student-t planning, and analysis under
+  explicit independent-normal/common-variance assumptions. V1 remains readable
+  as legacy planning-only. Local numerical, schema, and closure evidence does
+  not establish real-host applicability or achieved power.
 - A/B v3 is unchanged and does not consume the M2.2a artifacts. M2.3 design
   consumption and balanced randomized scheduling are not implemented.
 
@@ -232,21 +233,27 @@ diagnostic and cannot be `improved` or `regressed`.
 
 ### M2.2 Immutable study design
 
-State: M2.2a local implementation and evidence complete. This is an offline
-design-only contract slice; it does not close the M2 acceptance gate or alter
-the existing A/B v3 protocol.
+State: M2.2a offline v2 statistical contract implemented; integration and live
+acceptance remain separate. The prior v1 center-noise/block-median mismatch is
+not an acceptable basis for a new study. This correction does not close the M2
+acceptance gate or alter the existing A/B v3 protocol.
 
 Artifacts:
 
 - `pgworkbench.benchmark-noise-profile/v1`, derived only from verified A/A
   evidence;
-- `pgworkbench.benchmark-design/v1`, binding minimum detectable effect,
-  practical regression threshold, confidence/power target, fixed unit count,
-  randomization algorithm, seeds, exclusion policy, and stopping rule.
+- `pgworkbench.benchmark-design/v2`, binding minimum detectable effect,
+  practical threshold, conditional confidence/power model, one-sided sigma
+  bound, enumerated fixed unit count, mean/Student-t analysis, randomization
+  seed, exclusion policy, and stopping rule. Existing v1 designs are read-only
+  legacy planning artifacts, not automatically eligible new study contracts.
 - `pgworkbench.benchmark-design-bundle/v1`, inventorying the immutable design
   and its complete transitive A/A source closure.
 
 The design command estimates a fixed sample size from calibration evidence.
+The independent unit, noise SD, target estimand, and analysis are now aligned;
+normality, independence, and stable variance must be acknowledged rather than
+inferred from a small A/A sample. See [the method](benchmark-design.md).
 Execution cannot extend the run after observing results. A calibration run may
 design a later study but cannot be reused as an A/B outcome.
 
@@ -486,8 +493,8 @@ it still requires:
 3. one qualifying Linux host and the same exact full commit SHA for both paths
    and the repository checks.
 
-Until then, M2.1 remains acceptance-pending. The M2.2a offline design contract
-and its local evidence are complete but do not bypass that gate. A/B v3 remains
+Until then, M2.1 remains acceptance-pending. The M2.2a v2 method correction
+and its local statistical evidence do not bypass that gate. A/B v3 remains
 unchanged; M2.3 design consumption and randomized scheduling have not been
 implemented.
 

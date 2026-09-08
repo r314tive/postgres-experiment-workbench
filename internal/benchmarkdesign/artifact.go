@@ -49,10 +49,11 @@ func Create(root, calibrationInput string, options Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	design, err := deriveDesign(options.DesignID, profile, profileBytes, options)
+	v2, err := deriveDesignV2(options.DesignID, profile, profileBytes, options)
 	if err != nil {
 		return Result{}, fmt.Errorf("derive benchmark design: %w", err)
 	}
+	design := DesignDocument{V2: &v2}
 	designBytes, err := marshalJSON(design)
 	if err != nil {
 		return Result{}, err
@@ -89,7 +90,7 @@ func Create(root, calibrationInput string, options Options) (Result, error) {
 	}{
 		{"noise-profile.json", profileBytes},
 		{"design.json", designBytes},
-		{"summary.md", summaryBytes(profile, design)},
+		{"summary.md", summaryDocumentBytes(profile, design)},
 	} {
 		if err := writeFileExclusive(filepath.Join(stage, file.name), file.content); err != nil {
 			return Result{}, fmt.Errorf("write %s: %w", file.name, err)
@@ -123,7 +124,7 @@ func Create(root, calibrationInput string, options Options) (Result, error) {
 		}
 		return Result{}, errors.Join(fmt.Errorf("published benchmark design is invalid: %s", strings.Join(final.Issues, "; ")), cleanupErr)
 	}
-	return Result{Dir: finalDir, Profile: profile, Design: design}, nil
+	return Result{Dir: finalDir, Profile: profile, Design: design, DesignUse: design.UseStatus()}, nil
 }
 
 func Resolve(root, input string) (string, error) {
@@ -152,11 +153,11 @@ func Load(root, input string) (Result, error) {
 	if err := strictjson.LoadFileRequired(filepath.Join(dir, "noise-profile.json"), maxJSONBytes, &profile); err != nil {
 		return Result{}, err
 	}
-	var design Design
+	var design DesignDocument
 	if err := strictjson.LoadFileRequired(filepath.Join(dir, "design.json"), maxJSONBytes, &design); err != nil {
 		return Result{}, err
 	}
-	return Result{Dir: dir, Profile: profile, Design: design}, nil
+	return Result{Dir: dir, Profile: profile, Design: design, DesignUse: design.UseStatus()}, nil
 }
 
 func Verify(root, input string) (VerifyResult, error) {
@@ -190,20 +191,23 @@ func verify(root, input string, allowStagingPath bool) (VerifyResult, error) {
 
 	designPath := filepath.Join(dir, "design.json")
 	designBytes, designReadErr := strictjson.ReadFile(designPath, maxJSONBytes)
-	var design Design
+	var document DesignDocument
+	var design designMetadata
 	if designReadErr != nil {
 		addIssue(&verification, "design.json read failed: %v", designReadErr)
-	} else if err := strictjson.ParseRequired(designBytes, &design); err != nil {
+	} else if err := strictjson.ParseRequired(designBytes, &document); err != nil {
 		addIssue(&verification, "design.json parse failed: %v", err)
 	} else {
-		verification.Design = &design
-		if err := validateDesign(design); err != nil {
+		design = document.metadata()
+		verification.Design = &document
+		verification.DesignUse = document.UseStatus()
+		if err := document.validate(); err != nil {
 			addIssue(&verification, "benchmark-design verification failed: %v", err)
 		}
 		if design.DesignID != filepath.Base(dir) || !benchmarkrun.ValidRunID(design.DesignID) {
 			addIssue(&verification, "benchmark-design directory identity mismatch")
 		}
-		if canonical, err := marshalJSON(design); err != nil || !bytes.Equal(canonical, designBytes) {
+		if canonical, err := marshalJSON(document); err != nil || !bytes.Equal(canonical, designBytes) {
 			addIssue(&verification, "design.json is not in canonical form")
 		}
 	}
@@ -253,27 +257,16 @@ func verify(root, input string, allowStagingPath bool) (VerifyResult, error) {
 		if marshalErr != nil {
 			addIssue(&verification, "marshal independently derived noise profile: %v", marshalErr)
 		} else {
-			options := Options{
-				DesignID:                        design.DesignID,
-				MinimumDetectableEffectPct:      design.Effect.MinimumDetectableEffectPct,
-				PracticalRegressionThresholdPct: design.Effect.PracticalRegressionThresholdPct,
-				ConfidenceLevel:                 design.SampleSize.ConfidenceLevel,
-				PowerTarget:                     design.SampleSize.PowerTarget,
-				BootstrapResamples:              design.Analysis.BootstrapResamples,
-				AnalysisSeed:                    design.Analysis.Seed,
-				RandomizationSeed:               design.Randomization.Seed,
-				MinimumNoiseScalePct:            design.SampleSize.MinimumNoiseScalePct,
-			}
-			expectedDesign, deriveErr := deriveDesign(design.DesignID, expectedProfile, expectedProfileBytes, options)
+			expectedDesign, deriveErr := document.rederive(expectedProfile, expectedProfileBytes)
 			if deriveErr != nil {
 				addIssue(&verification, "benchmark design cannot be independently derived: %v", deriveErr)
-			} else if !reflect.DeepEqual(design, expectedDesign) {
+			} else if !reflect.DeepEqual(document, expectedDesign) {
 				addIssue(&verification, "benchmark design does not match independent sample-size derivation")
 			}
 		}
 	}
 	if verification.Profile != nil && verification.Design != nil {
-		checkBytes(&verification, filepath.Join(dir, "summary.md"), summaryBytes(profile, design), "summary.md")
+		checkBytes(&verification, filepath.Join(dir, "summary.md"), summaryDocumentBytes(profile, document), "summary.md")
 	}
 	verification.Issues = uniqueSorted(verification.Issues)
 	verification.Valid = verification.IsValid()

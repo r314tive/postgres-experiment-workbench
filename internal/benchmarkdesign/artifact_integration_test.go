@@ -33,7 +33,7 @@ func TestDesignFilesystemPreflightRejectsOversizedSummary(t *testing.T) {
 
 func TestCreateAndIndependentVerifyFromCompletedAA(t *testing.T) {
 	fixture := produceDesignAAFixture(t, "design-source-aa")
-	options := testDesignOptions("prospective-study")
+	options := testDesignOptionsV2("prospective-study")
 	created, err := Create(fixture.root, fixture.result.ArtifactDir, options)
 	if err != nil {
 		t.Fatal(err)
@@ -48,10 +48,10 @@ func TestCreateAndIndependentVerifyFromCompletedAA(t *testing.T) {
 	if created.Profile.Estimate.UnitsN != 5 || len(created.Profile.Units) != 5 || created.Profile.Estimate.ConservativeScalePct != 0 {
 		t.Fatalf("zero-effect A/A was not reduced to five complete AB/BA units: %#v", created.Profile.Estimate)
 	}
-	if created.Design.SampleSize.MinimumNoiseScalePct != options.MinimumNoiseScalePct || created.Design.SampleSize.FixedUnits != MinimumUnits || created.Design.SampleSize.FixedBlocks != 2*MinimumUnits {
-		t.Fatalf("fixed design does not bind the declared zero-noise floor: %#v", created.Design.SampleSize)
+	if created.Design.V2.SampleSize.Noise.MinimumNoiseScalePct != options.MinimumNoiseScalePct || created.Design.V2.SampleSize.FixedUnits != MinimumUnits || created.Design.V2.SampleSize.FixedBlocks != 2*MinimumUnits {
+		t.Fatalf("fixed design does not bind the declared zero-noise floor: %#v", created.Design.V2.SampleSize)
 	}
-	if created.Design.CalibrationOutcomeReuseAllowed || created.Design.PostObservationExtensionAllowed || created.Design.StoppingRule != StoppingRule || created.Design.CalibrationUse != CalibrationUse {
+	if created.Design.V2.CalibrationOutcomeReuseAllowed || created.Design.V2.PostObservationExtensionAllowed || created.Design.V2.StoppingRule != StoppingRule || created.Design.V2.CalibrationUse != CalibrationUse {
 		t.Fatalf("design widened the prospective assurance boundary: %#v", created.Design)
 	}
 
@@ -83,7 +83,7 @@ func TestCreateAcceptsLexicalAliasesForRootAndAbsoluteCalibrationPath(t *testing
 	if err := os.Symlink(fixture.root, alias); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
-	options := testDesignOptions("aliased-root-study")
+	options := testDesignOptionsV2("aliased-root-study")
 	calibrationAlias := filepath.Join(alias, "runs", "benchmark-aa", fixture.result.RunID)
 	created, err := Create(alias, calibrationAlias, options)
 	if err != nil {
@@ -97,7 +97,7 @@ func TestCreateAcceptsLexicalAliasesForRootAndAbsoluteCalibrationPath(t *testing
 
 func TestCreateRejectsIndependentlyValidIncompleteAA(t *testing.T) {
 	fixture := produceIncompleteDesignAAFixture(t, "incomplete-design-source")
-	options := testDesignOptions("must-not-exist")
+	options := testDesignOptionsV2("must-not-exist")
 	_, err := Create(fixture.root, fixture.result.ArtifactDir, options)
 	if err == nil || !strings.Contains(err.Error(), "must be completed and diagnostic-only") {
 		t.Fatalf("valid but incomplete A/A entered study design: %v", err)
@@ -118,7 +118,7 @@ func TestCreateRejectsIndependentlyValidIncompleteAA(t *testing.T) {
 func TestVerifierRejectsRedigestedDerivedTampering(t *testing.T) {
 	t.Run("noise profile independently rederived from A/A", func(t *testing.T) {
 		fixture := produceDesignAAFixture(t, "profile-tamper-aa")
-		created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptions("profile-tamper-study"))
+		created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptionsV2("profile-tamper-study"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -149,17 +149,17 @@ func TestVerifierRejectsRedigestedDerivedTampering(t *testing.T) {
 
 	t.Run("sample size independently rederived from profile", func(t *testing.T) {
 		fixture := produceDesignAAFixture(t, "sample-tamper-aa")
-		created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptions("sample-tamper-study"))
+		created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptionsV2("sample-tamper-study"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		path := filepath.Join(created.Dir, "design.json")
-		var design Design
+		var design DesignV2
 		readDesignJSON(t, path, &design)
 		design.SampleSize.FixedUnits++
 		design.SampleSize.FixedBlocks = 2 * design.SampleSize.FixedUnits
 		design.SampleSize.RequiredValidUnits = design.SampleSize.FixedUnits
-		design.Digest, err = designDigest(design)
+		design.Digest, err = designDigestV2(design)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -178,11 +178,11 @@ func TestVerifierRejectsRedigestedDerivedTampering(t *testing.T) {
 func TestVerifierRejectsAValidNoiseProfileTransplant(t *testing.T) {
 	targetAA := produceDesignAAFixture(t, "transplant-target-aa")
 	donorAA := produceAdditionalDesignAAFixture(t, targetAA.root, "transplant-donor-aa")
-	target, err := Create(targetAA.root, targetAA.result.ArtifactDir, testDesignOptions("transplant-target-study"))
+	target, err := Create(targetAA.root, targetAA.result.ArtifactDir, testDesignOptionsV2("transplant-target-study"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	donor, err := Create(donorAA.root, donorAA.result.ArtifactDir, testDesignOptions("transplant-donor-study"))
+	donor, err := Create(donorAA.root, donorAA.result.ArtifactDir, testDesignOptionsV2("transplant-donor-study"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestVerifierRejectsAValidNoiseProfileTransplant(t *testing.T) {
 
 func TestBundleIsDeterministicAndVerifiesAfterOfflineRelocation(t *testing.T) {
 	fixture := produceDesignAAFixture(t, "bundle-source-aa")
-	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptions("portable-study"))
+	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptionsV2("portable-study"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestBundleIsDeterministicAndVerifiesAfterOfflineRelocation(t *testing.T) {
 		}
 	}()
 	extractedRoot := extractDesignBundle(t, first.Output, filepath.Join(t.TempDir(), "nested", "relocated"))
-	relocatedDesign := filepath.Join(extractedRoot, "runs", "benchmark-design", created.Design.DesignID)
+	relocatedDesign := filepath.Join(extractedRoot, "runs", "benchmark-design", created.Design.ID())
 	verification, err := VerifyBundle(extractedRoot, relocatedDesign)
 	if err != nil {
 		t.Fatal(err)
@@ -242,14 +242,14 @@ func TestBundleIsDeterministicAndVerifiesAfterOfflineRelocation(t *testing.T) {
 	if !verification.IsValid() || verification.Profile == nil || verification.Design == nil {
 		t.Fatalf("offline relocated bundle did not independently verify: %#v", verification)
 	}
-	if filepath.IsAbs(verification.Profile.Calibration.RunRef) || verification.Design.NoiseProfile.Path != "noise-profile.json" {
+	if filepath.IsAbs(verification.Profile.Calibration.RunRef) || verification.Design.V2.NoiseProfile.Path != "noise-profile.json" {
 		t.Fatalf("relocated design retained a producer-local path: profile=%#v design=%#v", verification.Profile, verification.Design)
 	}
 }
 
 func TestRelocatedBundleFailsClosedOnInventoryAndSemanticTamper(t *testing.T) {
 	fixture := produceDesignAAFixture(t, "bundle-tamper-aa")
-	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptions("bundle-tamper-study"))
+	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptionsV2("bundle-tamper-study"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestRelocatedBundleFailsClosedOnInventoryAndSemanticTamper(t *testing.T) {
 		readDesignJSON(t, path, &inventory)
 		inventory.Files[0].Digest = "sha256:" + strings.Repeat("f", 64)
 		writeDesignJSON(t, path, inventory)
-		verification, err := VerifyBundle(root, filepath.Join(root, "runs", "benchmark-design", created.Design.DesignID))
+		verification, err := VerifyBundle(root, filepath.Join(root, "runs", "benchmark-design", created.Design.ID()))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -276,14 +276,14 @@ func TestRelocatedBundleFailsClosedOnInventoryAndSemanticTamper(t *testing.T) {
 
 	t.Run("semantic design with refreshed inventory", func(t *testing.T) {
 		root := extractDesignBundle(t, bundle.Output, t.TempDir())
-		designDir := filepath.Join(root, "runs", "benchmark-design", created.Design.DesignID)
+		designDir := filepath.Join(root, "runs", "benchmark-design", created.Design.ID())
 		designPath := filepath.Join(designDir, "design.json")
-		var design Design
+		var design DesignV2
 		readDesignJSON(t, designPath, &design)
 		design.SampleSize.FixedUnits++
 		design.SampleSize.FixedBlocks = 2 * design.SampleSize.FixedUnits
 		design.SampleSize.RequiredValidUnits = design.SampleSize.FixedUnits
-		design.Digest, err = designDigest(design)
+		design.Digest, err = designDigestV2(design)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -291,7 +291,7 @@ func TestRelocatedBundleFailsClosedOnInventoryAndSemanticTamper(t *testing.T) {
 
 		// Refresh the closed file inventory to prove semantic verification is not
 		// merely a byte-integrity check.
-		refreshDesignBundleInventory(t, root, design)
+		refreshDesignBundleInventory(t, root, DesignDocument{V2: &design})
 		verification, err := VerifyBundle(root, designDir)
 		if err != nil {
 			t.Fatal(err)
@@ -304,7 +304,7 @@ func TestRelocatedBundleFailsClosedOnInventoryAndSemanticTamper(t *testing.T) {
 
 func TestBundleRejectsReinventoriedContentOutsideClosedTopology(t *testing.T) {
 	fixture := produceDesignAAFixture(t, "bundle-topology-aa")
-	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptions("bundle-topology-study"))
+	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptionsV2("bundle-topology-study"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ func TestBundleRejectsReinventoriedContentOutsideClosedTopology(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := extractDesignBundle(t, bundle.Output, t.TempDir())
-			designDir := filepath.Join(root, "runs", "benchmark-design", created.Design.DesignID)
+			designDir := filepath.Join(root, "runs", "benchmark-design", created.Design.ID())
 			writeDesignFile(t, filepath.Join(root, filepath.FromSlash(test.path)), "inventoried but outside the semantic closure\n", 0o644)
 			refreshDesignBundleInventory(t, root, created.Design)
 			verification, err := VerifyBundle(root, designDir)
@@ -338,7 +338,7 @@ func TestBundleRejectsReinventoriedContentOutsideClosedTopology(t *testing.T) {
 
 func TestBundleRejectsDesignMovedFromItsCanonicalLocation(t *testing.T) {
 	fixture := produceDesignAAFixture(t, "bundle-design-location-aa")
-	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptions("bundle-design-location-study"))
+	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptionsV2("bundle-design-location-study"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,8 +347,8 @@ func TestBundleRejectsDesignMovedFromItsCanonicalLocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := extractDesignBundle(t, bundle.Output, t.TempDir())
-	original := filepath.Join(root, "runs", "benchmark-design", created.Design.DesignID)
-	moved := filepath.Join(root, "another", created.Design.DesignID)
+	original := filepath.Join(root, "runs", "benchmark-design", created.Design.ID())
+	moved := filepath.Join(root, "another", created.Design.ID())
 	if err := os.Mkdir(filepath.Dir(moved), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +367,7 @@ func TestBundleRejectsDesignMovedFromItsCanonicalLocation(t *testing.T) {
 
 func TestBundleInventoryAndFilesystemTamperMatrix(t *testing.T) {
 	fixture := produceDesignAAFixture(t, "inventory-matrix-aa")
-	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptions("inventory-matrix-study"))
+	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptionsV2("inventory-matrix-study"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -561,7 +561,7 @@ func TestBundleInventoryAndFilesystemTamperMatrix(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := extractDesignBundle(t, bundle.Output, t.TempDir())
-			designDir := filepath.Join(root, "runs", "benchmark-design", created.Design.DesignID)
+			designDir := filepath.Join(root, "runs", "benchmark-design", created.Design.ID())
 			test.mutate(t, root, designDir)
 			verification, err := VerifyBundle(root, designDir)
 			if err != nil {
@@ -576,7 +576,7 @@ func TestBundleInventoryAndFilesystemTamperMatrix(t *testing.T) {
 
 func TestBundleStageAndPrearchiveTamperingAreNeverPublished(t *testing.T) {
 	fixture := produceDesignAAFixture(t, "stage-fault-aa")
-	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptions("stage-fault-study"))
+	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptionsV2("stage-fault-study"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +584,7 @@ func TestBundleStageAndPrearchiveTamperingAreNeverPublished(t *testing.T) {
 	t.Run("stage semantic tamper", func(t *testing.T) {
 		output := filepath.Join(t.TempDir(), "stage-tamper.tar.gz")
 		_, err := createBundle(fixture.root, created.Dir, output, epoch, func(stage string) error {
-			path := filepath.Join(stage, "runs", "benchmark-design", created.Design.DesignID, "summary.md")
+			path := filepath.Join(stage, "runs", "benchmark-design", created.Design.ID(), "summary.md")
 			return os.WriteFile(path, append(readDesignFile(t, path), []byte("forged\n")...), 0o644)
 		})
 		if err == nil || !strings.Contains(err.Error(), "staged benchmark-design bundle is invalid") {
@@ -611,7 +611,7 @@ func TestBundleStageAndPrearchiveTamperingAreNeverPublished(t *testing.T) {
 
 func TestConcurrentCreatePublishesExactlyOneImmutableDesign(t *testing.T) {
 	fixture := produceDesignAAFixture(t, "concurrent-create-aa")
-	options := testDesignOptions("concurrent-study")
+	options := testDesignOptionsV2("concurrent-study")
 	start := make(chan struct{})
 	type outcome struct {
 		result Result
@@ -636,7 +636,7 @@ func TestConcurrentCreatePublishesExactlyOneImmutableDesign(t *testing.T) {
 	for item := range outcomes {
 		if item.err == nil {
 			successes++
-			if item.result.Design.DesignID != options.DesignID {
+			if item.result.Design.ID() != options.DesignID {
 				t.Fatalf("winner published the wrong design: %#v", item.result)
 			}
 		} else {
@@ -665,7 +665,7 @@ func TestConcurrentCreatePublishesExactlyOneImmutableDesign(t *testing.T) {
 
 func TestConcurrentBundlePublishesExactlyOneImmutableArchive(t *testing.T) {
 	fixture := produceDesignAAFixture(t, "concurrent-bundle-aa")
-	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptions("concurrent-bundle-study"))
+	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptionsV2("concurrent-bundle-study"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -712,7 +712,7 @@ func TestConcurrentBundlePublishesExactlyOneImmutableArchive(t *testing.T) {
 		t.Fatalf("concurrent immutable bundle outcomes: successes=%d failures=%d winner=%#v", successes, failures, winner)
 	}
 	extractedRoot := extractDesignBundle(t, output, t.TempDir())
-	verification, err := VerifyBundle(extractedRoot, filepath.Join(extractedRoot, "runs", "benchmark-design", created.Design.DesignID))
+	verification, err := VerifyBundle(extractedRoot, filepath.Join(extractedRoot, "runs", "benchmark-design", created.Design.ID()))
 	if err != nil || !verification.IsValid() {
 		t.Fatalf("concurrent loser damaged the published archive: verification=%#v err=%v", verification, err)
 	}
@@ -720,7 +720,7 @@ func TestConcurrentBundlePublishesExactlyOneImmutableArchive(t *testing.T) {
 
 func TestBundleOutputNeverOverwritesOrAliasesImmutableInputs(t *testing.T) {
 	fixture := produceDesignAAFixture(t, "output-guard-aa")
-	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptions("output-guard-study"))
+	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptionsV2("output-guard-study"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -782,7 +782,7 @@ func findEmptyInventoriedDirectory(t *testing.T, root string) string {
 	return ""
 }
 
-func refreshDesignBundleInventory(t *testing.T, root string, design Design) {
+func refreshDesignBundleInventory(t *testing.T, root string, design DesignDocument) {
 	t.Helper()
 	var inventory BundleInventory
 	path := filepath.Join(root, BundleInventoryName)
@@ -790,7 +790,7 @@ func refreshDesignBundleInventory(t *testing.T, root string, design Design) {
 	refreshDesignBundleInventoryAt(t, root, filepath.Join(root, filepath.FromSlash(inventory.DesignRef)), design)
 }
 
-func refreshDesignBundleInventoryAt(t *testing.T, root, designDir string, design Design) {
+func refreshDesignBundleInventoryAt(t *testing.T, root, designDir string, design DesignDocument) {
 	t.Helper()
 	var inventory BundleInventory
 	path := filepath.Join(root, BundleInventoryName)
@@ -811,7 +811,7 @@ func refreshDesignBundleInventoryAt(t *testing.T, root, designDir string, design
 	if err != nil {
 		t.Fatal(err)
 	}
-	inventory.DesignDigest = design.Digest
+	inventory.DesignDigest = design.DigestValue()
 	inventory.FileCount = len(snapshot.Files)
 	inventory.DirectoryCount = len(snapshot.Directories)
 	inventory.TotalSizeBytes = total

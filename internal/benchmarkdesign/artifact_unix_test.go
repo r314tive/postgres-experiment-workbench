@@ -13,7 +13,7 @@ import (
 
 func TestVerifierAndBundleRejectSymlinkHardlinkFIFOAndSpecialBits(t *testing.T) {
 	fixture := produceDesignAAFixture(t, "unsafe-entry-aa")
-	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptions("unsafe-entry-study"))
+	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptionsV2("unsafe-entry-study"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestVerifierAndBundleRejectSymlinkHardlinkFIFOAndSpecialBits(t *testing.T) 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := extractDesignBundle(t, bundle.Output, t.TempDir())
-			designDir := filepath.Join(root, "runs", "benchmark-design", created.Design.DesignID)
+			designDir := filepath.Join(root, "runs", "benchmark-design", created.Design.ID())
 			test.mutate(t, root, designDir)
 			verification, err := VerifyBundle(root, designDir)
 			if err != nil {

@@ -1,0 +1,101 @@
+{
+  "schema_version": "pgworkbench.benchmark-noise-profile/v1",
+  "artifact_type": "pgworkbench.benchmark-noise-profile",
+  "estimator_version": "counterbalanced-unit-noise/v1",
+  "profile_id": "calibration-aa",
+  "calibration": {
+    "run_id": "calibration-aa",
+    "run_ref": "runs/benchmark-aa/calibration-aa",
+    "result_file_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "result_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "protocol_file_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "protocol_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "source_closure_tree_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "population": {
+    "benchmark": "pgbench/read-only",
+    "subject": "unchanged-postgres",
+    "runtime": "native",
+    "comparison_key_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "primary_metric": "pgbench.tps",
+    "direction": "higher",
+    "qualification_policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "storage_label": "postgres-data",
+    "client_placement": "same-host",
+    "effective_settings_names": [
+      "shared_buffers"
+    ]
+  },
+  "units": [
+    {
+      "unit": 1,
+      "ab_effect_pct": -4,
+      "ba_effect_pct": -4,
+      "center_effect_pct": -4
+    },
+    {
+      "unit": 2,
+      "ab_effect_pct": -2,
+      "ba_effect_pct": -2,
+      "center_effect_pct": -2
+    },
+    {
+      "unit": 3,
+      "ab_effect_pct": 0,
+      "ba_effect_pct": 0,
+      "center_effect_pct": 0
+    },
+    {
+      "unit": 4,
+      "ab_effect_pct": 2,
+      "ba_effect_pct": 2,
+      "center_effect_pct": 2
+    },
+    {
+      "unit": 5,
+      "ab_effect_pct": 4,
+      "ba_effect_pct": 4,
+      "center_effect_pct": 4
+    }
+  ],
+  "estimate": {
+    "unit_definition": "complete-ab-ba-pair",
+    "center_method": "arithmetic-mean-of-ab-and-ba-effects",
+    "scale_method": "max-sample-sd-and-normal-consistent-mad",
+    "units_n": 5,
+    "mean_effect_pct": 0,
+    "median_effect_pct": 0,
+    "sample_stddev_pct": 3.1622776601683795,
+    "mad_pct": 2,
+    "robust_sigma_pct": 2.965204437011204,
+    "conservative_scale_pct": 3.1622776601683795
+  },
+  "aa_diagnostics": {
+    "median_effect_pct": 0,
+    "ci_low_pct": -1,
+    "ci_high_pct": 1,
+    "ci_width_pct": 2,
+    "dispersion_mad_pct": 1,
+    "order_effect_pct": 0,
+    "time_trend_pct_per_block": 0,
+    "missingness": {
+      "planned_blocks": 10,
+      "complete_blocks": 10,
+      "arm_a_missing_blocks": 0,
+      "arm_b_missing_blocks": 0,
+      "first_missing_blocks": 0,
+      "second_missing_blocks": 0,
+      "both_missing_blocks": 0,
+      "ab_incomplete_blocks": 0,
+      "ba_incomplete_blocks": 0,
+      "arm_a_missing_rate": 0,
+      "arm_b_missing_rate": 0,
+      "first_missing_rate": 0,
+      "second_missing_rate": 0,
+      "role_asymmetry_rate": 0,
+      "position_asymmetry_rate": 0
+    }
+  },
+  "conclusion": "calibration-only",
+  "digest": "sha256:c19d76d22222b458f35dc712421418dc9c460739c1cc6a2db0d8fb8ac0867021"
+}

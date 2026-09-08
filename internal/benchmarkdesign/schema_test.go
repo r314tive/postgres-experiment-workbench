@@ -65,6 +65,22 @@ func TestBenchmarkDesignSchemasTrackGoContracts(t *testing.T) {
 			},
 		},
 		{
+			file:         "benchmark-design-v2.schema.json",
+			version:      DesignSchemaVersionV2,
+			artifactType: DesignArtifactType,
+			goType:       reflect.TypeOf(DesignV2{}),
+			definitions: map[string]reflect.Type{
+				"file_ref":           reflect.TypeOf(FileRef{}),
+				"population":         reflect.TypeOf(Population{}),
+				"effect_plan":        reflect.TypeOf(EffectPlan{}),
+				"sample_size_plan":   reflect.TypeOf(SampleSizePlanV2{}),
+				"sigma_plan":         reflect.TypeOf(SigmaPlanV2{}),
+				"power_candidate":    reflect.TypeOf(PowerCandidateV2{}),
+				"randomization_plan": reflect.TypeOf(RandomizationPlan{}),
+				"analysis_plan":      reflect.TypeOf(AnalysisPlanV2{}),
+			},
+		},
+		{
 			file:         "benchmark-design-bundle-inventory.schema.json",
 			version:      BundleSchemaVersion,
 			artifactType: BundleArtifactType,
@@ -215,7 +231,7 @@ func TestBenchmarkDesignSchemasValidateRepresentativeGoValues(t *testing.T) {
 
 func TestProducedDesignBundleJSONValidatesRepositorySchemas(t *testing.T) {
 	fixture := produceDesignAAFixture(t, "schema-produced-aa")
-	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptions("schema-produced-design"))
+	created, err := Create(fixture.root, fixture.result.ArtifactDir, testDesignOptionsV2("schema-produced-design"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +240,7 @@ func TestProducedDesignBundleJSONValidatesRepositorySchemas(t *testing.T) {
 		t.Fatal(err)
 	}
 	extractedRoot := extractDesignBundle(t, bundle.Output, t.TempDir())
-	extractedDesign := filepath.Join(extractedRoot, "runs", "benchmark-design", created.Design.DesignID)
+	extractedDesign := filepath.Join(extractedRoot, "runs", "benchmark-design", created.Design.ID())
 
 	registry, err := schemavalidation.CompileDir(filepath.Join("..", "..", "schemas"))
 	if err != nil {
@@ -235,7 +251,7 @@ func TestProducedDesignBundleJSONValidatesRepositorySchemas(t *testing.T) {
 		path   string
 	}{
 		{schema: "benchmark-noise-profile.schema.json", path: filepath.Join(extractedDesign, "noise-profile.json")},
-		{schema: "benchmark-design.schema.json", path: filepath.Join(extractedDesign, "design.json")},
+		{schema: "benchmark-design-v2.schema.json", path: filepath.Join(extractedDesign, "design.json")},
 		{schema: "benchmark-design-bundle-inventory.schema.json", path: filepath.Join(extractedRoot, BundleInventoryName)},
 	} {
 		t.Run(artifact.schema, func(t *testing.T) {
@@ -610,6 +626,7 @@ func designSchemaNames() []string {
 	return []string{
 		"benchmark-noise-profile.schema.json",
 		"benchmark-design.schema.json",
+		"benchmark-design-v2.schema.json",
 		"benchmark-design-bundle-inventory.schema.json",
 	}
 }

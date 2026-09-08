@@ -29,6 +29,14 @@ type designAAFixture struct {
 	result benchmarkaa.Result
 }
 
+func testDesignOptionsV2(id string) Options {
+	options := testDesignOptions(id)
+	options.BootstrapResamples = 0
+	options.AnalysisSeed = 0
+	options.AssumeIndependentNormalCenters = true
+	return options
+}
+
 func produceDesignAAFixture(t *testing.T, runID string) designAAFixture {
 	t.Helper()
 	root := canonicalDesignTempDir(t)

@@ -185,20 +185,23 @@ type Options struct {
 	AnalysisSeed                    uint64
 	RandomizationSeed               uint64
 	MinimumNoiseScalePct            float64
+	AssumeIndependentNormalCenters  bool
 }
 
 type Result struct {
-	Dir     string       `json:"dir"`
-	Profile NoiseProfile `json:"profile"`
-	Design  Design       `json:"design"`
+	DesignUse string         `json:"design_use"`
+	Dir       string         `json:"dir"`
+	Profile   NoiseProfile   `json:"profile"`
+	Design    DesignDocument `json:"design"`
 }
 
 type VerifyResult struct {
-	Dir     string        `json:"dir"`
-	Valid   bool          `json:"valid"`
-	Issues  []string      `json:"issues"`
-	Profile *NoiseProfile `json:"profile,omitempty"`
-	Design  *Design       `json:"design,omitempty"`
+	Dir       string          `json:"dir"`
+	Valid     bool            `json:"valid"`
+	Issues    []string        `json:"issues"`
+	Profile   *NoiseProfile   `json:"profile,omitempty"`
+	Design    *DesignDocument `json:"design,omitempty"`
+	DesignUse string          `json:"design_use"`
 }
 
 func (result VerifyResult) IsValid() bool { return len(result.Issues) == 0 }

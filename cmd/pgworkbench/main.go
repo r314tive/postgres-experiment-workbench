@@ -264,7 +264,7 @@ func usage() {
   pgworkbench benchmark aa-show [--json] <aa-run-dir-or-id>
   pgworkbench benchmark aa-verify [--json] [--bundle] <aa-run-dir-or-id>
   pgworkbench benchmark aa-bundle [--json] <aa-run-dir-or-id> [output.tar.gz]
-  pgworkbench benchmark design-create [--json] --design-id id --minimum-detectable-effect-pct value --practical-regression-threshold-pct value --confidence value --power value --bootstrap-resamples n --analysis-seed n --randomization-seed n [--minimum-noise-scale-pct value] <aa-run-dir-or-id>
+  pgworkbench benchmark design-create [--json] --design-id id --minimum-detectable-effect-pct value --practical-regression-threshold-pct value --confidence value --power value --assume-independent-normal-centers --randomization-seed n [--minimum-noise-scale-pct value] <aa-run-dir-or-id>
   pgworkbench benchmark design-show [--json] <design-dir-or-id>
   pgworkbench benchmark design-verify [--json] [--bundle] <design-dir-or-id>
   pgworkbench benchmark design-bundle [--json] <design-dir-or-id> [output.tar.gz]
@@ -3021,7 +3021,7 @@ func runBenchmark(root string, catalog speccatalog.Catalog, args []string) error
 			return fmt.Errorf("benchmark design verification failed: %s", strings.Join(verification.Issues, "; "))
 		}
 		return renderBenchmarkDesign(os.Stdout, jsonOutput, benchmarkdesign.Result{
-			Dir: verification.Dir, Profile: *verification.Profile, Design: *verification.Design,
+			Dir: verification.Dir, Profile: *verification.Profile, Design: *verification.Design, DesignUse: verification.DesignUse,
 		})
 	case "design-verify":
 		jsonOutput, requireBundle, inputs, err := parseBenchmarkDesignVerifyArgs(args[1:])
@@ -3473,14 +3473,16 @@ func parseBenchmarkDesignCreateArgs(args []string) (benchmarkDesignCreateCLIOpti
 			options.JSON = true
 			continue
 		}
+		if argument == "--assume-independent-normal-centers" {
+			options.Design.AssumeIndependentNormalCenters = true
+			continue
+		}
 		if !oneOfString(argument,
 			"--design-id",
 			"--minimum-detectable-effect-pct",
 			"--practical-regression-threshold-pct",
 			"--confidence",
 			"--power",
-			"--bootstrap-resamples",
-			"--analysis-seed",
 			"--randomization-seed",
 			"--minimum-noise-scale-pct",
 		) {
@@ -3511,32 +3513,22 @@ func parseBenchmarkDesignCreateArgs(args []string) (benchmarkDesignCreateCLIOpti
 			options.Design.PracticalRegressionThresholdPct = parsed
 		case "--confidence":
 			parsed, err := parseBenchmarkDesignFiniteFloat(argument, value)
-			if err != nil || parsed <= 0.5 || parsed >= 1 {
-				return options, nil, fmt.Errorf("--confidence must be finite, greater than 0.5, and less than 1")
+			if err != nil || parsed < 0.8 || parsed > 0.99 {
+				return options, nil, fmt.Errorf("--confidence must be finite and between 0.8 and 0.99 inclusive")
 			}
 			options.Design.ConfidenceLevel = parsed
 		case "--power":
 			parsed, err := parseBenchmarkDesignFiniteFloat(argument, value)
-			if err != nil || parsed <= 0.5 || parsed >= 1 {
-				return options, nil, fmt.Errorf("--power must be finite, greater than 0.5, and less than 1")
+			if err != nil || parsed < 0.5 || parsed > 0.99 {
+				return options, nil, fmt.Errorf("--power must be finite and between 0.5 and 0.99 inclusive")
 			}
 			options.Design.PowerTarget = parsed
-		case "--bootstrap-resamples":
-			parsed, err := strconv.Atoi(value)
-			if err != nil || parsed < 1000 || parsed > 1000000 {
-				return options, nil, fmt.Errorf("--bootstrap-resamples must be between 1000 and 1000000")
-			}
-			options.Design.BootstrapResamples = parsed
-		case "--analysis-seed", "--randomization-seed":
+		case "--randomization-seed":
 			parsed, err := strconv.ParseUint(value, 10, 64)
 			if err != nil || parsed > 9_007_199_254_740_991 {
 				return options, nil, fmt.Errorf("%s must be a JSON-safe unsigned integer", argument)
 			}
-			if argument == "--analysis-seed" {
-				options.Design.AnalysisSeed = parsed
-			} else {
-				options.Design.RandomizationSeed = parsed
-			}
+			options.Design.RandomizationSeed = parsed
 		case "--minimum-noise-scale-pct":
 			parsed, err := parseBenchmarkDesignFiniteFloat(argument, value)
 			if err != nil || parsed < 0 {
@@ -3552,8 +3544,7 @@ func parseBenchmarkDesignCreateArgs(args []string) (benchmarkDesignCreateCLIOpti
 		"--practical-regression-threshold-pct",
 		"--confidence",
 		"--power",
-		"--bootstrap-resamples",
-		"--analysis-seed",
+		"--assume-independent-normal-centers",
 		"--randomization-seed",
 	}
 	var missing []string
@@ -3623,24 +3614,28 @@ func parseBenchmarkDesignStandaloneArgs(args []string, allowBundle bool) (bool, 
 
 func renderBenchmarkDesign(writer io.Writer, jsonOutput bool, result benchmarkdesign.Result) error {
 	if jsonOutput {
+		result.DesignUse = result.Design.UseStatus()
 		return renderBenchmarkDesignJSON(writer, result)
 	}
 	_, err := fmt.Fprintf(writer,
-		"Benchmark design: %s\nCalibration: %s\nFixed units: %d\nFixed blocks: %d\nConclusion: %s\nArtifact: %s\n",
-		result.Design.DesignID, result.Profile.Calibration.RunID, result.Design.SampleSize.FixedUnits,
-		result.Design.SampleSize.FixedBlocks, result.Design.Conclusion, result.Dir,
+		"Benchmark design: %s\nCalibration: %s\nFixed units: %d\nFixed blocks: %d\nConclusion: %s\nUse status: %s\nArtifact: %s\n",
+		result.Design.ID(), result.Profile.Calibration.RunID, result.Design.Units(),
+		result.Design.Blocks(), result.Design.ConclusionText(), result.Design.UseStatus(), result.Dir,
 	)
 	return err
 }
 
 func renderBenchmarkDesignVerification(writer io.Writer, jsonOutput bool, result benchmarkdesign.VerifyResult) error {
 	if jsonOutput {
+		if result.Design != nil {
+			result.DesignUse = result.Design.UseStatus()
+		}
 		return renderBenchmarkDesignJSON(writer, result)
 	}
 	if result.IsValid() && result.Design != nil && result.Profile != nil {
-		_, err := fmt.Fprintf(writer, "VALID: benchmark design dir=%s id=%s calibration=%s fixed_units=%d conclusion=%s\n",
-			result.Dir, result.Design.DesignID, result.Profile.Calibration.RunID,
-			result.Design.SampleSize.FixedUnits, result.Design.Conclusion)
+		_, err := fmt.Fprintf(writer, "VALID: benchmark design dir=%s id=%s calibration=%s fixed_units=%d conclusion=%s use_status=%s\n",
+			result.Dir, result.Design.ID(), result.Profile.Calibration.RunID,
+			result.Design.Units(), result.Design.ConclusionText(), result.Design.UseStatus())
 		return err
 	}
 	if _, err := fmt.Fprintf(writer, "INVALID: benchmark design dir=%s issues=%d\n", result.Dir, len(result.Issues)); err != nil {
