@@ -60,7 +60,8 @@ func TestPlanMatchingStopsAtChangedSubtree(t *testing.T) {
 	r := renderResult()
 	r.Observations[1].Plan = json.RawMessage(strings.Replace(string(r.Observations[1].Plan), `"Node Type":"Sort"`, `"Node Type":"Hash"`, 1))
 	c, err := Compare(r)
-	if err != nil || len(c.Findings) != 1 || c.Findings[0].Kind != "operator" || c.Findings[0].Node != "1.1" {
+	if err != nil || len(c.Findings) != 2 || c.Findings[0].Kind != "operator" || c.Findings[0].Node != "1.1" ||
+		c.Findings[1].Kind != "storage" || !strings.Contains(c.Findings[1].Text, "At 64 kB, Sort used external merge") {
 		t.Fatalf("mismatched branches: %+v %v", c, err)
 	}
 	r.Observations[1].Plan = json.RawMessage(strings.Replace(renderPlan, "items_pkey", "other_idx", 1))
@@ -72,6 +73,39 @@ func TestPlanMatchingStopsAtChangedSubtree(t *testing.T) {
 	_, html := renderBoth(t, r)
 	if strings.Contains(html, "<script>") {
 		t.Fatal("unescaped index name in change list")
+	}
+}
+
+func TestUnpairedStorageKeepsItsOwnPathAndSetting(t *testing.T) {
+	left := planNode{Kind: "Group", Loops: "1", Children: []planNode{
+		{Kind: "Sort", Loops: "1", Sort: "external merge", SpaceType: "Disk", SpaceUsed: "144"},
+		{Kind: "Hash", Loops: "0", Batches: "8"},
+	}}
+	right := planNode{Kind: "Aggregate", Strategy: "Hashed", Loops: "1", DiskUsage: "512", AggBatches: "5"}
+	c := comparePlans(renderResult(), left, right)
+	if len(c.Findings) != 3 || c.Findings[1].Node != "1.1" || !strings.Contains(c.Findings[1].Text, "At 64 kB, Sort used external merge (disk, 144 kB)") ||
+		c.Findings[2].Node != "1" || !strings.Contains(c.Findings[2].Text, "At 16384 kB, Aggregate (Hashed) used 512 kB on disk (5 hash batches)") {
+		t.Fatalf("unexpected pairing or setting: %+v", c)
+	}
+	c = &Comparison{FromKB: 64, ToKB: 16384}
+	for range 15 {
+		c.add("rows", "1", "different counts")
+	}
+	c.walk("1", left, right)
+	if len(c.Findings) != 12 || c.Omitted != 6 || c.Findings[9].Kind != "operator" || c.Findings[11].Kind != "storage" {
+		t.Fatalf("important findings crowded out: %+v", c)
+	}
+}
+
+func TestComparisonUsesNumericRowCounts(t *testing.T) {
+	r := renderResult()
+	r.Observations[1].Plan = json.RawMessage(strings.ReplaceAll(renderPlan, `"Actual Rows":30`, `"Actual Rows":30.000`))
+	if c, err := Compare(r); err != nil || len(c.Findings) != 1 || c.Findings[0].Kind != "unchanged" {
+		t.Fatalf("equivalent counts: %+v %v", c, err)
+	}
+	r.Observations[1].Plan = json.RawMessage(strings.Replace(renderPlan, `"Actual Rows":30`, `"Actual Rows":30.000000000000000001`, 1))
+	if c, err := Compare(r); err != nil || c.Findings[0].Kind != "rows" {
+		t.Fatalf("lost fractional rows: %+v %v", c, err)
 	}
 }
 

@@ -39,6 +39,7 @@ profile for those setup steps on a disposable database.
   backslashes or psql commands. Use **trusted** SQL: this is not a sandbox.
 - Return one row with one non-NULL column. The comparison uses the value's
   PostgreSQL `::text` representation. An empty string is distinct from NULL.
+  For expected text starting with `--`, use `--expect=--literal`.
   An omitted `--expect` leaves one result observational. Two settings must
   agree even without an expectation.
 - Use one or two distinct `--work-mem` settings from 64kB to 64MB (default
@@ -65,14 +66,19 @@ relation, alias, index, join type, strategy, sort keys, or child count stops
 matching below that point. The report compares executed nodes' rows per
 loop, storage and hash batches, and reports loop changes separately. It
 does not match equivalent expressions across reordered subtrees or compare
-every predicate. Only root counters contribute to I/O and WAL comparisons.
+every predicate. If the strategy changes, a sort or hash operation may no
+longer have a counterpart. The report identifies disk use and multi-batch
+hashes in those branches by setting and node path. Only root counters
+contribute to I/O and WAL comparisons.
 Timing changes alone do not trigger a finding. If answers differ, inspect
 the result before interpreting any plan changes.
 
 The CLI, HTML and Markdown show up to 12 findings. JSON includes
 `comparison.findings` with kind, node path and text, and `omitted` when
-truncated. There is no comparison for one setting or a failed probe without
-plans. Replaying a verified archive regenerates the comparison from EXPLAIN,
+truncated. There is no comparison unless both plans were recorded. If the
+second query fails after a complete first observation, the report keeps the
+first plan and marks the check failed. SQL errors identify the setting and
+stage when available. Replaying a verified archive regenerates the comparison from EXPLAIN,
 including for earlier query archives. No server or network is needed.
 
 ## Results and failures

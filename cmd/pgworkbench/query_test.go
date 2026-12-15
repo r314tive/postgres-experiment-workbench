@@ -16,7 +16,12 @@ func TestQueryArgs(t *testing.T) {
 	if err != nil || !asJSON || in.Expected == nil || *in.Expected != "" || in.WorkMemKB[0] != 4096 {
 		t.Fatalf("defaults: %+v %v %v", in, asJSON, err)
 	}
+	in, asJSON, err = queryInput([]string{file, "--expect=--json", "--json"})
+	if err != nil || !asJSON || in.Expected == nil || *in.Expected != "--json" {
+		t.Fatalf("literal option: %+v %v %v", in, asJSON, err)
+	}
 	for _, args := range [][]string{
+		{file, "--expect", "--json"}, {file, "--expect", "--work-mem"}, {file, "--expect=a", "--expect=b"},
 		nil, {file, file}, {file, "--foo"}, {file, "--work-mem"}, {file, "--expect"}, {file, "--json", "--json"},
 		{file, "--expect", "a", "--expect", "b"}, {file, "--work-mem", "64kB", "--work-mem", "2MB"},
 		{file, "--work-mem", "64kB,64kB"}, {file, "--work-mem", ""}, {file, "--runtime", "docker"},

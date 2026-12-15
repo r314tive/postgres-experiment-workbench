@@ -58,4 +58,23 @@ print(d["archive"])
 ' <<< "$summary")"
 [[ ! -e "${archive%/*}/pack/.tmp/native/single/data/postmaster.pid" ]]
 cli run verify --archive "$archive" | grep 'status=failed'
+
+# A failed second setting must not turn a verified first plan into a
+# comparison. The input stays in this test's private directory.
+printf '%s\n' "SELECT 1 / CASE WHEN current_setting('work_mem') = '64kB' THEN 1 ELSE 0 END;" > "$work/partial.sql"
+if summary="$(cli query "$work/partial.sql" --expect 1 --work-mem 64kB,16MB --json)"; then
+  echo 'FAIL: partial comparison succeeded' >&2
+  exit 1
+fi
+archive="$(python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["status"] == "failed" and not d.get("comparison")
+first, = d["result"]["observations"]
+assert first["work_mem_kb"] == 64 and first["value"] == "1"
+assert "work_mem=16384kB (value)" in d["result"]["failure"]
+print(d["archive"])
+' <<< "$summary")"
+[[ ! -e "${archive%/*}/pack/.tmp/native/single/data/postmaster.pid" ]]
+cli run verify --archive "$archive" | grep 'status=failed'
 echo 'PASS: isolated query, plan comparison, portable HTML and failed assertion'

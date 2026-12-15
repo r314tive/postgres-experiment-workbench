@@ -39,9 +39,12 @@ func queryInput(args []string) (querycheck.Input, bool, error) {
 		switch arg := args[i]; {
 		case arg == "--json" && !asJSON:
 			asJSON = true
-		case arg == "--expect" && expected == nil && i+1 < len(args):
+		case arg == "--expect" && expected == nil && i+1 < len(args) && !strings.HasPrefix(args[i+1], "--"):
 			i++
 			expected = &args[i]
+		case strings.HasPrefix(arg, "--expect=") && expected == nil:
+			value := strings.TrimPrefix(arg, "--expect=")
+			expected = &value
 		case arg == "--work-mem" && mem == "" && i+1 < len(args) && args[i+1] != "":
 			i++
 			mem = args[i]

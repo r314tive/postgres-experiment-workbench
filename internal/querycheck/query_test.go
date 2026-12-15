@@ -85,6 +85,15 @@ func TestEvidenceContract(t *testing.T) {
 	check(failed, true)
 	r.Input.Expected = nil
 	r.Input.WorkMemKB = append(r.Input.WorkMemKB, 64)
+	r.Failure = "execution error: " + partialFailure + "division by zero"
+	partial, _ := json.Marshal(r)
+	check(partial, true)
+	if c, err := Compare(r); err != nil || c != nil {
+		t.Fatalf("partial results should have no comparison: %+v %v", c, err)
+	}
+	check(bytes.Replace(partial, []byte(`"work_mem_kb":4096`), []byte(`"work_mem_kb":64`), 1), false)
+	check(bytes.Replace(partial, []byte(`"Actual Rows":1`), []byte(`"Actual Rows":0`), 1), false)
+	check(bytes.Replace(partial, []byte(r.Failure), nil, 1), false)
 	r.Observations = append(r.Observations, Observation{WorkMemKB: 64, Plan: plan})
 	if r.mismatch() == "" {
 		t.Fatal("settings disagree but check passed")

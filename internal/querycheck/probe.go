@@ -15,6 +15,7 @@ import (
 )
 
 const InputFile = "query-input.json"
+const partialFailure = "after first setting, no comparison: "
 
 // Probe is an assertion hook inside an exported, supervised single-server run.
 // Validate the actual server before any setup, not just the loopback address.
@@ -108,10 +109,21 @@ func execute(root string, in Input) ([]Observation, error) {
 	out, stderr := &limitedBuffer{limit: 2 << 20}, &limitedBuffer{limit: 8192}
 	cmd.Stdout = out
 	cmd.Stderr = stderr
-	if err := cmd.Run(); err != nil {
+	runErr := cmd.Run()
+	if runErr != nil {
 		message, _, _ := strings.Cut(strings.TrimSpace(stderr.buf.String()), "\n")
 		if message == "" {
-			message = err.Error()
+			message = runErr.Error()
+		}
+		// psql emits a complete JSON line per successful setting. Preserve
+		// only a validated first observation, never a partial line or a pair
+		// from a failed transaction.
+		if !out.exceeded && len(in.WorkMemKB) == 2 && bytes.HasSuffix(out.buf.Bytes(), []byte("\n")) {
+			var first Observation
+			if err := strictjson.ParseAllowNull(out.buf.Bytes(), &first); err == nil &&
+				first.WorkMemKB == in.WorkMemKB[0] && validatePlan(first.Plan, first.WorkMemKB) == nil {
+				return []Observation{first}, fmt.Errorf("%s%s", partialFailure, message)
+			}
 		}
 		return nil, fmt.Errorf("%s", message)
 	}
@@ -150,16 +162,20 @@ LANGUAGE plpgsql SECURITY INVOKER AS $body$
 DECLARE
     answer text;
     plan json;
+    stage text := 'value';
 BEGIN
     -- The scalar subquery requires one column, INTO STRICT one row. Cast
     -- before JSON encoding to distinguish jsonb '"1"' from jsonb '1'.
     EXECUTE 'SELECT (SELECT requested.*)::text FROM (' || q || E'\n) AS requested' INTO STRICT answer;
     IF answer IS NULL THEN RAISE EXCEPTION 'expected a non-NULL value'; END IF;
+    stage := 'EXPLAIN ANALYZE';
     EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, WAL, SETTINGS, TIMING OFF, FORMAT JSON) ' || q INTO plan;
     IF (SELECT setting::int FROM pg_settings WHERE name='work_mem') <> kb THEN
         RAISE EXCEPTION 'work_mem changed during query';
     END IF;
     RETURN jsonb_build_object('value', answer, 'work_mem_kb', kb, 'plan', plan);
+EXCEPTION WHEN OTHERS THEN
+    RAISE EXCEPTION 'work_mem=%%kB (%%): %%', kb, stage, SQLERRM USING ERRCODE = SQLSTATE;
 END
 $body$;
 SET statement_timeout = '10s';

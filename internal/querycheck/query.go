@@ -114,10 +114,13 @@ func (r Result) validate() error {
 	if err := r.Input.validate(); err != nil {
 		return err
 	}
-	if len(r.Observations) == 0 && strings.HasPrefix(r.Failure, "execution error: ") && len(r.Failure) > len("execution error: ") {
-		return nil
+	prefix := "execution error: "
+	if len(r.Observations) > 0 {
+		prefix += partialFailure
 	}
-	if len(r.Observations) != len(r.Input.WorkMemKB) {
+	partial := len(r.Observations) < len(r.Input.WorkMemKB) &&
+		strings.HasPrefix(r.Failure, prefix) && len(r.Failure) > len(prefix)
+	if !partial && len(r.Observations) != len(r.Input.WorkMemKB) {
 		return fmt.Errorf("observation count does not match work_mem settings")
 	}
 	for i, o := range r.Observations {
@@ -128,7 +131,7 @@ func (r Result) validate() error {
 			return fmt.Errorf("observation %d: %w", i+1, err)
 		}
 	}
-	if r.mismatch() != r.Failure {
+	if !partial && r.mismatch() != r.Failure {
 		return fmt.Errorf("query outcome disagrees with observed values")
 	}
 	return nil
