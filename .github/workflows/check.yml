@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   workbench:
     runs-on: ubuntu-latest
@@ -33,7 +37,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y ripgrep
+          sudo apt-get install -y ripgrep jq
 
       - name: Static checks
         run: make check
@@ -76,6 +80,9 @@ jobs:
       - name: Native runtime and evidence gate
         run: make native-test
 
+      - name: Isolated starter and portable archive
+        run: make try
+
       - name: Upload native evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -86,4 +93,4 @@ jobs:
             runs/benchmarks/native-*/
             runs/benchmark-history/history-native-*/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 7 }}

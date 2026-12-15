@@ -91,10 +91,12 @@ jobs:
             version="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' pgworkbench-pack.json)"
           fi
           ./scripts/build_candidate_binary.sh "$version" "$GITHUB_SHA" "$GITHUB_WORKSPACE/.tmp/qualification/pgworkbench"
-          printf 'WORKBENCH_ROOT=%s\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-          printf 'PGWORKBENCH_BIN=%s\n' "$GITHUB_WORKSPACE/.tmp/qualification/pgworkbench" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$GITHUB_SHA" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          {
+            printf 'WORKBENCH_ROOT=%s\n' "$GITHUB_WORKSPACE"
+            printf 'PGWORKBENCH_BIN=%s\n' "$GITHUB_WORKSPACE/.tmp/qualification/pgworkbench"
+            printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$GITHUB_SHA"
+            printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version"
+          } >> "$GITHUB_ENV"
 
       - name: Download published Linux archive
         if: inputs.release_tag != ''
@@ -128,10 +130,12 @@ jobs:
           tar -C release-download -xzf "release-download/$archive"
           root="$GITHUB_WORKSPACE/release-download/pgworkbench-${version}-linux-amd64"
           test -x "$root/pgworkbench"
-          printf 'WORKBENCH_ROOT=%s\n' "$root" >> "$GITHUB_ENV"
-          printf 'PGWORKBENCH_BIN=%s\n' "$root/pgworkbench" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$candidate_sha" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          {
+            printf 'WORKBENCH_ROOT=%s\n' "$root"
+            printf 'PGWORKBENCH_BIN=%s\n' "$root/pgworkbench"
+            printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$candidate_sha"
+            printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version"
+          } >> "$GITHUB_ENV"
 
       - name: Validate declared compatibility ledger
         shell: bash
@@ -156,7 +160,7 @@ jobs:
             compatibility-ledger.md
             release-download/pgworkbench-*/compatibility-ledger.md
           if-no-files-found: error
-          retention-days: 90
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 90 }}
 
   docker-pg16:
     needs: ledger
@@ -212,10 +216,12 @@ jobs:
             version="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' pgworkbench-pack.json)"
           fi
           ./scripts/build_candidate_binary.sh "$version" "$GITHUB_SHA" "$GITHUB_WORKSPACE/.tmp/qualification/pgworkbench"
-          printf 'WORKBENCH_ROOT=%s\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-          printf 'PGWORKBENCH_BIN=%s\n' "$GITHUB_WORKSPACE/.tmp/qualification/pgworkbench" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$GITHUB_SHA" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          {
+            printf 'WORKBENCH_ROOT=%s\n' "$GITHUB_WORKSPACE"
+            printf 'PGWORKBENCH_BIN=%s\n' "$GITHUB_WORKSPACE/.tmp/qualification/pgworkbench"
+            printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$GITHUB_SHA"
+            printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version"
+          } >> "$GITHUB_ENV"
 
       - name: Download published Linux archive
         if: inputs.release_tag != ''
@@ -249,10 +255,12 @@ jobs:
           tar -C release-download -xzf "release-download/$archive"
           root="$GITHUB_WORKSPACE/release-download/pgworkbench-${version}-linux-amd64"
           test -x "$root/pgworkbench"
-          printf 'WORKBENCH_ROOT=%s\n' "$root" >> "$GITHUB_ENV"
-          printf 'PGWORKBENCH_BIN=%s\n' "$root/pgworkbench" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$candidate_sha" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          {
+            printf 'WORKBENCH_ROOT=%s\n' "$root"
+            printf 'PGWORKBENCH_BIN=%s\n' "$root/pgworkbench"
+            printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$candidate_sha"
+            printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version"
+          } >> "$GITHUB_ENV"
 
       - name: Assert runner and candidate identity
         shell: bash
@@ -401,7 +409,7 @@ jobs:
             release-download/pgworkbench-*/qualification/${{ matrix.cell }}/
             release-download/pgworkbench-*/runs/${{ env.RUN_ID }}/
           if-no-files-found: error
-          retention-days: 90
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 90 }}
 
   docker-pg15-to-pg16:
     needs: ledger
@@ -438,10 +446,12 @@ jobs:
             version="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' pgworkbench-pack.json)"
           fi
           ./scripts/build_candidate_binary.sh "$version" "$GITHUB_SHA" "$GITHUB_WORKSPACE/.tmp/qualification/pgworkbench"
-          printf 'WORKBENCH_ROOT=%s\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-          printf 'PGWORKBENCH_BIN=%s\n' "$GITHUB_WORKSPACE/.tmp/qualification/pgworkbench" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$GITHUB_SHA" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          {
+            printf 'WORKBENCH_ROOT=%s\n' "$GITHUB_WORKSPACE"
+            printf 'PGWORKBENCH_BIN=%s\n' "$GITHUB_WORKSPACE/.tmp/qualification/pgworkbench"
+            printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$GITHUB_SHA"
+            printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version"
+          } >> "$GITHUB_ENV"
 
       - name: Download published Linux archive
         if: inputs.release_tag != ''
@@ -475,10 +485,12 @@ jobs:
           tar -C release-download -xzf "release-download/$archive"
           root="$GITHUB_WORKSPACE/release-download/pgworkbench-${version}-linux-amd64"
           test -x "$root/pgworkbench"
-          printf 'WORKBENCH_ROOT=%s\n' "$root" >> "$GITHUB_ENV"
-          printf 'PGWORKBENCH_BIN=%s\n' "$root/pgworkbench" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$candidate_sha" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          {
+            printf 'WORKBENCH_ROOT=%s\n' "$root"
+            printf 'PGWORKBENCH_BIN=%s\n' "$root/pgworkbench"
+            printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$candidate_sha"
+            printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version"
+          } >> "$GITHUB_ENV"
 
       - name: Assert runner and candidate identity
         shell: bash
@@ -590,7 +602,7 @@ jobs:
             release-download/pgworkbench-*/qualification/${{ env.QUALIFICATION_CELL }}/
             release-download/pgworkbench-*/runs/${{ env.RUN_ID }}/
           if-no-files-found: error
-          retention-days: 90
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 90 }}
 
   native-linux-pg16:
     needs: ledger
@@ -623,10 +635,12 @@ jobs:
             version="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' pgworkbench-pack.json)"
           fi
           ./scripts/build_candidate_binary.sh "$version" "$GITHUB_SHA" "$GITHUB_WORKSPACE/.tmp/qualification/pgworkbench"
-          printf 'WORKBENCH_ROOT=%s\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-          printf 'PGWORKBENCH_BIN=%s\n' "$GITHUB_WORKSPACE/.tmp/qualification/pgworkbench" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$GITHUB_SHA" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          {
+            printf 'WORKBENCH_ROOT=%s\n' "$GITHUB_WORKSPACE"
+            printf 'PGWORKBENCH_BIN=%s\n' "$GITHUB_WORKSPACE/.tmp/qualification/pgworkbench"
+            printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$GITHUB_SHA"
+            printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version"
+          } >> "$GITHUB_ENV"
 
       - name: Download published Linux archive
         if: inputs.release_tag != ''
@@ -660,10 +674,12 @@ jobs:
           tar -C release-download -xzf "release-download/$archive"
           root="$GITHUB_WORKSPACE/release-download/pgworkbench-${version}-linux-amd64"
           test -x "$root/pgworkbench"
-          printf 'WORKBENCH_ROOT=%s\n' "$root" >> "$GITHUB_ENV"
-          printf 'PGWORKBENCH_BIN=%s\n' "$root/pgworkbench" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$candidate_sha" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          {
+            printf 'WORKBENCH_ROOT=%s\n' "$root"
+            printf 'PGWORKBENCH_BIN=%s\n' "$root/pgworkbench"
+            printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$candidate_sha"
+            printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version"
+          } >> "$GITHUB_ENV"
 
       - name: Install exact native PostgreSQL 16 runtime
         shell: bash
@@ -760,7 +776,7 @@ jobs:
             release-download/pgworkbench-*/qualification/${{ env.QUALIFICATION_CELL }}/
             release-download/pgworkbench-*/runs/${{ env.RUN_ID }}/
           if-no-files-found: error
-          retention-days: 90
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 90 }}
 
   native-darwin-arm64-pg16:
     needs: ledger
@@ -794,10 +810,12 @@ jobs:
             version="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' pgworkbench-pack.json)"
           fi
           ./scripts/build_candidate_binary.sh "$version" "$GITHUB_SHA" "$GITHUB_WORKSPACE/.tmp/qualification/pgworkbench"
-          printf 'WORKBENCH_ROOT=%s\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-          printf 'PGWORKBENCH_BIN=%s\n' "$GITHUB_WORKSPACE/.tmp/qualification/pgworkbench" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$GITHUB_SHA" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          {
+            printf 'WORKBENCH_ROOT=%s\n' "$GITHUB_WORKSPACE"
+            printf 'PGWORKBENCH_BIN=%s\n' "$GITHUB_WORKSPACE/.tmp/qualification/pgworkbench"
+            printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$GITHUB_SHA"
+            printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version"
+          } >> "$GITHUB_ENV"
 
       - name: Download published Darwin arm64 archive
         if: inputs.release_tag != ''
@@ -831,10 +849,12 @@ jobs:
           tar -C release-download -xzf "release-download/$archive"
           root="$GITHUB_WORKSPACE/release-download/pgworkbench-${version}-darwin-arm64"
           test -x "$root/pgworkbench"
-          printf 'WORKBENCH_ROOT=%s\n' "$root" >> "$GITHUB_ENV"
-          printf 'PGWORKBENCH_BIN=%s\n' "$root/pgworkbench" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$candidate_sha" >> "$GITHUB_ENV"
-          printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          {
+            printf 'WORKBENCH_ROOT=%s\n' "$root"
+            printf 'PGWORKBENCH_BIN=%s\n' "$root/pgworkbench"
+            printf 'QUALIFIED_CANDIDATE_SHA=%s\n' "$candidate_sha"
+            printf 'QUALIFIED_CANDIDATE_VERSION=%s\n' "$version"
+          } >> "$GITHUB_ENV"
 
       - name: Install Bash and exact native PostgreSQL 16 runtime
         shell: bash
@@ -932,4 +952,4 @@ jobs:
             release-download/pgworkbench-*/qualification/${{ env.QUALIFICATION_CELL }}/
             release-download/pgworkbench-*/runs/${{ env.RUN_ID }}/
           if-no-files-found: error
-          retention-days: 90
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 90 }}

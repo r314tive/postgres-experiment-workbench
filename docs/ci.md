@@ -8,6 +8,11 @@ make test
 make scan-artifacts
 ```
 
+The native PostgreSQL 16 job runs `make native-test` and [`make try`](try-workbench.md).
+New commits to a PR cancel its superseded `check` runs. Native check artifacts
+are kept for three days on PRs and seven days on main. The starter's private
+cluster is not uploaded.
+
 Before Docker-backed runtime tests, CI assigns dynamic localhost ports for the
 PostgreSQL, replica, logical subscriber, PgBouncer, and upgrade containers. This
 keeps the workflow independent from whatever fixed ports are already occupied on
@@ -59,8 +64,9 @@ major-pinned PostgreSQL 16 package and assert both host architecture and the
 observed run-manifest fingerprint. Every job uploads its identity, pack,
 image/version, diagnostics, manifest, and verdict evidence.
 
-Compatibility and aggregate evidence is retained as GitHub Actions artifacts for
-90 days. Before a v1 decision, copy the green candidate run's artifacts into the
+PR compatibility artifacts expire after three days. Main, manual and release
+compatibility runs and release aggregate evidence retain the 90-day window.
+Before a v1 decision, copy the green candidate run's artifacts into the
 release-specific durable evidence location required by the completion contract;
 workflow retention is not permanent publication. For tag releases, post-draft
 read-only sealing binds artifacts by API ID, name, and digest to the full
