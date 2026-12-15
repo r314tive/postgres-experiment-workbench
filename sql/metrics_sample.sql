@@ -24,6 +24,8 @@ lock_summary AS (
 ),
 database_stats AS (
     SELECT
+        datid,
+        stats_reset,
         xact_commit,
         xact_rollback,
         blks_read,
@@ -42,13 +44,18 @@ database_stats AS (
 ),
 wal_stats AS (
     SELECT
+        stats_reset,
         wal_records,
         wal_fpi,
         wal_bytes
     FROM pg_stat_wal
 )
 SELECT
+\if :{?workbench_metrics_context}
+    to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sampled_at,
+\else
     to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS sampled_at,
+\endif
     current_database() AS database_name,
     activity.active_sessions,
     activity.waiting_sessions,
@@ -73,6 +80,12 @@ SELECT
     wal_stats.wal_fpi,
     wal_stats.wal_bytes,
     pg_current_wal_lsn() AS current_wal_lsn
+\if :{?workbench_metrics_context}
+    , database_stats.datid AS database_oid
+    , to_char(database_stats.stats_reset AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS database_stats_reset
+    , to_char(wal_stats.stats_reset AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS wal_stats_reset
+    , to_char(pg_postmaster_start_time() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS postmaster_started_at
+\endif
 FROM activity
 CROSS JOIN lock_summary
 CROSS JOIN database_stats

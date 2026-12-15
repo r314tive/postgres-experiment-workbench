@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -94,11 +95,14 @@ func TestShellSamplerHeaderMatchesPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	header := ""
+	var header, suffix string
 	for _, line := range strings.Split(string(content), "\n") {
-		if strings.HasPrefix(line, "HEADER=") {
-			header = strings.Trim(strings.TrimPrefix(line, "HEADER="), `"`)
-			break
+		line = strings.TrimSpace(line)
+		if value, ok := strings.CutPrefix(line, "HEADER="); ok {
+			header = strings.Trim(value, `"`)
+		}
+		if value, ok := strings.CutPrefix(line, "HEADER+="); ok {
+			suffix = strings.Trim(value, `"`)
 		}
 	}
 	if header == "" {
@@ -106,6 +110,12 @@ func TestShellSamplerHeaderMatchesPlan(t *testing.T) {
 	}
 	if got, want := header, strings.Join(Header, ","); got != want {
 		t.Fatalf("shell sampler header drifted from Go metrics plan\nwant: %s\n got: %s", want, got)
+	}
+	if len(ContextHeader) != 29 || !slices.Equal(ContextHeader[:25], Header) {
+		t.Fatalf("extended header must preserve the stable 25-column prefix: %v", ContextHeader)
+	}
+	if got, want := header+suffix, strings.Join(ContextHeader, ","); got != want {
+		t.Fatalf("shell sampler context header drifted\nwant: %s\n got: %s", want, got)
 	}
 }
 

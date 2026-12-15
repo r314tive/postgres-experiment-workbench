@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/r314tive/postgres-experiment-workbench/schemas/benchmark-study-execution.schema.json",
+  "title": "pgworkbench fixed-design study execution journal v1",
+  "description": "Producer-recorded execution prefix. Independent verification binds attempts to the regenerated schedule and retained trial sources; this journal is not remote execution attestation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "protocol_digest", "attempts", "terminal_error"],
+  "properties": {
+    "schema_version": { "const": "pgworkbench.benchmark-study-execution/v1" },
+    "protocol_digest": { "$ref": "benchmark-design-v2.schema.json#/$defs/digest" },
+    "attempts": { "type": "array", "maxItems": 200, "uniqueItems": true, "items": { "$ref": "#/$defs/attempt" } },
+    "terminal_error": { "type": "string" }
+  },
+  "$defs": {
+    "attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sequence", "block", "position", "role", "trial", "trial_run_id", "trial_status", "error"],
+      "properties": {
+        "sequence": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "block": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "position": { "type": "integer", "minimum": 1, "maximum": 2 },
+        "role": { "enum": ["baseline", "candidate"] },
+        "trial": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "trial_run_id": { "anyOf": [{ "const": "" }, { "$ref": "benchmark-design-v2.schema.json#/$defs/run_id" }] },
+        "trial_status": { "enum": ["", "passed", "failed", "invalid"] },
+        "error": { "type": "string" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "trial_run_id": { "const": "" } }, "required": ["trial_run_id"] },
+          "then": { "properties": { "error": { "minLength": 1 } } },
+          "else": { "properties": { "trial_status": { "enum": ["passed", "failed", "invalid"] } } }
+        }
+      ]
+    }
+  }
+}

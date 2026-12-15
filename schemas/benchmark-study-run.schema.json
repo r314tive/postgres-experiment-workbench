@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/r314tive/postgres-experiment-workbench/schemas/benchmark-study-run.schema.json",
+  "title": "pgworkbench fixed-design study result v1",
+  "description": "Closed structural result contract. Full verification reopens the frozen input catalog and complete calibration/outcome closure, reconstructs schedule and analysis, and derives status. A digest or schema check is not authenticity, model validation, achieved power or Linux acceptance.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "run_id", "run_dir", "protocol", "execution", "started_at", "finished_at", "baseline", "candidate", "source_closure", "source_tree_digest", "blocks", "analysis", "diagnostics", "qualification", "effective_settings", "status", "decision", "reasons", "digest"],
+  "properties": {
+    "schema_version": { "const": "pgworkbench.benchmark-study-run/v1" },
+    "run_id": { "$ref": "benchmark-study-protocol.schema.json#/$defs/study_id" },
+    "run_dir": { "const": "." },
+    "protocol": { "allOf": [{ "$ref": "benchmark-aa-run.schema.json#/$defs/file_ref" }, { "properties": { "path": { "const": "protocol.json" } } }] },
+    "execution": { "allOf": [{ "$ref": "benchmark-aa-run.schema.json#/$defs/file_ref" }, { "properties": { "path": { "const": "execution.json" } } }] },
+    "started_at": { "$ref": "benchmark-aa-run.schema.json#/$defs/canonical_utc" },
+    "finished_at": { "$ref": "benchmark-aa-run.schema.json#/$defs/canonical_utc" },
+    "baseline": { "allOf": [{ "$ref": "#/$defs/series_ref" }, { "properties": { "role": { "const": "baseline" } } }] },
+    "candidate": { "allOf": [{ "$ref": "#/$defs/series_ref" }, { "properties": { "role": { "const": "candidate" } } }] },
+    "source_closure": { "$ref": "benchmark-study-protocol.schema.json#/$defs/snapshot" },
+    "source_tree_digest": { "$ref": "benchmark-design-v2.schema.json#/$defs/digest" },
+    "blocks": { "type": "array", "minItems": 10, "maxItems": 100, "items": { "$ref": "#/$defs/block" } },
+    "analysis": { "$ref": "#/$defs/analysis" },
+    "diagnostics": { "$ref": "#/$defs/diagnostics" },
+    "qualification": { "$ref": "benchmark-aa-run.schema.json#/$defs/qualification_result" },
+    "effective_settings": { "$ref": "benchmark-ab-run.schema.json#/$defs/effective_settings_assessment" },
+    "status": { "enum": ["completed", "incomplete", "invalid"] },
+    "decision": { "$ref": "#/$defs/decision" },
+    "reasons": { "$ref": "benchmark-aa-run.schema.json#/$defs/reasons" },
+    "digest": { "$ref": "benchmark-design-v2.schema.json#/$defs/digest" }
+  },
+  "$defs": {
+    "series_ref": {
+      "type": "object", "additionalProperties": false,
+      "required": ["role", "run_id", "ref", "result_digest"],
+      "properties": {
+        "role": { "enum": ["baseline", "candidate"] },
+        "run_id": { "$ref": "benchmark-design-v2.schema.json#/$defs/run_id" },
+        "ref": { "$ref": "benchmark-aa-run.schema.json#/$defs/portable_path" },
+        "result_digest": { "$ref": "benchmark-design-v2.schema.json#/$defs/digest" }
+      }
+    },
+    "block": {
+      "allOf": [
+        { "$ref": "benchmark-ab-run.schema.json#/$defs/block" },
+        { "properties": {
+          "number": { "maximum": 100 }, "unit": { "maximum": 50 }, "status": { "enum": ["passed", "invalid"] },
+          "executions": { "items": { "properties": { "trial": { "maximum": 100 } } } },
+          "baseline_value": { "$ref": "#/$defs/nonzero_finite" },
+          "candidate_value": { "$ref": "#/$defs/nonzero_finite" },
+          "effect_pct": { "$ref": "benchmark-noise-profile.schema.json#/$defs/finite_number" }
+        } }
+      ]
+    },
+    "nonzero_finite": { "allOf": [{ "$ref": "benchmark-noise-profile.schema.json#/$defs/finite_number" }, { "not": { "const": 0 } }] },
+    "positive_finite": { "allOf": [{ "$ref": "benchmark-noise-profile.schema.json#/$defs/finite_number" }, { "exclusiveMinimum": 0 }] },
+    "decision": { "enum": ["regressed", "regression-not-established", "inconclusive"] },
+    "analysis": {
+      "type": "object", "additionalProperties": false,
+      "required": ["method", "scope", "status", "decision", "confidence_level", "practical_regression_threshold_pct", "expected_units", "complete_units", "units", "reasons"],
+      "properties": {
+        "method": { "const": "student-t-interval-of-unit-center-mean/v2" },
+        "scope": { "const": "conditional-on-design-v2-model" },
+        "status": { "enum": ["complete", "invalid"] },
+        "decision": { "$ref": "#/$defs/decision" },
+        "confidence_level": { "$ref": "benchmark-design-v2.schema.json#/$defs/confidence" },
+        "practical_regression_threshold_pct": { "$ref": "benchmark-design-v2.schema.json#/$defs/nonnegative_finite_number" },
+        "expected_units": { "type": "integer", "minimum": 5, "maximum": 50 },
+        "complete_units": { "type": "integer", "minimum": 0, "maximum": 50 },
+        "units": { "type": "array", "maxItems": 50, "uniqueItems": true, "items": { "$ref": "benchmark-noise-profile.schema.json#/$defs/noise_unit" } },
+        "estimate": { "$ref": "#/$defs/estimate" },
+        "reasons": { "$ref": "benchmark-aa-run.schema.json#/$defs/reasons" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "status": { "const": "complete" } }, "required": ["status"] },
+          "then": { "required": ["estimate"], "properties": { "complete_units": { "minimum": 5 }, "units": { "minItems": 5 }, "reasons": { "maxItems": 0 } } },
+          "else": { "not": { "required": ["estimate"] }, "properties": { "decision": { "const": "inconclusive" } } }
+        }
+      ]
+    },
+    "estimate": {
+      "type": "object", "additionalProperties": false,
+      "required": ["units_n", "mean_effect_pct", "sample_stddev_pct", "se_pct", "critical_t", "ci_low_pct", "ci_high_pct"],
+      "properties": {
+        "units_n": { "type": "integer", "minimum": 5, "maximum": 50 },
+        "mean_effect_pct": { "$ref": "benchmark-noise-profile.schema.json#/$defs/finite_number" },
+        "sample_stddev_pct": { "$ref": "#/$defs/positive_finite" },
+        "se_pct": { "$ref": "#/$defs/positive_finite" },
+        "critical_t": { "$ref": "#/$defs/positive_finite" },
+        "ci_low_pct": { "$ref": "benchmark-noise-profile.schema.json#/$defs/finite_number" },
+        "ci_high_pct": { "$ref": "benchmark-noise-profile.schema.json#/$defs/finite_number" }
+      }
+    },
+    "missingness": {
+      "type": "object", "additionalProperties": false,
+      "required": ["planned_blocks", "complete_blocks", "baseline_missing_blocks", "candidate_missing_blocks", "first_missing_blocks", "second_missing_blocks", "both_missing_blocks", "ab_incomplete_blocks", "ba_incomplete_blocks", "baseline_missing_rate", "candidate_missing_rate", "first_missing_rate", "second_missing_rate", "role_asymmetry_rate", "position_asymmetry_rate"],
+      "properties": {
+        "planned_blocks": { "type": "integer", "minimum": 10, "maximum": 100 },
+        "complete_blocks": { "$ref": "#/$defs/block_count" },
+        "baseline_missing_blocks": { "$ref": "#/$defs/block_count" }, "candidate_missing_blocks": { "$ref": "#/$defs/block_count" },
+        "first_missing_blocks": { "$ref": "#/$defs/block_count" }, "second_missing_blocks": { "$ref": "#/$defs/block_count" },
+        "both_missing_blocks": { "$ref": "#/$defs/block_count" },
+        "ab_incomplete_blocks": { "type": "integer", "minimum": 0, "maximum": 50 }, "ba_incomplete_blocks": { "type": "integer", "minimum": 0, "maximum": 50 },
+        "baseline_missing_rate": { "$ref": "#/$defs/rate" }, "candidate_missing_rate": { "$ref": "#/$defs/rate" },
+        "first_missing_rate": { "$ref": "#/$defs/rate" }, "second_missing_rate": { "$ref": "#/$defs/rate" },
+        "role_asymmetry_rate": { "$ref": "#/$defs/asymmetry" }, "position_asymmetry_rate": { "$ref": "#/$defs/asymmetry" }
+      }
+    },
+    "block_count": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "rate": { "type": "number", "minimum": 0, "maximum": 1 },
+    "asymmetry": { "type": "number", "minimum": -1, "maximum": 1 },
+    "diagnostics": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "scope", "status", "order_effect_method", "time_trend_method", "unit_trend_method", "missingness", "reasons"],
+      "properties": {
+        "version": { "const": "1.0.0" }, "scope": { "const": "descriptive-not-model-validation" }, "status": { "enum": ["complete", "partial"] },
+        "order_effect_method": { "const": "median-ab-minus-median-ba-block-effect" },
+        "order_effect_pct": { "$ref": "benchmark-noise-profile.schema.json#/$defs/finite_number" },
+        "time_trend_method": { "const": "least-squares-slope-of-block-center-relative-to-median-center" },
+        "time_trend_pct_per_block": { "$ref": "benchmark-noise-profile.schema.json#/$defs/finite_number" },
+        "unit_trend_method": { "const": "least-squares-slope-of-unit-center-effect" },
+        "unit_trend_pct_per_unit": { "$ref": "benchmark-noise-profile.schema.json#/$defs/finite_number" },
+        "missingness": { "$ref": "#/$defs/missingness" }, "reasons": { "$ref": "benchmark-aa-run.schema.json#/$defs/reasons" }
+      },
+      "allOf": [
+        { "if": { "properties": { "status": { "const": "complete" } }, "required": ["status"] }, "then": { "required": ["order_effect_pct", "time_trend_pct_per_block", "unit_trend_pct_per_unit"], "properties": { "reasons": { "maxItems": 0 } } } }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "completed" } }, "required": ["status"] },
+      "then": { "properties": { "decision": { "enum": ["regressed", "regression-not-established"] }, "analysis": { "properties": { "status": { "const": "complete" }, "decision": { "enum": ["regressed", "regression-not-established"] } } }, "qualification": { "properties": { "assessment": { "properties": { "status": { "const": "recorded-policy-passed" } } } } }, "effective_settings": { "properties": { "status": { "const": "verified-different" } } }, "reasons": { "maxItems": 0 } } },
+      "else": { "properties": { "decision": { "const": "inconclusive" }, "analysis": { "properties": { "decision": { "const": "inconclusive" } } } } }
+    }
+  ]
+}

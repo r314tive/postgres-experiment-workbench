@@ -5,6 +5,7 @@ import (
 	"io"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/runartifact"
@@ -53,12 +54,14 @@ func RenderSummaryWithClock(root string, inputs []string, w io.Writer, clock Ser
 	}
 	fmt.Fprintln(w)
 
-	if err := printSummaryMetricTable(w, "Cumulative Metric Deltas", runDirs, "delta", runartifact.CumulativeMetrics); err != nil {
+	stats, err := runartifact.AggregateMetrics(runDirs)
+	if err != nil {
 		return err
 	}
-	if err := printSummaryMetricTable(w, "Gauge Metric Maximums", runDirs, "max", runartifact.GaugeMetrics); err != nil {
-		return err
-	}
+	fmt.Fprintln(w, scopeNote)
+	fmt.Fprintln(w)
+	printSummaryMetricTable(w, "Cumulative Metric Deltas", stats, "delta", runartifact.CumulativeMetrics)
+	printSummaryMetricTable(w, "Gauge Metric Maximums", stats, "max", runartifact.GaugeMetrics)
 
 	fmt.Fprintln(w, "## Input Directories")
 	fmt.Fprintln(w)
@@ -100,6 +103,8 @@ func RenderHistoryWithClock(root string, inputs []string, w io.Writer, clock Ser
 	}
 	fmt.Fprintln(w)
 
+	fmt.Fprintln(w, scopeNote)
+	fmt.Fprintln(w)
 	if err := printHistoryMetricTable(w, "Cumulative Metric Delta Averages", series, "delta", runartifact.CumulativeMetrics); err != nil {
 		return err
 	}
@@ -151,15 +156,12 @@ func sortedStatusCounts(runs []runartifact.RunInfo) []statusCount {
 	return statuses
 }
 
-func printSummaryMetricTable(w io.Writer, title string, runDirs []string, mode string, metrics []string) error {
+func printSummaryMetricTable(w io.Writer, title string, values map[string]runartifact.AggregateStats, mode string, metrics []string) {
 	fmt.Fprintf(w, "## %s\n\n", title)
 	fmt.Fprintln(w, "| Metric | Runs | Min | Avg | Max | Stddev |")
 	fmt.Fprintln(w, "| --- | ---: | ---: | ---: | ---: | ---: |")
 	for _, metric := range metrics {
-		stats, err := runartifact.AggregateMetric(runDirs, metric, mode)
-		if err != nil {
-			return err
-		}
+		stats := values[metric+":"+mode]
 		if !stats.Valid {
 			fmt.Fprintf(w, "| `%s` | `0` | `n/a` | `n/a` | `n/a` | `n/a` |\n", metric)
 			continue
@@ -167,14 +169,37 @@ func printSummaryMetricTable(w io.Writer, title string, runDirs []string, mode s
 		fmt.Fprintf(w, "| `%s` | `%d` | `%s` | `%s` | `%s` | `%s` |\n",
 			metric,
 			stats.Count,
-			runartifact.FormatMetricFixed(stats.Min, false),
-			runartifact.FormatMetricFixed(stats.Avg, true),
-			runartifact.FormatMetricFixed(stats.Max, false),
-			runartifact.FormatMetricFixed(stats.Stddev, true),
+			stats.MinText(), stats.AvgText(true), stats.MaxText(), stats.StddevText(),
 		)
 	}
 	fmt.Fprintln(w)
-	return nil
+	coverageNotes(w, "", values, mode, metrics)
+}
+
+// Show exceptions to full coverage explicitly, grouping columns with the
+// same missing/legacy counts instead of repeating a warning per counter.
+func coverageNotes(w io.Writer, label string, values map[string]runartifact.AggregateStats, mode string, metrics []string) {
+	type coverage struct{ used, excluded, unverified int }
+	var groups []coverage
+	names := make(map[coverage][]string)
+	for _, name := range metrics {
+		s := values[name+":"+mode]
+		if s.Unavailable == 0 && s.Unverified == 0 {
+			continue
+		}
+		group := coverage{s.Count, s.Unavailable, s.Unverified}
+		if _, ok := names[group]; !ok {
+			groups = append(groups, group)
+		}
+		names[group] = append(names[group], name)
+	}
+	for _, g := range groups {
+		fmt.Fprintf(w, "%s%d used, %d unavailable", label, g.used, g.excluded)
+		if g.unverified > 0 {
+			fmt.Fprintf(w, "; %d used without full sampler context", g.unverified)
+		}
+		fmt.Fprintf(w, ": %s.\n\n", strings.Join(names[g], ", "))
+	}
 }
 
 func collectSeries(root string, inputs []string) ([]seriesItem, error) {
@@ -192,7 +217,6 @@ func collectSeries(root string, inputs []string) ([]seriesItem, error) {
 			Label:   seriesLabel(dir),
 			Dir:     dir,
 			RunDirs: runDirs,
-			Stats:   make(map[string]runartifact.AggregateStats),
 		}
 		runs, err := loadRunInfos(runDirs)
 		if err != nil {
@@ -208,19 +232,9 @@ func collectSeries(root string, inputs []string) ([]seriesItem, error) {
 				item.Other++
 			}
 		}
-		for _, metric := range runartifact.CumulativeMetrics {
-			stats, err := runartifact.AggregateMetric(runDirs, metric, "delta")
-			if err != nil {
-				return nil, err
-			}
-			item.Stats[metric+":delta"] = stats
-		}
-		for _, metric := range runartifact.GaugeMetrics {
-			stats, err := runartifact.AggregateMetric(runDirs, metric, "max")
-			if err != nil {
-				return nil, err
-			}
-			item.Stats[metric+":max"] = stats
+		item.Stats, err = runartifact.AggregateMetrics(runDirs)
+		if err != nil {
+			return nil, err
 		}
 		series = append(series, item)
 	}
@@ -256,7 +270,7 @@ func printHistoryMetricTable(w io.Writer, title string, series []seriesItem, mod
 		for _, item := range series {
 			stats := item.Stats[metric+":"+mode]
 			if stats.Valid {
-				fmt.Fprintf(w, " `%s` |", formatHistoryNumber(stats.Avg))
+				fmt.Fprintf(w, " `%s` |", stats.AvgText(false))
 			} else {
 				fmt.Fprint(w, " `n/a` |")
 			}
@@ -264,21 +278,20 @@ func printHistoryMetricTable(w io.Writer, title string, series []seriesItem, mod
 		fmt.Fprintf(w, " `%s` |\n", historyTrend(series, metric, mode))
 	}
 	fmt.Fprintln(w)
+	for _, item := range series {
+		coverageNotes(w, item.Label+": ", item.Stats, mode, metrics)
+	}
 	return nil
 }
 
 func historyTrend(series []seriesItem, metric string, mode string) string {
-	if len(series) == 0 {
+	if len(series) < 2 {
 		return "n/a"
 	}
 	first := series[0].Stats[metric+":"+mode]
 	last := series[len(series)-1].Stats[metric+":"+mode]
-	if !first.Valid || !last.Valid {
+	if !first.Valid || !last.Valid || first.Unavailable > 0 || last.Unavailable > 0 {
 		return "n/a"
 	}
-	return formatHistoryNumber(last.Avg - first.Avg)
-}
-
-func formatHistoryNumber(value float64) string {
-	return runartifact.FormatMetricFixed(value, false)
+	return last.TrendFrom(first)
 }

@@ -1,0 +1,469 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/r314tive/postgres-experiment-workbench/schemas/benchmark-aa-run.schema.json",
+  "title": "pgworkbench counterbalanced benchmark A/A run v1",
+  "description": "Portable A/A calibration result with paired diagnostics and unsigned operator-recorded qualification bookends.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "artifact_type",
+    "scheduler_version",
+    "run_id",
+    "run_dir",
+    "protocol",
+    "started_at",
+    "finished_at",
+    "arm_a",
+    "arm_b",
+    "source_closure",
+    "blocks",
+    "qualification",
+    "effective_settings",
+    "diagnostics",
+    "status",
+    "conclusion",
+    "reasons",
+    "digest"
+  ],
+  "properties": {
+    "schema_version": { "const": "pgworkbench.benchmark-aa-run/v1" },
+    "artifact_type": { "const": "pgworkbench.benchmark-aa-run" },
+    "scheduler_version": { "const": "1.0.0" },
+    "run_id": { "$ref": "#/$defs/aa_run_id" },
+    "run_dir": { "const": "." },
+    "protocol": { "$ref": "#/$defs/file_ref" },
+    "started_at": { "$ref": "#/$defs/canonical_utc" },
+    "finished_at": { "$ref": "#/$defs/canonical_utc" },
+    "arm_a": { "$ref": "#/$defs/arm_a_series_ref" },
+    "arm_b": { "$ref": "#/$defs/arm_b_series_ref" },
+    "source_closure": { "$ref": "#/$defs/source_closure" },
+    "blocks": {
+      "type": "array",
+      "minItems": 10,
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/block" }
+    },
+    "qualification": { "$ref": "#/$defs/qualification_result" },
+    "effective_settings": { "$ref": "#/$defs/effective_settings_assessment" },
+    "diagnostics": { "$ref": "#/$defs/diagnostics" },
+    "status": { "enum": ["completed", "incomplete", "invalid"] },
+    "conclusion": { "const": "diagnostic-only" },
+    "reasons": { "$ref": "#/$defs/reasons" },
+    "digest": { "$ref": "#/$defs/digest" }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "canonical_utc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{0,8}[1-9])?Z$"
+    },
+    "portable_path": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?![\\s\\S]*[\\\\:\\u0000-\\u001F\\u007F])(?![\\s\\S]*(?:^|/)(?:\\.|\\.\\.)(?:/|$))(?![\\s\\S]*//)(?![\\s\\S]*/$)[\\s\\S]+$"
+    },
+    "aa_run_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 171,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^(?![\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF])(?![\\s\\S]*[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]$)[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+    },
+    "reasons": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "setting_names": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 512,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_.]*$" }
+    },
+    "file_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "digest", "size"],
+      "properties": {
+        "path": { "$ref": "#/$defs/portable_path" },
+        "digest": { "$ref": "#/$defs/digest" },
+        "size": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+      }
+    },
+    "arm_a_series_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "label", "run_id", "ref", "result_digest"],
+      "properties": {
+        "role": { "const": "arm_a" },
+        "label": { "$ref": "#/$defs/label" },
+        "run_id": { "$ref": "#/$defs/run_id" },
+        "ref": { "$ref": "#/$defs/portable_path" },
+        "result_digest": { "$ref": "#/$defs/digest" }
+      }
+    },
+    "arm_b_series_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "label", "run_id", "ref", "result_digest"],
+      "properties": {
+        "role": { "const": "arm_b" },
+        "label": { "$ref": "#/$defs/label" },
+        "run_id": { "$ref": "#/$defs/run_id" },
+        "ref": { "$ref": "#/$defs/portable_path" },
+        "result_digest": { "$ref": "#/$defs/digest" }
+      }
+    },
+    "source_closure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "scope",
+        "root_count",
+        "file_count",
+        "directory_count",
+        "total_size_bytes",
+        "tree_digest"
+      ],
+      "properties": {
+        "schema_version": { "const": "pgworkbench.benchmark-aa-source-closure/v1" },
+        "scope": { "const": "arm-series-and-distinct-linked-runs" },
+        "root_count": { "type": "integer", "minimum": 2, "maximum": 202 },
+        "file_count": { "type": "integer", "minimum": 1, "maximum": 25000 },
+        "directory_count": { "type": "integer", "minimum": 2, "maximum": 25000 },
+        "total_size_bytes": { "type": "integer", "minimum": 0, "maximum": 1099511627776 },
+        "tree_digest": { "$ref": "#/$defs/digest" }
+      }
+    },
+    "block_execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["position", "role", "series_run_id", "trial", "trial_run_id", "status"],
+      "properties": {
+        "position": { "type": "integer", "minimum": 1, "maximum": 2 },
+        "role": { "enum": ["arm_a", "arm_b"] },
+        "series_run_id": { "$ref": "#/$defs/run_id" },
+        "trial": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "trial_run_id": { "$ref": "#/$defs/run_id" },
+        "status": { "enum": ["passed", "failed", "invalid"] },
+        "phase_digest": { "$ref": "#/$defs/digest" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "status": { "const": "passed" } },
+            "required": ["status"]
+          },
+          "then": { "required": ["phase_digest"] }
+        }
+      ]
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "unit", "planned_order", "executions", "status", "reasons"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "unit": { "type": "integer", "minimum": 1, "maximum": 50 },
+        "planned_order": { "enum": ["AB", "BA"] },
+        "executions": {
+          "type": "array",
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/block_execution" }
+        },
+        "status": { "enum": ["complete", "incomplete", "invalid"] },
+        "reasons": { "$ref": "#/$defs/reasons" },
+        "arm_a_value": { "$ref": "#/$defs/finite_number" },
+        "arm_b_value": { "$ref": "#/$defs/finite_number" },
+        "effect_pct": { "$ref": "#/$defs/finite_number" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": { "const": "complete" },
+              "planned_order": { "const": "AB" }
+            },
+            "required": ["status", "planned_order"]
+          },
+          "then": {
+            "properties": {
+              "executions": {
+                "prefixItems": [
+                  {
+                    "properties": {
+                      "position": { "const": 1 },
+                      "role": { "const": "arm_a" },
+                      "status": { "const": "passed" }
+                    },
+                    "required": ["position", "role", "status"]
+                  },
+                  {
+                    "properties": {
+                      "position": { "const": 2 },
+                      "role": { "const": "arm_b" },
+                      "status": { "const": "passed" }
+                    },
+                    "required": ["position", "role", "status"]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": { "const": "complete" },
+              "planned_order": { "const": "BA" }
+            },
+            "required": ["status", "planned_order"]
+          },
+          "then": {
+            "properties": {
+              "executions": {
+                "prefixItems": [
+                  {
+                    "properties": {
+                      "position": { "const": 1 },
+                      "role": { "const": "arm_b" },
+                      "status": { "const": "passed" }
+                    },
+                    "required": ["position", "role", "status"]
+                  },
+                  {
+                    "properties": {
+                      "position": { "const": 2 },
+                      "role": { "const": "arm_a" },
+                      "status": { "const": "passed" }
+                    },
+                    "required": ["position", "role", "status"]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "status": { "const": "complete" } },
+            "required": ["status"]
+          },
+          "then": {
+            "required": ["arm_a_value", "arm_b_value", "effect_pct"],
+            "properties": { "executions": { "minItems": 2 } }
+          }
+        }
+      ]
+    },
+    "bookend_assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "reasons",
+        "before_artifact_digest",
+        "after_artifact_digest",
+        "before_policy_digest",
+        "after_policy_digest",
+        "before_stable_host_class_digest",
+        "after_stable_host_class_digest"
+      ],
+      "properties": {
+        "status": { "enum": ["recorded-policy-passed", "unqualified"] },
+        "reasons": { "$ref": "#/$defs/reasons" },
+        "before_artifact_digest": { "$ref": "#/$defs/digest" },
+        "after_artifact_digest": { "$ref": "#/$defs/digest" },
+        "before_policy_digest": { "$ref": "#/$defs/digest" },
+        "after_policy_digest": { "$ref": "#/$defs/digest" },
+        "before_stable_host_class_digest": { "$ref": "#/$defs/digest" },
+        "after_stable_host_class_digest": { "$ref": "#/$defs/digest" }
+      }
+    },
+    "qualification_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["before", "after", "assessment"],
+      "properties": {
+        "before": { "$ref": "#/$defs/file_ref" },
+        "after": { "$ref": "#/$defs/file_ref" },
+        "assessment": { "$ref": "#/$defs/bookend_assessment" }
+      }
+    },
+    "effective_settings_assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "names", "effective_differences", "reasons"],
+      "properties": {
+        "status": { "enum": ["verified-equal", "different", "unstable", "invalid"] },
+        "names": { "$ref": "#/$defs/setting_names" },
+        "arm_a_server_version_num": { "type": "string", "pattern": "^[1-9][0-9]{4,}$" },
+        "arm_b_server_version_num": { "type": "string", "pattern": "^[1-9][0-9]{4,}$" },
+        "effective_differences": {
+          "type": "array",
+          "maxItems": 512,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_.]*$" }
+        },
+        "reasons": { "$ref": "#/$defs/reasons" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "status": { "const": "verified-equal" } },
+            "required": ["status"]
+          },
+          "then": {
+            "required": ["arm_a_server_version_num", "arm_b_server_version_num"],
+            "properties": { "effective_differences": { "maxItems": 0 } }
+          }
+        },
+        {
+          "if": {
+            "properties": { "status": { "const": "different" } },
+            "required": ["status"]
+          },
+          "then": {
+            "required": ["arm_a_server_version_num", "arm_b_server_version_num"],
+            "properties": { "effective_differences": { "minItems": 1 } }
+          }
+        }
+      ]
+    },
+    "missingness_diagnostics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "planned_blocks",
+        "complete_blocks",
+        "arm_a_missing_blocks",
+        "arm_b_missing_blocks",
+        "first_missing_blocks",
+        "second_missing_blocks",
+        "both_missing_blocks",
+        "ab_incomplete_blocks",
+        "ba_incomplete_blocks",
+        "arm_a_missing_rate",
+        "arm_b_missing_rate",
+        "first_missing_rate",
+        "second_missing_rate",
+        "role_asymmetry_rate",
+        "position_asymmetry_rate"
+      ],
+      "properties": {
+        "planned_blocks": { "type": "integer", "minimum": 10, "maximum": 100 },
+        "complete_blocks": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "arm_a_missing_blocks": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "arm_b_missing_blocks": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "first_missing_blocks": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "second_missing_blocks": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "both_missing_blocks": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "ab_incomplete_blocks": { "type": "integer", "minimum": 0, "maximum": 50 },
+        "ba_incomplete_blocks": { "type": "integer", "minimum": 0, "maximum": 50 },
+        "arm_a_missing_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "arm_b_missing_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "first_missing_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "second_missing_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "role_asymmetry_rate": { "type": "number", "minimum": -1, "maximum": 1 },
+        "position_asymmetry_rate": { "type": "number", "minimum": -1, "maximum": 1 }
+      }
+    },
+    "diagnostics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm_version",
+        "status",
+        "design",
+        "direction",
+        "bootstrap_method",
+        "bootstrap_resamples",
+        "bootstrap_seed",
+        "confidence_level",
+        "min_units",
+        "total_units",
+        "units_n",
+        "blocks_n",
+        "dispersion_method",
+        "order_effect_method",
+        "time_trend_method",
+        "missingness",
+        "reasons"
+      ],
+      "properties": {
+        "algorithm_version": { "const": "1.0.0" },
+        "status": { "enum": ["complete", "partial", "unavailable"] },
+        "design": { "const": "paired-counterbalanced-ab-ba" },
+        "direction": { "enum": ["higher", "lower"] },
+        "bootstrap_method": { "const": "percentile-cluster-bootstrap-of-block-median" },
+        "bootstrap_resamples": { "type": "integer", "minimum": 1000, "maximum": 1000000 },
+        "bootstrap_seed": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "confidence_level": { "type": "number", "exclusiveMinimum": 0.5, "exclusiveMaximum": 1 },
+        "min_units": { "type": "integer", "minimum": 5, "maximum": 50 },
+        "total_units": { "type": "integer", "minimum": 5, "maximum": 50 },
+        "units_n": { "type": "integer", "minimum": 0, "maximum": 50 },
+        "blocks_n": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "median_effect_pct": { "$ref": "#/$defs/finite_number" },
+        "ci_low_pct": { "$ref": "#/$defs/finite_number" },
+        "ci_high_pct": { "$ref": "#/$defs/finite_number" },
+        "ci_width_pct": { "$ref": "#/$defs/nonnegative_finite_number" },
+        "dispersion_method": { "const": "median-absolute-deviation-of-complete-block-effects" },
+        "dispersion_mad_pct": { "$ref": "#/$defs/nonnegative_finite_number" },
+        "order_effect_method": { "const": "median-ab-minus-median-ba-block-effect" },
+        "order_effect_pct": { "$ref": "#/$defs/finite_number" },
+        "time_trend_method": { "const": "least-squares-slope-of-block-center-relative-to-median-center" },
+        "time_trend_pct_per_block": { "$ref": "#/$defs/finite_number" },
+        "missingness": { "$ref": "#/$defs/missingness_diagnostics" },
+        "reasons": { "$ref": "#/$defs/reasons" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "status": { "const": "complete" } },
+            "required": ["status"]
+          },
+          "then": {
+            "required": [
+              "median_effect_pct",
+              "ci_low_pct",
+              "ci_high_pct",
+              "ci_width_pct",
+              "dispersion_mad_pct",
+              "order_effect_pct",
+              "time_trend_pct_per_block"
+            ]
+          }
+        }
+      ]
+    },
+    "finite_number": {
+      "type": "number",
+      "minimum": -1.7976931348623157e308,
+      "maximum": 1.7976931348623157e308
+    },
+    "nonnegative_finite_number": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1.7976931348623157e308
+    }
+  }
+}

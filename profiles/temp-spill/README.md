@@ -8,7 +8,16 @@ Run:
 
 ```bash
 make profile-reset PROFILE=temp-spill PROFILE_SIZE=small
+make experiment-run EXPERIMENT_SPEC=temp-spill
 ```
+
+The experiment repeats the ordered scan during validation at `work_mem=64kB`.
+Look for `temp-spill validation plan` in the run's `stdout.log` for the
+complete `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` output. The scan must
+return all rows, and an executed Sort must report temporary blocks written
+and disk space used by the leader or a worker. The database-wide counters
+and the separate aggregate example are diagnostic only. This check does not
+measure spill latency.
 
 Useful follow-up:
 

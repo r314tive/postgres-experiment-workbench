@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/r314tive/postgres-experiment-workbench/schemas/benchmark-noise-profile.schema.json",
+  "title": "pgworkbench benchmark noise profile v1",
+  "description": "Immutable calibration-only noise estimate independently derived from one verified counterbalanced A/A run.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "artifact_type",
+    "estimator_version",
+    "profile_id",
+    "calibration",
+    "population",
+    "units",
+    "estimate",
+    "aa_diagnostics",
+    "conclusion",
+    "digest"
+  ],
+  "properties": {
+    "schema_version": { "const": "pgworkbench.benchmark-noise-profile/v1" },
+    "artifact_type": { "const": "pgworkbench.benchmark-noise-profile" },
+    "estimator_version": { "const": "counterbalanced-unit-noise/v1" },
+    "profile_id": { "$ref": "#/$defs/aa_run_id" },
+    "calibration": { "$ref": "#/$defs/calibration_ref" },
+    "population": { "$ref": "#/$defs/population" },
+    "units": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 50,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/noise_unit" }
+    },
+    "estimate": { "$ref": "#/$defs/noise_estimate" },
+    "aa_diagnostics": { "$ref": "#/$defs/aa_diagnostics" },
+    "conclusion": { "const": "calibration-only" },
+    "digest": { "$ref": "#/$defs/digest" }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "portable_path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "^(?!/)(?![\\s\\S]*[\\\\:\\u0000-\\u001F\\u007F])(?![\\s\\S]*(?:^|/)(?:\\.|\\.\\.)(?:/|$))(?![\\s\\S]*//)(?![\\s\\S]*/$)[\\s\\S]+$"
+    },
+    "aa_run_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 171,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^(?![\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF])(?![\\s\\S]*[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]$)[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+    },
+    "finite_number": {
+      "type": "number",
+      "minimum": -1.7976931348623157e308,
+      "maximum": 1.7976931348623157e308
+    },
+    "nonnegative_finite_number": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1.7976931348623157e308
+    },
+    "calibration_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "run_ref",
+        "result_file_digest",
+        "result_digest",
+        "protocol_file_digest",
+        "protocol_digest",
+        "source_closure_tree_digest"
+      ],
+      "properties": {
+        "run_id": { "$ref": "#/$defs/aa_run_id" },
+        "run_ref": {
+          "allOf": [
+            { "$ref": "#/$defs/portable_path" },
+            { "pattern": "^runs/benchmark-aa/[A-Za-z0-9][A-Za-z0-9._-]{0,170}$" }
+          ]
+        },
+        "result_file_digest": { "$ref": "#/$defs/digest" },
+        "result_digest": { "$ref": "#/$defs/digest" },
+        "protocol_file_digest": { "$ref": "#/$defs/digest" },
+        "protocol_digest": { "$ref": "#/$defs/digest" },
+        "source_closure_tree_digest": { "$ref": "#/$defs/digest" }
+      }
+    },
+    "population": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "benchmark",
+        "subject",
+        "runtime",
+        "comparison_key_digest",
+        "primary_metric",
+        "direction",
+        "qualification_policy_digest",
+        "storage_label",
+        "client_placement",
+        "effective_settings_names"
+      ],
+      "properties": {
+        "benchmark": { "$ref": "#/$defs/portable_path" },
+        "subject": { "$ref": "#/$defs/label" },
+        "runtime": { "enum": ["native", "docker"] },
+        "comparison_key_digest": { "$ref": "#/$defs/digest" },
+        "primary_metric": { "enum": ["pgbench.tps", "pgbench.latency_mean_us"] },
+        "direction": { "enum": ["higher", "lower"] },
+        "qualification_policy_digest": { "$ref": "#/$defs/digest" },
+        "storage_label": { "type": "string", "minLength": 1 },
+        "client_placement": { "enum": ["same-host", "separate-host", "remote-host"] },
+        "effective_settings_names": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 512,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_.]*$" }
+        }
+      }
+    },
+    "noise_unit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unit", "ab_effect_pct", "ba_effect_pct", "center_effect_pct"],
+      "properties": {
+        "unit": { "type": "integer", "minimum": 1, "maximum": 50 },
+        "ab_effect_pct": { "$ref": "#/$defs/finite_number" },
+        "ba_effect_pct": { "$ref": "#/$defs/finite_number" },
+        "center_effect_pct": { "$ref": "#/$defs/finite_number" }
+      }
+    },
+    "noise_estimate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "unit_definition",
+        "center_method",
+        "scale_method",
+        "units_n",
+        "mean_effect_pct",
+        "median_effect_pct",
+        "sample_stddev_pct",
+        "mad_pct",
+        "robust_sigma_pct",
+        "conservative_scale_pct"
+      ],
+      "properties": {
+        "unit_definition": { "const": "complete-ab-ba-pair" },
+        "center_method": { "const": "arithmetic-mean-of-ab-and-ba-effects" },
+        "scale_method": { "const": "max-sample-sd-and-normal-consistent-mad" },
+        "units_n": { "type": "integer", "minimum": 5, "maximum": 50 },
+        "mean_effect_pct": { "$ref": "#/$defs/finite_number" },
+        "median_effect_pct": { "$ref": "#/$defs/finite_number" },
+        "sample_stddev_pct": { "$ref": "#/$defs/nonnegative_finite_number" },
+        "mad_pct": { "$ref": "#/$defs/nonnegative_finite_number" },
+        "robust_sigma_pct": { "$ref": "#/$defs/nonnegative_finite_number" },
+        "conservative_scale_pct": { "$ref": "#/$defs/nonnegative_finite_number" }
+      }
+    },
+    "missingness_diagnostics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "planned_blocks",
+        "complete_blocks",
+        "arm_a_missing_blocks",
+        "arm_b_missing_blocks",
+        "first_missing_blocks",
+        "second_missing_blocks",
+        "both_missing_blocks",
+        "ab_incomplete_blocks",
+        "ba_incomplete_blocks",
+        "arm_a_missing_rate",
+        "arm_b_missing_rate",
+        "first_missing_rate",
+        "second_missing_rate",
+        "role_asymmetry_rate",
+        "position_asymmetry_rate"
+      ],
+      "properties": {
+        "planned_blocks": { "type": "integer", "minimum": 10, "maximum": 100, "multipleOf": 2 },
+        "complete_blocks": { "type": "integer", "minimum": 10, "maximum": 100, "multipleOf": 2 },
+        "arm_a_missing_blocks": { "const": 0 },
+        "arm_b_missing_blocks": { "const": 0 },
+        "first_missing_blocks": { "const": 0 },
+        "second_missing_blocks": { "const": 0 },
+        "both_missing_blocks": { "const": 0 },
+        "ab_incomplete_blocks": { "const": 0 },
+        "ba_incomplete_blocks": { "const": 0 },
+        "arm_a_missing_rate": { "const": 0 },
+        "arm_b_missing_rate": { "const": 0 },
+        "first_missing_rate": { "const": 0 },
+        "second_missing_rate": { "const": 0 },
+        "role_asymmetry_rate": { "const": 0 },
+        "position_asymmetry_rate": { "const": 0 }
+      }
+    },
+    "aa_diagnostics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "median_effect_pct",
+        "ci_low_pct",
+        "ci_high_pct",
+        "ci_width_pct",
+        "dispersion_mad_pct",
+        "order_effect_pct",
+        "time_trend_pct_per_block",
+        "missingness"
+      ],
+      "properties": {
+        "median_effect_pct": { "$ref": "#/$defs/finite_number" },
+        "ci_low_pct": { "$ref": "#/$defs/finite_number" },
+        "ci_high_pct": { "$ref": "#/$defs/finite_number" },
+        "ci_width_pct": { "$ref": "#/$defs/nonnegative_finite_number" },
+        "dispersion_mad_pct": { "$ref": "#/$defs/nonnegative_finite_number" },
+        "order_effect_pct": { "$ref": "#/$defs/finite_number" },
+        "time_trend_pct_per_block": { "$ref": "#/$defs/finite_number" },
+        "missingness": { "$ref": "#/$defs/missingness_diagnostics" }
+      }
+    }
+  }
+}

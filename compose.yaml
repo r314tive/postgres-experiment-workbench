@@ -1,13 +1,12 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: ${POSTGRES_CONTAINER:-postgres-experiment-workbench}
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-pg_experiment_workbench}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      - "${POSTGRES_PORT:-55433}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-55433}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     command:
@@ -34,7 +33,6 @@ services:
 
   replica:
     image: postgres:16-alpine
-    container_name: ${POSTGRES_REPLICA_CONTAINER:-postgres-experiment-workbench-replica}
     profiles:
       - replica
     environment:
@@ -44,7 +42,7 @@ services:
       POSTGRES_REPLICA_SLOT: ${POSTGRES_REPLICA_SLOT:-workbench_replica_slot}
       PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      - "${POSTGRES_REPLICA_PORT:-55434}:5432"
+      - "127.0.0.1:${POSTGRES_REPLICA_PORT:-55434}:5432"
     volumes:
       - replica-data:/var/lib/postgresql/data
     depends_on:
@@ -85,7 +83,6 @@ services:
 
   logical-subscriber:
     image: postgres:16-alpine
-    container_name: ${POSTGRES_LOGICAL_SUBSCRIBER_CONTAINER:-postgres-experiment-workbench-logical-subscriber}
     profiles:
       - logical
     environment:
@@ -93,7 +90,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      - "${POSTGRES_LOGICAL_SUBSCRIBER_PORT:-55435}:5432"
+      - "127.0.0.1:${POSTGRES_LOGICAL_SUBSCRIBER_PORT:-55435}:5432"
     volumes:
       - logical-subscriber-data:/var/lib/postgresql/data
     command:
@@ -116,7 +113,6 @@ services:
 
   pgbouncer:
     image: ${PGBOUNCER_IMAGE:-edoburu/pgbouncer:v1.25.1-p0}
-    container_name: ${PGBOUNCER_CONTAINER:-postgres-experiment-workbench-pgbouncer}
     profiles:
       - pgbouncer
     depends_on:
@@ -139,7 +135,7 @@ services:
       ADMIN_USERS: ${PGBOUNCER_ADMIN_USERS:-postgres}
       STATS_USERS: ${PGBOUNCER_STATS_USERS:-postgres}
     ports:
-      - "${PGBOUNCER_PORT:-56432}:5432"
+      - "127.0.0.1:${PGBOUNCER_PORT:-56432}:5432"
     healthcheck:
       test:
         - CMD-SHELL
@@ -150,7 +146,6 @@ services:
 
   postgres-old:
     image: ${POSTGRES_UPGRADE_OLD_IMAGE:-postgres:15-alpine}
-    container_name: ${POSTGRES_UPGRADE_OLD_CONTAINER:-postgres-experiment-workbench-upgrade-old}
     profiles:
       - upgrade
     environment:
@@ -159,7 +154,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      - "${POSTGRES_UPGRADE_OLD_PORT:-55436}:5432"
+      - "127.0.0.1:${POSTGRES_UPGRADE_OLD_PORT:-55436}:5432"
     volumes:
       - postgres-upgrade-old-data:/var/lib/postgresql/data
     healthcheck:
@@ -172,7 +167,6 @@ services:
 
   postgres-new:
     image: ${POSTGRES_UPGRADE_NEW_IMAGE:-postgres:16-alpine}
-    container_name: ${POSTGRES_UPGRADE_NEW_CONTAINER:-postgres-experiment-workbench-upgrade-new}
     profiles:
       - upgrade
     environment:
@@ -181,7 +175,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      - "${POSTGRES_UPGRADE_NEW_PORT:-55437}:5432"
+      - "127.0.0.1:${POSTGRES_UPGRADE_NEW_PORT:-55437}:5432"
     volumes:
       - postgres-upgrade-new-data:/var/lib/postgresql/data
     healthcheck:

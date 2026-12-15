@@ -89,10 +89,4 @@ FROM pg_stat_database
 WHERE datname = current_database();
 
 \echo '== wal counters =='
-SELECT
-    wal_records,
-    wal_fpi,
-    pg_size_pretty(wal_bytes) AS wal_bytes,
-    wal_write,
-    wal_sync
-FROM pg_stat_wal;
+\ir diagnostics/wal.sql

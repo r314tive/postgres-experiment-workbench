@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/r314tive/postgres-experiment-workbench/schemas/benchmark-aa-bundle-inventory.schema.json",
+  "title": "pgworkbench benchmark A/A bundle inventory v1",
+  "description": "Deterministic inventory for one A/A run, both arm series, and their linked trial artifacts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "artifact_type",
+    "run_id",
+    "run_ref",
+    "run_result_digest",
+    "arm_a_ref",
+    "arm_a_result_digest",
+    "arm_b_ref",
+    "arm_b_result_digest",
+    "file_count",
+    "directory_count",
+    "total_size_bytes",
+    "tree_digest",
+    "files",
+    "directories"
+  ],
+  "properties": {
+    "schema_version": { "const": "pgworkbench.benchmark-aa-bundle/v1" },
+    "artifact_type": { "const": "pgworkbench.benchmark-aa-bundle" },
+    "run_id": { "$ref": "#/$defs/run_id" },
+    "run_ref": { "$ref": "#/$defs/portable_path" },
+    "run_result_digest": { "$ref": "#/$defs/digest" },
+    "arm_a_ref": { "$ref": "#/$defs/portable_path" },
+    "arm_a_result_digest": { "$ref": "#/$defs/digest" },
+    "arm_b_ref": { "$ref": "#/$defs/portable_path" },
+    "arm_b_result_digest": { "$ref": "#/$defs/digest" },
+    "file_count": { "type": "integer", "minimum": 1, "maximum": 26000 },
+    "directory_count": { "type": "integer", "minimum": 1, "maximum": 26000 },
+    "total_size_bytes": { "type": "integer", "minimum": 1, "maximum": 2199023255552 },
+    "tree_digest": { "$ref": "#/$defs/digest" },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 26000,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/file" }
+    },
+    "directories": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 26000,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/directory" }
+    }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "portable_path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "^(?!/)(?![\\s\\S]*[\\\\:\\u0000-\\u001F\\u007F])(?![\\s\\S]*(?:^|/)(?:\\.|\\.\\.)(?:/|$))(?![\\s\\S]*//)(?![\\s\\S]*/$)[\\s\\S]+$"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 171,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "size", "digest", "mode"],
+      "properties": {
+        "path": { "$ref": "#/$defs/portable_path" },
+        "size": { "type": "integer", "minimum": 0, "maximum": 2199023255552 },
+        "digest": { "$ref": "#/$defs/digest" },
+        "mode": { "const": 420 }
+      }
+    },
+    "directory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "mode"],
+      "properties": {
+        "path": { "$ref": "#/$defs/portable_path" },
+        "mode": { "const": 493 }
+      }
+    }
+  }
+}

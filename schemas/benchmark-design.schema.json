@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/r314tive/postgres-experiment-workbench/schemas/benchmark-design.schema.json",
+  "title": "pgworkbench immutable benchmark study design v1",
+  "description": "Prospective fixed-size study design derived from a calibration-only benchmark noise profile.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "artifact_type",
+    "design_version",
+    "design_id",
+    "noise_profile",
+    "population",
+    "effect",
+    "sample_size",
+    "randomization",
+    "analysis",
+    "exclusion_policy",
+    "stopping_rule",
+    "calibration_use",
+    "calibration_outcome_reuse_allowed",
+    "post_observation_extension_allowed",
+    "conclusion",
+    "digest"
+  ],
+  "properties": {
+    "schema_version": { "const": "pgworkbench.benchmark-design/v1" },
+    "artifact_type": { "const": "pgworkbench.benchmark-design" },
+    "design_version": { "const": "1.0.0" },
+    "design_id": { "$ref": "#/$defs/run_id" },
+    "noise_profile": { "$ref": "#/$defs/file_ref" },
+    "population": { "$ref": "#/$defs/population" },
+    "effect": { "$ref": "#/$defs/effect_plan" },
+    "sample_size": { "$ref": "#/$defs/sample_size_plan" },
+    "randomization": { "$ref": "#/$defs/randomization_plan" },
+    "analysis": { "$ref": "#/$defs/analysis_plan" },
+    "exclusion_policy": { "const": "exclude-whole-incomplete-unit-no-replacement" },
+    "stopping_rule": { "const": "fixed-planned-units-no-extension" },
+    "calibration_use": { "const": "design-only-not-outcome" },
+    "calibration_outcome_reuse_allowed": { "const": false },
+    "post_observation_extension_allowed": { "const": false },
+    "conclusion": { "const": "predeclared-design-only" },
+    "digest": { "$ref": "#/$defs/digest" }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "portable_path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "^(?!/)(?![\\s\\S]*[\\\\:\\u0000-\\u001F\\u007F])(?![\\s\\S]*(?:^|/)(?:\\.|\\.\\.)(?:/|$))(?![\\s\\S]*//)(?![\\s\\S]*/$)[\\s\\S]+$"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^(?![\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF])(?![\\s\\S]*[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]$)[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+    },
+    "finite_number": {
+      "type": "number",
+      "minimum": -1.7976931348623157e308,
+      "maximum": 1.7976931348623157e308
+    },
+    "nonnegative_finite_number": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1.7976931348623157e308
+    },
+    "positive_finite_number": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1.7976931348623157e308
+    },
+    "probability": {
+      "type": "number",
+      "exclusiveMinimum": 0.5,
+      "exclusiveMaximum": 1
+    },
+    "file_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "digest", "size", "semantic_digest"],
+      "properties": {
+        "path": { "const": "noise-profile.json" },
+        "digest": { "$ref": "#/$defs/digest" },
+        "size": { "type": "integer", "minimum": 1, "maximum": 16777216 },
+        "semantic_digest": { "$ref": "#/$defs/digest" }
+      }
+    },
+    "population": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "benchmark",
+        "subject",
+        "runtime",
+        "comparison_key_digest",
+        "primary_metric",
+        "direction",
+        "qualification_policy_digest",
+        "storage_label",
+        "client_placement",
+        "effective_settings_names"
+      ],
+      "properties": {
+        "benchmark": { "$ref": "#/$defs/portable_path" },
+        "subject": { "$ref": "#/$defs/label" },
+        "runtime": { "enum": ["native", "docker"] },
+        "comparison_key_digest": { "$ref": "#/$defs/digest" },
+        "primary_metric": { "enum": ["pgbench.tps", "pgbench.latency_mean_us"] },
+        "direction": { "enum": ["higher", "lower"] },
+        "qualification_policy_digest": { "$ref": "#/$defs/digest" },
+        "storage_label": { "type": "string", "minLength": 1 },
+        "client_placement": { "enum": ["same-host", "separate-host", "remote-host"] },
+        "effective_settings_names": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 512,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_.]*$" }
+        }
+      }
+    },
+    "effect_plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scale",
+        "target",
+        "minimum_detectable_effect_pct",
+        "practical_regression_threshold_pct",
+        "boundary_separation_pct"
+      ],
+      "properties": {
+        "scale": { "const": "direction-normalized-percent" },
+        "target": { "const": "regression" },
+        "minimum_detectable_effect_pct": { "$ref": "#/$defs/positive_finite_number" },
+        "practical_regression_threshold_pct": { "$ref": "#/$defs/nonnegative_finite_number" },
+        "boundary_separation_pct": { "$ref": "#/$defs/positive_finite_number" }
+      }
+    },
+    "sample_size_plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "planning_assumption",
+        "confidence_level",
+        "power_target",
+        "confidence_z",
+        "power_z",
+        "calibration_scale_pct",
+        "minimum_noise_scale_pct",
+        "effective_base_scale_pct",
+        "median_efficiency_factor",
+        "effective_sigma_pct",
+        "minimum_units",
+        "maximum_units",
+        "raw_units",
+        "fixed_units",
+        "fixed_blocks",
+        "required_valid_units"
+      ],
+      "properties": {
+        "method": { "const": "normal-approximation-counterbalanced-cluster-median/v1" },
+        "planning_assumption": { "const": "independent-symmetric-unit-centers-normal-approximation" },
+        "confidence_level": { "$ref": "#/$defs/probability" },
+        "power_target": { "$ref": "#/$defs/probability" },
+        "confidence_z": { "$ref": "#/$defs/positive_finite_number" },
+        "power_z": { "$ref": "#/$defs/positive_finite_number" },
+        "calibration_scale_pct": { "$ref": "#/$defs/nonnegative_finite_number" },
+        "minimum_noise_scale_pct": { "$ref": "#/$defs/nonnegative_finite_number" },
+        "effective_base_scale_pct": { "$ref": "#/$defs/positive_finite_number" },
+        "median_efficiency_factor": { "const": 1.2533141373155001 },
+        "effective_sigma_pct": { "$ref": "#/$defs/positive_finite_number" },
+        "minimum_units": { "const": 5 },
+        "maximum_units": { "const": 50 },
+        "raw_units": { "type": "number", "exclusiveMinimum": 0, "maximum": 50 },
+        "fixed_units": { "type": "integer", "minimum": 5, "maximum": 50 },
+        "fixed_blocks": { "type": "integer", "minimum": 10, "maximum": 100, "multipleOf": 2 },
+        "required_valid_units": { "type": "integer", "minimum": 5, "maximum": 50 }
+      }
+    },
+    "randomization_plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "seed"],
+      "properties": {
+        "algorithm": { "const": "balanced-unit-orientation-splitmix64-fisher-yates/v1" },
+        "seed": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+      }
+    },
+    "analysis_plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "bootstrap_resamples", "confidence_level", "seed"],
+      "properties": {
+        "method": { "const": "percentile-cluster-bootstrap-of-block-median" },
+        "bootstrap_resamples": { "type": "integer", "minimum": 1000, "maximum": 1000000 },
+        "confidence_level": { "$ref": "#/$defs/probability" },
+        "seed": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+      }
+    }
+  }
+}
