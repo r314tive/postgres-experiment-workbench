@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+cd "$root"
+cli() {
+  if [[ -n "${PGWORKBENCH_BIN:-}" ]]; then
+    "$PGWORKBENCH_BIN" "$@"
+  else
+    "${PGWORKBENCH_GO:-go}" run ./cmd/pgworkbench "$@"
+  fi
+}
+
+# These overrides must not affect the private native cluster or its psql calls.
+export POSTGRES_HOST=invalid.invalid PGHOSTADDR=192.0.2.1 PGSERVICE=unused
+export POSTGRES_DB=postgres EXPERIMENT_RUN_ID=unrelated EXPERIMENT_METRICS=1
+export PGOPTIONS='-c default_transaction_read_only=on'
+sql=sql/query-sort.sql
+summary="$(cli query "$sql" --expect 10000 --work-mem 64kB,16MB --json)"
+archive="$(python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["status"] == "passed"
+a, b = d["result"]["observations"]
+assert (a["value"], b["value"]) == ("10000", "10000")
+assert a["plan"][0]["Plan"]["Temp Written Blocks"] > 0
+assert b["plan"][0]["Plan"]["Temp Written Blocks"] == 0
+print(d["archive"])
+' <<< "$summary")"
+work="${archive%/*}"
+[[ "$work" == "$root"/generated/query.* && ! -e "$work/pack/.tmp/native/single/data/postmaster.pid" ]]
+grep -q 'external merge' "$work/report.md"
+grep -q 'quicksort' "$work/report.html"
+cli report query --archive "$archive" "$work/replay.html"
+cmp "$work/report.html" "$work/replay.html"
+if cli report query --archive "$archive" "$work/replay.html"; then
+  echo 'FAIL: report overwrote existing file' >&2
+  exit 1
+fi
+
+if summary="$(cli query "$sql" --expect 9999 --json)"; then
+  echo 'FAIL: wrong result was accepted' >&2
+  exit 1
+fi
+archive="$(python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["status"] == "failed"
+assert d["result"]["observations"][0]["value"] == "10000"
+assert d["result"]["failure"].startswith("unexpected result")
+print(d["archive"])
+' <<< "$summary")"
+[[ ! -e "${archive%/*}/pack/.tmp/native/single/data/postmaster.pid" ]]
+cli run verify --archive "$archive" | grep 'status=failed'
+echo 'PASS: isolated query, plan comparison, portable HTML and failed assertion'

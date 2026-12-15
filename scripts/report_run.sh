@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Single-quoted format strings contain literal Markdown code spans.
+# shellcheck disable=SC2016
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -164,13 +166,15 @@ render_report() {
   printf '| Dataset | `%s` |\n' "$(env_value "$manifest" dataset_spec '')"
   printf '| Workload | `%s` |\n' "$(env_value "$manifest" workload_spec '')"
   printf '| Background workloads | `%s` |\n' "$(env_value "$manifest" background_specs '')"
-  printf '| Workload exit | `%s` |\n' "$(env_value "$verdict" workload_exit 0)"
-  printf '| Assertion exit | `%s` |\n' "$(env_value "$verdict" assert_exit 0)"
-  printf '| Scan exit | `%s` |\n' "$(env_value "$verdict" scan_exit 0)"
+  printf '| Workload exit | `%s` |\n' "$(env_value "$verdict" workload_exit 'not recorded')"
+  printf '| Assertion exit | `%s` |\n' "$(env_value "$verdict" assert_exit 'not recorded')"
+  printf '| Scan exit | `%s` |\n' "$(env_value "$verdict" scan_exit 'not recorded')"
   printf '| Run dir | `%s` |\n\n' "$RUN_DIR"
 
   printf '## Metrics\n\n'
-  if [[ "$samples" = "n/a" ]]; then
+  if [[ ! -e "$metrics" && "$(env_value "$manifest" metrics_enabled)" =~ ^\"?0\"?$ ]]; then
+    printf 'Metrics collection was disabled for this run.\n\n'
+  elif [[ "$samples" = "n/a" ]]; then
     printf 'No metrics.csv samples were found.\n\n'
   else
     printf 'Samples: `%s`\n\n' "$samples"

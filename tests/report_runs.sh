@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
+# Backticks below match literal Markdown code spans.
+# shellcheck disable=SC2016
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-RUN_DIR="$REPO_DIR/.tmp/report/run-a"
-REPORT_DIR="$REPO_DIR/.tmp/report-output"
-
-rm -rf "$REPO_DIR/.tmp/report"
-rm -rf "$REPORT_DIR"
+mkdir -p "$REPO_DIR/.tmp"
+FIXTURE="$(mktemp -d "$REPO_DIR/.tmp/report.XXXXXXXX")"
+trap 'rm -rf -- "$FIXTURE"' EXIT
+RUN_DIR="$FIXTURE/run-a"
+REPORT_DIR="$FIXTURE/report-output"
 mkdir -p "$RUN_DIR"
 
 cat > "$RUN_DIR/manifest.env" <<'ENV'
@@ -56,5 +58,14 @@ grep -q '| `wal_bytes` | `100` | `250` | `150` |' <<< "$GO_OUT"
 (cd "$REPO_DIR" && GOCACHE="$REPO_DIR/.tmp/go-cache" GOMODCACHE="$REPO_DIR/.tmp/go-mod-cache" \
   go run ./cmd/pgworkbench report run "$RUN_DIR" "$REPORT_DIR/report-go.md") >/dev/null
 grep -q '# Experiment Run Report' "$REPORT_DIR/report-go.md"
+
+mkdir "$FIXTURE/no-metrics"
+printf 'metrics_enabled="0"\nmetrics_samples="2"\n' > "$FIXTURE/no-metrics/manifest.env"
+GO_OUT="$(cd "$REPO_DIR" && GOCACHE="$REPO_DIR/.tmp/go-cache" GOMODCACHE="$REPO_DIR/.tmp/go-mod-cache" go run ./cmd/pgworkbench report run "$FIXTURE/no-metrics")"
+grep -q 'Metrics collection was disabled' <<< "$GO_OUT"
+grep -q '| Assertion exit | `not recorded` |' <<< "$GO_OUT"
+SHELL_OUT="$("$REPO_DIR/scripts/report_run.sh" "$FIXTURE/no-metrics")"
+grep -q 'Metrics collection was disabled' <<< "$SHELL_OUT"
+grep -q '| Assertion exit | `not recorded` |' <<< "$SHELL_OUT"
 
 echo "PASS: run reports"

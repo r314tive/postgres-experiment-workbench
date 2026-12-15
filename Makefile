@@ -146,6 +146,7 @@ help:
 	@printf '  %-24s %s\n' 'make docker-reset' 'Recreate PostgreSQL volume'
 	@printf '  %-24s %s\n' 'make quickstart-plan' 'Preview the smoke experiment quickstart'
 	@printf '  %-24s %s\n' 'make try' 'Run and verify a fresh native smoke experiment, then stop it'
+	@printf '  %-24s %s\n' 'make try-query' 'Check a scalar result and compare two sort plans in a fresh native cluster'
 	@printf '  %-24s %s\n' 'make quickstart' 'Run smoke quickstart and write report.md'
 	@printf '  %-24s %s\n' 'make doctor' 'Check local workbench prerequisites'
 	@printf '  %-24s %s\n' 'make compatibility' 'Render declared candidate support cells'
@@ -385,6 +386,10 @@ docker-reset:
 .PHONY: try
 try: pgworkbench
 	@./scripts/try_workbench.sh --source
+
+.PHONY: try-query
+try-query: pgworkbench
+	@generated/bin/pgworkbench query sql/query-sort.sql --expect 10000 --work-mem 64kB,16MB
 
 .PHONY: release-setup-check
 release-setup-check:
@@ -1516,6 +1521,7 @@ check: schema-check
 native-test:
 	./tests/runtime.sh
 	./tests/runtime_workloads.sh
+	PGWORKBENCH_NATIVE_BINDIR="$(PGWORKBENCH_NATIVE_BINDIR)" PGWORKBENCH_GO="$(GO)" GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" bash ./tests/query_live.sh
 	@set -euo pipefail; bindir="$(PGWORKBENCH_NATIVE_BINDIR)"; \
 		if [[ -z "$$bindir" ]] && command -v pg_config >/dev/null 2>&1; then bindir="$$(pg_config --bindir)"; fi; \
 		if [[ -z "$$bindir" || ! -x "$$bindir/initdb" ]]; then \

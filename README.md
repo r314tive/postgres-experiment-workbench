@@ -1,28 +1,31 @@
 # PostgreSQL Experiment Workbench
 
-Portable, local PostgreSQL experiment engine for utility testing, workload
-generation, monitoring, and reproducible profile-based demos. Runs produce
-versioned evidence that can be bundled and verified on another path.
-
-This project is a generic platform. Domain-specific labs should live as
-profiles or separate focused repositories.
-
-## Core Shape
-
-```text
-scenario pack
--> Docker or isolated native PostgreSQL
--> profile setup SQL
--> optional workload/noise
--> monitoring
--> assertions + immutable evidence
--> repeatable teardown/reset
-```
+Run SQL against a disposable PostgreSQL cluster, check the result, and share
+the executed plans in a verified archive. The same runner supports workload
+profiles, utility tests, replication labs and paired benchmark studies.
 
 ## Quick Start
 
 With PostgreSQL server tools on PATH, Bash 4+, Python 3 and the Go version in
-`.go-version`, run one isolated experiment from this checkout:
+`.go-version`, compare a disk sort and an in-memory sort from this checkout:
+
+```bash
+make try-query
+```
+
+Open the printed `report.html`. Both values should be `10000`. Compare the
+Sort nodes, temporary blocks and space used at 64 kB and 16 MB. The command
+behind this [example](sql/query-sort.sql) is:
+
+```bash
+generated/bin/pgworkbench query sql/query-sort.sql --expect 10000 --work-mem 64kB,16MB
+```
+
+[Your own SQL and offline reports](docs/query.md) explains the test table,
+what counts as a match, and how to inspect a failed run. Use trusted SQL
+without secrets: the archive includes the query and values.
+
+For a basic installation check without a plan comparison:
 
 ```bash
 make try

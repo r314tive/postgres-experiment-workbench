@@ -1,11 +1,15 @@
 package runreport
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 
+	"github.com/r314tive/postgres-experiment-workbench/internal/querycheck"
 	"github.com/r314tive/postgres-experiment-workbench/internal/runartifact"
 )
 
@@ -57,10 +61,10 @@ func RenderRun(root string, input string, w io.Writer) error {
 		return err
 	}
 
-	metricsPath := filepath.Join(runDir, "metrics.csv")
-	samples, err := runartifact.MetricStat(metricsPath, "wal_bytes")
-	if err != nil {
-		return err
+	optional := func(label, value string) {
+		if strings.TrimSpace(value) != "" {
+			fmt.Fprintf(w, "| %s | `%s` |\n", label, value)
+		}
 	}
 
 	fmt.Fprintln(w, "# Experiment Run Report")
@@ -69,45 +73,37 @@ func RenderRun(root string, input string, w io.Writer) error {
 	fmt.Fprintln(w, "| --- | --- |")
 	fmt.Fprintf(w, "| Run id | `%s` |\n", manifest.Value("run_id", filepath.Base(runDir)))
 	fmt.Fprintf(w, "| Status | `%s` |\n", verdict.Value("status", "missing"))
-	fmt.Fprintf(w, "| Message | `%s` |\n", verdict.Value("message", ""))
+	optional("Message", verdict["message"])
 	fmt.Fprintf(w, "| Started | `%s` |\n", manifest.Value("started_at", "unknown"))
 	fmt.Fprintf(w, "| Finished | `%s` |\n", verdict.Value("finished_at", "unknown"))
 	fmt.Fprintf(w, "| Experiment | `%s` |\n", manifest.Value("experiment_spec_id", "unknown"))
+	optional("Runtime", manifest["runtime"])
+	optional("PostgreSQL major", manifest["postgres_server_major"])
 	fmt.Fprintf(w, "| Topology | `%s` |\n", manifest.Value("experiment_topology", "unknown"))
 	fmt.Fprintf(w, "| PostgreSQL config | `%s` |\n", manifest.Value("experiment_pg_config", "unknown"))
-	fmt.Fprintf(w, "| Profile | `%s` |\n", manifest.Value("profile", ""))
-	fmt.Fprintf(w, "| Dataset | `%s` |\n", manifest.Value("dataset_spec", ""))
-	fmt.Fprintf(w, "| Workload | `%s` |\n", manifest.Value("workload_spec", ""))
-	fmt.Fprintf(w, "| Background workloads | `%s` |\n", manifest.Value("background_specs", ""))
-	fmt.Fprintf(w, "| Workload exit | `%s` |\n", verdict.Value("workload_exit", "0"))
-	fmt.Fprintf(w, "| Assertion exit | `%s` |\n", verdict.Value("assert_exit", "0"))
-	fmt.Fprintf(w, "| Scan exit | `%s` |\n", verdict.Value("scan_exit", "0"))
+	optional("Profile", manifest["profile"])
+	optional("Dataset", manifest["dataset_spec"])
+	optional("Workload", manifest["workload_spec"])
+	optional("Background workloads", manifest["background_specs"])
 	fmt.Fprintf(w, "| Run dir | `%s` |\n\n", runDir)
 
-	fmt.Fprintln(w, "## Metrics")
-	fmt.Fprintln(w)
-	if !samples.Valid {
-		fmt.Fprintln(w, "No metrics.csv samples were found.")
-		fmt.Fprintln(w)
-	} else {
-		fmt.Fprintf(w, "Samples: `%d`\n\n", samples.Count)
-		fmt.Fprintln(w, "| Metric | First | Last | Delta | Min | Max |")
-		fmt.Fprintln(w, "| --- | ---: | ---: | ---: | ---: | ---: |")
-		for _, metric := range reportMetrics {
-			stat, err := runartifact.MetricStat(metricsPath, metric)
-			if err != nil {
+	renderRunChecks(w, verdict)
+	if manifest["experiment_spec_id"] == querycheck.ID {
+		result, err := querycheck.Load(runDir)
+		switch {
+		case errors.Is(err, os.ErrNotExist) && verdict["status"] == "failed":
+			fmt.Fprintln(w, "No SQL observation was recorded.")
+			fmt.Fprintln(w)
+		case err != nil:
+			return err
+		default:
+			if err := querycheck.RenderMarkdown(w, result); err != nil {
 				return err
 			}
-			fmt.Fprintf(w, "| `%s` | `%s` | `%s` | `%s` | `%s` | `%s` |\n",
-				metric,
-				formatStat(stat, "first"),
-				formatStat(stat, "last"),
-				formatStat(stat, "delta"),
-				formatStat(stat, "min"),
-				formatStat(stat, "max"),
-			)
 		}
-		fmt.Fprintln(w)
+	}
+	if err := renderRunMetrics(w, runDir, manifest); err != nil {
+		return err
 	}
 
 	fmt.Fprintln(w, "## Artifacts")
@@ -121,18 +117,49 @@ func RenderRun(root string, input string, w io.Writer) error {
 	if err := renderArtifactList(w, runDir, "artifacts", "Extra Artifacts"); err != nil {
 		return err
 	}
-	fmt.Fprintln(w, "- `stdout.log`")
-	if exists(filepath.Join(runDir, "workload.log")) {
-		fmt.Fprintln(w, "- `workload.log`")
-	}
-	if exists(filepath.Join(runDir, "scan.log")) {
-		fmt.Fprintln(w, "- `scan.log`")
-	}
-	if exists(filepath.Join(runDir, "verdict.json")) {
-		fmt.Fprintln(w, "- `verdict.json`")
+	for _, file := range []string{"stdout.log", "workload.log", "metrics.log", "scan.log", "verdict.json"} {
+		if exists(filepath.Join(runDir, file)) {
+			fmt.Fprintf(w, "- `%s`\n", file)
+		}
 	}
 	fmt.Fprintln(w)
 	return nil
+}
+
+func renderRunChecks(w io.Writer, verdict runartifact.Env) {
+	fmt.Fprintln(w, "## Checks")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "| Stage | Recorded code |")
+	fmt.Fprintln(w, "| --- | --- |")
+	var nonzero, incomplete []string
+	for _, stage := range []struct{ label, key string }{
+		{"Workload", "workload_exit"}, {"Assertion", "assert_exit"}, {"Scan", "scan_exit"},
+	} {
+		code := strings.TrimSpace(verdict[stage.key])
+		n, err := strconv.Atoi(code)
+		switch {
+		case code == "":
+			code = "not recorded"
+			incomplete = append(incomplete, stage.label)
+		case err != nil:
+			code = "invalid"
+			incomplete = append(incomplete, stage.label)
+		case n != 0:
+			nonzero = append(nonzero, stage.label)
+		}
+		fmt.Fprintf(w, "| %s exit | `%s` |\n", stage.label, code)
+	}
+	fmt.Fprintln(w)
+	if len(nonzero) > 0 {
+		fmt.Fprintf(w, "Nonzero exit: %s.\n\n", strings.Join(nonzero, ", "))
+	}
+	if len(incomplete) > 0 {
+		fmt.Fprintf(w, "Missing or invalid exit code: %s.\n\n", strings.Join(incomplete, ", "))
+	}
+	if len(nonzero) == 0 && len(incomplete) == 0 {
+		fmt.Fprintln(w, "All recorded exit codes are zero. Optional checks may not have run.")
+		fmt.Fprintln(w)
+	}
 }
 
 type ComparisonOptions struct {
@@ -203,26 +230,6 @@ func metricDelta(path string, metric string) (string, error) {
 		return "n/a", nil
 	}
 	return runartifact.FormatMetric(stat.Delta), nil
-}
-
-func formatStat(stat runartifact.MetricStats, field string) string {
-	if !stat.Valid {
-		return "n/a"
-	}
-	switch field {
-	case "first":
-		return runartifact.FormatMetric(stat.First)
-	case "last":
-		return runartifact.FormatMetric(stat.Last)
-	case "delta":
-		return runartifact.FormatMetric(stat.Delta)
-	case "min":
-		return runartifact.FormatMetric(stat.Min)
-	case "max":
-		return runartifact.FormatMetric(stat.Max)
-	default:
-		return "n/a"
-	}
 }
 
 func renderArtifactList(w io.Writer, runDir string, subdir string, label string) error {

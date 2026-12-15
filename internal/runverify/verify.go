@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
+	"github.com/r314tive/postgres-experiment-workbench/internal/querycheck"
 	"github.com/r314tive/postgres-experiment-workbench/internal/runartifact"
 	"github.com/r314tive/postgres-experiment-workbench/internal/runstate"
 	"github.com/r314tive/postgres-experiment-workbench/internal/strictjson"
@@ -205,6 +206,19 @@ func VerifyWithOptions(root string, input string, options Options) (Result, erro
 		checkSchemaCohesion(&result, manifest.Value("schema_version", ""), verdict.Value("schema_version", ""), verdictJSON.SchemaVersion)
 		checkRecordedRunDirConsistency(&result, manifest.Value("run_dir", ""), verdict.Value("run_dir", ""), verdictJSON.RunDir)
 		checkManifestBindings(&result, manifestPath, manifest, verdict, verdictJSON)
+		if manifest.Value("experiment_spec_id", "") == querycheck.ID {
+			query, err := querycheck.Load(dir)
+			if err != nil {
+				addIssue(&result, "query evidence: %v", err)
+			} else {
+				if manifest.Value("experiment_spec_digest", "") != evidence.DigestBytes(query.Input.Spec()) {
+					addIssue(&result, "query input differs from recorded experiment")
+				}
+				if (query.Failure != "") != (verdictJSON.AssertExit != 0) {
+					addIssue(&result, "query evidence disagrees with assertion verdict")
+				}
+			}
+		}
 		if runstate.IsManifestSchemaVersion(manifest.Value("schema_version", "")) && verdictJSON.Status == "passed" && manifest.Value("runtime_fingerprint_status", "") != runstate.RuntimeFingerprintObserved {
 			addIssue(&result, "passed versioned run requires an observed runtime fingerprint")
 		}

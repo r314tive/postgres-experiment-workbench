@@ -49,6 +49,7 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/pgsourceplan"
 	"github.com/r314tive/postgres-experiment-workbench/internal/profilecatalog"
 	"github.com/r314tive/postgres-experiment-workbench/internal/profileplan"
+	"github.com/r314tive/postgres-experiment-workbench/internal/querycheck"
 	"github.com/r314tive/postgres-experiment-workbench/internal/releasearchive"
 	"github.com/r314tive/postgres-experiment-workbench/internal/releaseevidence"
 	"github.com/r314tive/postgres-experiment-workbench/internal/releasemanifest"
@@ -109,6 +110,9 @@ func run(args []string) error {
 		return runEvidence(args[1:])
 	}
 	// Archive paths are relative to the caller, independent of pack discovery.
+	if len(args) >= 2 && args[0] == "report" && args[1] == "query" {
+		return reportQueryArchive(args[2:])
+	}
 	if len(args) >= 3 && ((args[0] == "run" && args[1] == "verify") ||
 		(args[0] == "benchmark" && args[1] == "study-verify")) && hasArchiveOption(args[2:]) {
 		return verifyEvidenceArchive(os.Stdout, args[0], args[2:])
@@ -140,6 +144,13 @@ func run(args []string) error {
 	}
 
 	switch args[0] {
+	case "query":
+		return runQuery(root, args[1:])
+	case "__query_probe":
+		if len(args) != 2 {
+			return fmt.Errorf("invalid internal query hook")
+		}
+		return querycheck.Probe(root, args[1])
 	case "doctor":
 		return runDoctor(root, args[1:])
 	case "compatibility":
@@ -194,6 +205,7 @@ func usage() {
 	fmt.Println(`Usage:
 	pgworkbench version
 	pgworkbench doctor [--runtime docker|native] [--skip-docker-daemon]
+	pgworkbench query <file.sql> [--expect VALUE] [--work-mem 64kB,16MB] [--json]
 	pgworkbench compatibility validate [--json]
 	pgworkbench compatibility show [--json]
 	pgworkbench pack validate [--json] [--engine-version version]
@@ -319,6 +331,7 @@ func usage() {
   pgworkbench source classify <pg-source-run-dir-or-artifact-dir>
   pgworkbench scan failures [path...]
   pgworkbench report run <run-dir-or-id> [output.md]
+  pgworkbench report query --archive <query.tar.gz> [output.html]
   pgworkbench report compare [--raw] <baseline-run-dir> <candidate-run-dir>
   pgworkbench report summary [--output output.md] <series-dir|run-dir> [run-dir...]
   pgworkbench report history [--output output.md] <series-dir|run-dir> [series-dir|run-dir...]
