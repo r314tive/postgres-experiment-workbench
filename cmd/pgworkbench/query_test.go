@@ -55,7 +55,7 @@ func TestQueryEnvironment(t *testing.T) {
 	t.Setenv("PGSERVICE", "service")
 	t.Setenv("PGOPTIONS", "-c work_mem=1GB")
 	t.Setenv("EXPERIMENT_RUN_ID", "ambient")
-	env, err := queryEnv("/pack", "/tools")
+	env, err := isolatedEnv("/pack", "/tools")
 	if err != nil {
 		t.Fatal(err)
 	}
