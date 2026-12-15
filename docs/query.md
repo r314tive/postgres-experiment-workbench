@@ -52,6 +52,29 @@ profile for those setup steps on a disposable database.
   It may benefit from earlier reads. Times describe those executions, not a
   speedup or a benchmark decision. Parent block counters include child work.
 
+## Reading the comparison
+
+With two settings, **What changed** compares the first plan to the second
+in the order supplied. For the example, look for a Sort changing from
+external merge on disk to quicksort in memory and fewer temporary writes
+at the root. The space shown for a sort is not the volume of temporary I/O.
+Shared reads do not necessarily imply physical disk access.
+
+Node numbers are paths through the displayed tree. A change of operator,
+relation, alias, index, join type, strategy, sort keys, or child count stops
+matching below that point. The report compares executed nodes' rows per
+loop, storage and hash batches, and reports loop changes separately. It
+does not match equivalent expressions across reordered subtrees or compare
+every predicate. Only root counters contribute to I/O and WAL comparisons.
+Timing changes alone do not trigger a finding. If answers differ, inspect
+the result before interpreting any plan changes.
+
+The CLI, HTML and Markdown show up to 12 findings. JSON includes
+`comparison.findings` with kind, node path and text, and `omitted` when
+truncated. There is no comparison for one setting or a failed probe without
+plans. Replaying a verified archive regenerates the comparison from EXPLAIN,
+including for earlier query archives. No server or network is needed.
+
 ## Results and failures
 
 The command prints its private directory under `generated/query.*`. It

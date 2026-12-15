@@ -14,7 +14,14 @@ import (
 type planNode struct {
 	Kind       string      `json:"Node Type"`
 	Relation   string      `json:"Relation Name"`
+	Alias      string      `json:"Alias"`
+	Role       string      `json:"Parent Relationship"`
 	Index      string      `json:"Index Name"`
+	Strategy   string      `json:"Strategy"`
+	Join       string      `json:"Join Type"`
+	SortKeys   []string    `json:"Sort Key"`
+	Batches    json.Number `json:"Hash Batches"`
+	AggBatches json.Number `json:"HashAgg Batches"`
 	Estimated  json.Number `json:"Plan Rows"`
 	Actual     json.Number `json:"Actual Rows"`
 	Loops      json.Number `json:"Actual Loops"`
@@ -42,14 +49,27 @@ type variant struct {
 	Rows           []planRow
 }
 
-func (v *variant) addNode(n planNode, position string) {
+func (n planNode) name() string {
 	name := n.Kind
+	if n.Strategy != "" {
+		name += " (" + n.Strategy + ")"
+	}
+	if n.Join != "" {
+		name += " (" + n.Join + ")"
+	}
 	if n.Index != "" {
 		name += " using " + n.Index
 	}
 	if n.Relation != "" {
 		name += " on " + n.Relation
 	}
+	if n.Alias != "" && n.Alias != n.Relation {
+		name += " as " + n.Alias
+	}
+	return name
+}
+
+func (v *variant) addNode(n planNode, position string) {
 	var space []string
 	if n.Sort != "" {
 		space = append(space, n.Sort)
@@ -63,8 +83,14 @@ func (v *variant) addNode(n planNode, position string) {
 	if n.DiskUsage != "" {
 		space = append(space, fmt.Sprintf("Disk %s kB", n.DiskUsage))
 	}
+	if n.Batches != "" {
+		space = append(space, "Hash batches "+n.Batches.String())
+	}
+	if n.AggBatches != "" {
+		space = append(space, "HashAgg batches "+n.AggBatches.String())
+	}
 	v.Rows = append(v.Rows, planRow{
-		Position: position, Name: name, Space: strings.Join(space, ", "),
+		Position: position, Name: n.name(), Space: strings.Join(space, ", "),
 		Estimated: n.Estimated, Actual: n.Actual, Loops: n.Loops,
 		Hit: n.Hit, Read: n.Read, TempRead: n.TempRead, TempWrite: n.TempWrite, WAL: n.WAL,
 	})
@@ -77,6 +103,7 @@ type queryReport struct {
 	SQL, Expected, Status, Failure string
 	Variants                       []variant
 	Environment                    string
+	Comparison                     *Comparison
 }
 
 func prepareReport(r Result) (queryReport, error) {
@@ -93,6 +120,7 @@ func prepareReport(r Result) (queryReport, error) {
 	if r.Failure != "" {
 		out.Status = "Failed"
 	}
+	var roots []planNode
 	for _, o := range r.Observations {
 		var plans []struct {
 			Plan planNode
@@ -103,7 +131,11 @@ func prepareReport(r Result) (queryReport, error) {
 		}
 		v := variant{Setting: fmt.Sprintf("%d kB", o.WorkMemKB), Value: strconv.Quote(o.Value), Time: plans[0].Time}
 		v.addNode(plans[0].Plan, "1")
+		roots = append(roots, plans[0].Plan)
 		out.Variants = append(out.Variants, v)
+	}
+	if len(roots) == 2 {
+		out.Comparison = comparePlans(r, roots[0], roots[1])
 	}
 	return out, nil
 }
@@ -148,6 +180,16 @@ func RenderMarkdown(w io.Writer, r Result) error {
 	fmt.Fprintf(&b, "Expected: %s\n\n", code(view.Expected))
 	delimiter := fence(view.SQL, 3)
 	fmt.Fprintf(&b, "%ssql\n%s\n%s\n\n", delimiter, view.SQL, delimiter)
+	if c := view.Comparison; c != nil {
+		fmt.Fprintf(&b, "### What changed · %d kB → %d kB\n\n", c.FromKB, c.ToKB)
+		for _, f := range c.Findings {
+			fmt.Fprintf(&b, "- Node %s: %s\n", f.Node, code(f.Text))
+		}
+		if c.Omitted > 0 {
+			fmt.Fprintf(&b, "- %d more changes. See the plans below.\n", c.Omitted)
+		}
+		fmt.Fprintln(&b)
+	}
 	if len(view.Variants) > 0 {
 		fmt.Fprintf(&b, "%s\n\n%s\n\n", diagnostic, planLegend)
 	} else {
@@ -203,6 +245,10 @@ section,pre {background:white; padding:1.15rem; border:1px solid #d5dfe3; border
 pre,code {font: .92em/1.55 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere}
 pre {background:#142e40; color:#ecf4f9; tab-size:4}
 .note {font-size:.92rem; color:#47606c}
+.changes {border-left:4px solid #19766b; background:#f7fffd}
+.changes ol {list-style:none;padding:0;margin:0}
+.changes li {display:flex;align-items:baseline;gap:1rem;padding:.35rem 0;overflow-wrap:anywhere}
+.changes li code {flex:0 0 6rem;color:#37625e}
 .scroll {overflow-x:auto}
 table {width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:.92rem}
 th,td {padding:.55rem .65rem; text-align:right; border-bottom:1px solid #dce5e9; vertical-align:top}
@@ -222,6 +268,13 @@ tbody tr:hover {background:#f2faf8}
 {{if .Environment}}<p class="note">{{.Environment}}</p>{{end}}
 {{if .Failure}}<p class="failed"><code>{{.Failure}}</code></p>{{end}}
 <pre><code>{{.SQL}}</code></pre>
+{{with .Comparison}}
+<section class="changes">
+<h2>What changed · {{.FromKB}} kB → {{.ToKB}} kB</h2>
+<ol>{{range .Findings}}<li><code>Node {{.Node}}</code><span>{{.Text}}</span></li>{{end}}</ol>
+{{if .Omitted}}<p class="note">{{.Omitted}} more changes. See the plans below.</p>{{end}}
+</section>
+{{end}}
 <section>
 <p>Expected: <code>{{.Expected}}</code></p>
 {{if .Variants}}

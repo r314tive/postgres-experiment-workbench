@@ -274,12 +274,13 @@ func stopQuery(pack, bindir string, env []string, control string) error {
 }
 
 type querySummary struct {
-	Status   string            `json:"status"`
-	Result   querycheck.Result `json:"result"`
-	Report   string            `json:"report"`
-	Markdown string            `json:"markdown"`
-	Archive  string            `json:"archive"`
-	Digest   string            `json:"archive_digest"`
+	Comparison *querycheck.Comparison `json:"comparison,omitempty"`
+	Status     string                 `json:"status"`
+	Result     querycheck.Result      `json:"result"`
+	Report     string                 `json:"report"`
+	Markdown   string                 `json:"markdown"`
+	Archive    string                 `json:"archive"`
+	Digest     string                 `json:"archive_digest"`
 }
 
 func finishQuery(workspace string, run experimentrun.Result, asJSON bool) error {
@@ -305,6 +306,10 @@ func finishQuery(workspace string, run experimentrun.Result, asJSON bool) error 
 		return err
 	}
 	summary.Result = result
+	summary.Comparison, err = querycheck.Compare(result)
+	if err != nil {
+		return err
+	}
 	if err := queryFile(summary.Markdown, func(w io.Writer) error { return runreport.RenderRun(pack, run.RunDir, w) }); err != nil {
 		return err
 	}
@@ -326,6 +331,15 @@ func finishQuery(workspace string, run experimentrun.Result, asJSON bool) error 
 	}
 	if result.Failure != "" {
 		fmt.Printf("Reason: %q\n", result.Failure)
+	}
+	if c := summary.Comparison; c != nil {
+		fmt.Printf("What changed · %d kB → %d kB\n", c.FromKB, c.ToKB)
+		for _, f := range c.Findings {
+			fmt.Printf("  Node %s: %s\n", f.Node, f.Text)
+		}
+		if c.Omitted > 0 {
+			fmt.Printf("  %d more changes. See the full plans.\n", c.Omitted)
+		}
 	}
 	fmt.Printf("Report: %s\nMarkdown: %s\nVerified archive: %s\n", summary.Report, summary.Markdown, summary.Archive)
 	return nil

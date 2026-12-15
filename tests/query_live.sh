@@ -25,12 +25,18 @@ a, b = d["result"]["observations"]
 assert (a["value"], b["value"]) == ("10000", "10000")
 assert a["plan"][0]["Plan"]["Temp Written Blocks"] > 0
 assert b["plan"][0]["Plan"]["Temp Written Blocks"] == 0
+comparison = d["comparison"]
+assert comparison["same_result"]
+assert any(f["kind"] == "sort" and "disk" in f["text"] and "memory" in f["text"] for f in comparison["findings"])
+assert sum(f["kind"] == "temp" for f in comparison["findings"]) == 1
 print(d["archive"])
 ' <<< "$summary")"
 work="${archive%/*}"
 [[ "$work" == "$root"/generated/query.* && ! -e "$work/pack/.tmp/native/single/data/postmaster.pid" ]]
 grep -q 'external merge' "$work/report.md"
 grep -q 'quicksort' "$work/report.html"
+grep -q 'What changed' "$work/report.md"
+grep -q 'Temporary blocks read:' "$work/report.html"
 cli report query --archive "$archive" "$work/replay.html"
 cmp "$work/report.html" "$work/replay.html"
 if cli report query --archive "$archive" "$work/replay.html"; then
