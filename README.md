@@ -25,6 +25,11 @@ generated/bin/pgworkbench query sql/query-sort.sql --expect 10000 --work-mem 64k
 what counts as a match, and how to inspect a failed run. Use trusted SQL
 without secrets: the archive includes the query and values.
 
+To see whether local throughput settles, run `make try-warmup` with `pgbench`
+installed alongside PostgreSQL. The [warmup report](docs/warmup.md) shows
+the trend and variation in each window. If the run never stabilizes, it
+ends with `inconclusive` and skips the measurement.
+
 For a basic installation check without a plan comparison:
 
 ```bash

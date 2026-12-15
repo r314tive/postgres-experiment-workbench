@@ -383,10 +383,14 @@ Docker exact-SHA A/A bundle relocation remains the separate M2.1 requirement.
 
 ### M3.1 Stabilization contract
 
-Add a predeclared warm-up policy with minimum/maximum duration, rolling window,
-slope and CV thresholds, and required consecutive stable windows. A run that
-never stabilizes is valid but inconclusive; it is not silently measured after a
-fixed arbitrary pause.
+The [native warmup diagnostic](warmup.md) implements a bounded policy for a
+fixed select-only workload. It replays the original one-second probes to
+verify the first qualifying sequence of windows. Reaching the limit without
+that sequence is a valid `inconclusive` result with no measurement.
+
+Still open: bind this policy and the phase boundaries to a versioned trial
+design, with a predeclared rule for inconclusive arms. The standalone
+diagnostic does not change A/A, A/B or study eligibility.
 
 ### M3.2 Dataset-state identity
 
@@ -579,6 +583,10 @@ them as supported.
   demand justifies them.
 
 ## Development queue
+
+For local measurement work, follow the warmup diagnostic with M3.2: record
+and recheck dataset identity before each phase. A steady transaction rate
+alone does not establish that the database state was comparable.
 
 M2.3a offline preparation, M2.3b execution/verification and full study archive
 transport now have local repository contracts. [`make try`](try-workbench.md)
