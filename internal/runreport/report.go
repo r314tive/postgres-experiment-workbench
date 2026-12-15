@@ -11,6 +11,8 @@ import (
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/querycheck"
 	"github.com/r314tive/postgres-experiment-workbench/internal/runartifact"
+	"github.com/r314tive/postgres-experiment-workbench/internal/runverify"
+	"github.com/r314tive/postgres-experiment-workbench/internal/warmup"
 )
 
 var compareMetrics = []struct {
@@ -66,6 +68,25 @@ func RenderRun(root string, input string, w io.Writer) error {
 	fmt.Fprintf(w, "| Run dir | `%s` |\n\n", runDir)
 
 	renderRunChecks(w, verdict)
+	if manifest["experiment_spec_id"] == warmup.ID {
+		checked, err := runverify.Verify(root, runDir)
+		if err != nil {
+			return err
+		}
+		if !checked.Valid() || checked.Verdict == nil {
+			return fmt.Errorf("invalid warmup run: %s", strings.Join(checked.Issues, "; "))
+		}
+		observation, err := warmup.Load(runDir, manifest)
+		if err != nil {
+			return err
+		}
+		if checked.Verdict.Status != "passed" || observation.Result == nil {
+			fmt.Fprintln(w, "Warmup failed. No verified measurement is available.")
+			fmt.Fprintln(w)
+		} else if err := warmup.RenderMarkdown(w, observation.Policy, *observation.Result); err != nil {
+			return err
+		}
+	}
 	if manifest["experiment_spec_id"] == querycheck.ID {
 		result, err := querycheck.Load(runDir)
 		switch {

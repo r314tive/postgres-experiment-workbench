@@ -67,6 +67,7 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/utilityrun"
 	"github.com/r314tive/postgres-experiment-workbench/internal/utilitysuite"
 	"github.com/r314tive/postgres-experiment-workbench/internal/utilitysuiteartifact"
+	"github.com/r314tive/postgres-experiment-workbench/internal/warmup"
 	"github.com/r314tive/postgres-experiment-workbench/internal/workloadbg"
 	"github.com/r314tive/postgres-experiment-workbench/internal/workloadplan"
 	"github.com/r314tive/postgres-experiment-workbench/internal/workloadrun"
@@ -110,8 +111,16 @@ func run(args []string) error {
 		return runEvidence(args[1:])
 	}
 	// Archive paths are relative to the caller, independent of pack discovery.
-	if len(args) >= 2 && args[0] == "report" && args[1] == "query" {
-		return reportQueryArchive(args[2:])
+	if len(args) >= 3 && args[0] == "benchmark" && args[1] == "warmup" && args[2] == "verify" {
+		return verifyWarmup(args[3:])
+	}
+	if len(args) >= 2 && args[0] == "report" {
+		switch args[1] {
+		case "query":
+			return reportQueryArchive(args[2:])
+		case "warmup":
+			return reportWarmupArchive(args[2:])
+		}
 	}
 	if len(args) >= 3 && ((args[0] == "run" && args[1] == "verify") ||
 		(args[0] == "benchmark" && args[1] == "study-verify")) && hasArchiveOption(args[2:]) {
@@ -146,6 +155,11 @@ func run(args []string) error {
 	switch args[0] {
 	case "query":
 		return runQuery(root, args[1:])
+	case "__warmup_probe":
+		if len(args) != 2 {
+			return fmt.Errorf("invalid internal warmup hook")
+		}
+		return warmup.Probe(root, args[1])
 	case "__query_probe":
 		if len(args) != 2 {
 			return fmt.Errorf("invalid internal query hook")
@@ -250,6 +264,8 @@ func usage() {
   pgworkbench workload run [--json] <workload> [adapter-arg...]
   pgworkbench workload bg status [--json]
   pgworkbench benchmark list [--raw]
+  pgworkbench benchmark warmup [--json] [--help]
+  pgworkbench benchmark warmup verify --archive <warmup.tar.gz> [--json]
   pgworkbench benchmark show [--raw] <benchmark>
   pgworkbench benchmark validate [benchmark...]
   pgworkbench benchmark plan [--json] <benchmark>
@@ -332,6 +348,7 @@ func usage() {
   pgworkbench scan failures [path...]
   pgworkbench report run <run-dir-or-id> [output.md]
   pgworkbench report query --archive <query.tar.gz> [output.html]
+  pgworkbench report warmup --archive <warmup.tar.gz> [output.html]
   pgworkbench report compare [--raw] <baseline-run-dir> <candidate-run-dir>
   pgworkbench report summary [--output output.md] <series-dir|run-dir> [run-dir...]
   pgworkbench report history [--output output.md] <series-dir|run-dir> [series-dir|run-dir...]
@@ -2385,6 +2402,8 @@ func runBenchmark(root string, catalog speccatalog.Catalog, args []string) error
 	}
 
 	switch args[0] {
+	case "warmup":
+		return runWarmup(root, args[1:])
 	case "operation":
 		return runOperationBenchmark(root, args[1:])
 	case "drivers":

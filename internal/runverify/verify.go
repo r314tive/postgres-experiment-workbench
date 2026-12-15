@@ -19,6 +19,7 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/runartifact"
 	"github.com/r314tive/postgres-experiment-workbench/internal/runstate"
 	"github.com/r314tive/postgres-experiment-workbench/internal/strictjson"
+	"github.com/r314tive/postgres-experiment-workbench/internal/warmup"
 )
 
 type Result struct {
@@ -207,6 +208,11 @@ func VerifyWithOptions(root string, input string, options Options) (Result, erro
 		checkSchemaCohesion(&result, manifest.Value("schema_version", ""), verdict.Value("schema_version", ""), verdictJSON.SchemaVersion)
 		checkRecordedRunDirConsistency(&result, manifest.Value("run_dir", ""), verdict.Value("run_dir", ""), verdictJSON.RunDir)
 		checkManifestBindings(&result, manifestPath, manifest, verdict, verdictJSON)
+		if manifest["experiment_spec_id"] == warmup.ID {
+			if err := warmup.CheckVerdict(dir, manifest, verdictJSON.FinishedAt, verdictJSON.AssertExit); err != nil {
+				addIssue(&result, "warmup evidence: %v", err)
+			}
+		}
 		if manifest.Value("experiment_spec_id", "") == querycheck.ID {
 			query, err := querycheck.Load(dir)
 			if err != nil {

@@ -147,6 +147,8 @@ help:
 	@printf '  %-24s %s\n' 'make quickstart-plan' 'Preview the smoke experiment quickstart'
 	@printf '  %-24s %s\n' 'make try' 'Run and verify a fresh native smoke experiment, then stop it'
 	@printf '  %-24s %s\n' 'make try-query' 'Check a scalar result and compare two sort plans in a fresh native cluster'
+	@printf '  %-24s %s\n' 'make try-warmup' 'Check pgbench stability before taking a separate sample'
+	@printf '  %-24s %s\n' 'make warmup-test' 'Check native warmup, shutdown and offline replay'
 	@printf '  %-24s %s\n' 'make quickstart' 'Run smoke quickstart and write report.md'
 	@printf '  %-24s %s\n' 'make doctor' 'Check local workbench prerequisites'
 	@printf '  %-24s %s\n' 'make compatibility' 'Render declared candidate support cells'
@@ -390,6 +392,13 @@ try: pgworkbench
 .PHONY: try-query
 try-query: pgworkbench
 	@generated/bin/pgworkbench query sql/query-sort.sql --expect 10000 --work-mem 64kB,16MB
+
+.PHONY: try-warmup warmup-test
+try-warmup: pgworkbench
+	@PGWORKBENCH_NATIVE_BINDIR="$(PGWORKBENCH_NATIVE_BINDIR)" generated/bin/pgworkbench benchmark warmup
+
+warmup-test: pgworkbench
+	@PGWORKBENCH_NATIVE_BINDIR="$(PGWORKBENCH_NATIVE_BINDIR)" PGWORKBENCH_BIN="$(CURDIR)/generated/bin/pgworkbench" bash ./tests/warmup_live.sh
 
 .PHONY: release-setup-check
 release-setup-check:

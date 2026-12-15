@@ -1,5 +1,5 @@
 // Package warmup evaluates a predeclared stabilization policy over ordered
-// one-second throughput probes. It does not collect or time the probes.
+// one-second throughput probes and verifies the recorded decision offline.
 package warmup
 
 import (
