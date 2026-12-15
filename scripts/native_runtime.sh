@@ -475,7 +475,9 @@ start_cluster() {
   fi
 
   port_is_unused
-  "$PG_CTL_BIN" -D "$DATA_DIR" -l "$LOG_FILE" -w start
+  # Match initdb --locale=C. With no locale in the parent environment the
+  # macOS postmaster can initialize system locale services and abort startup.
+  LC_ALL=C "$PG_CTL_BIN" -D "$DATA_DIR" -l "$LOG_FILE" -w start
   if ! wait_for_cluster || ! ensure_database; then
     "$PG_CTL_BIN" -D "$DATA_DIR" -m fast -w stop >/dev/null 2>&1 || true
     return 1
@@ -558,7 +560,7 @@ restart_topology() {
   # Keep the long-lived postmaster detached from the invoking experiment's
   # immutable stdout.log. Without -l, pg_ctl restart lets the new server inherit
   # that descriptor and a later trial's shutdown appends to the previous run.
-  "$PG_CTL_BIN" -D "$DATA_DIR" -l "$LOG_FILE" -m fast -w restart
+  LC_ALL=C "$PG_CTL_BIN" -D "$DATA_DIR" -l "$LOG_FILE" -m fast -w restart
   wait_for_cluster
   ensure_database
   printf 'Native PostgreSQL restarted: topology=%s data_dir=%s\n' "$TOPOLOGY_NAME" "$DATA_DIR"

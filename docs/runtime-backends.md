@@ -45,6 +45,10 @@ configured disposable port/database, and refuses unsupported topologies. It
 never adopts an existing cluster. `reset` removes only the resolved
 workbench-owned runtime directory.
 
+The managed cluster is initialized with UTF-8 encoding and the C locale.
+Start and restart set `LC_ALL=C` for `pg_ctl` and its server, including when
+the invoking shell supplies no locale. The client environment is unchanged.
+
 Required host commands:
 
 ```bash

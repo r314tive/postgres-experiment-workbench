@@ -105,12 +105,14 @@ case "$command_name" in
     [[ "$target" = "$data_dir" ]]
     case "$action" in
       start)
+        [[ ${LC_ALL:-} == C ]]
         : > "$data_dir/.fake-running"
         ;;
       stop)
         rm -f -- "$data_dir/.fake-running"
         ;;
       restart)
+        [[ ${LC_ALL:-} == C ]]
         [[ -f "$data_dir/.fake-running" ]]
         : > "$data_dir/.fake-running"
         ;;
@@ -158,7 +160,7 @@ done
 RUNTIME="$TEST_DIR/scripts/runtime.sh"
 FAKE_DATA="$TEST_DIR/.tmp/native/single/data"
 NATIVE_ENV=(
-  env
+  env -u LC_ALL -u LANG -u LC_CTYPE
   PGWORKBENCH_RUNTIME=native
   PGWORKBENCH_NATIVE_BINDIR="$TEST_DIR/fake-bin"
   FAKE_NATIVE_DATA_DIR="$FAKE_DATA"
