@@ -92,12 +92,34 @@ trusted.
 `PGWORKBENCH_EXACT_ENVIRONMENT=1` skips shell-style env-file loading, but the
 selected file is still passed to Compose, just as in the runtime.
 
-Env files are parsed without executing shell code. Declarative assignments,
-`export`, quoting, named variable expansion, and `${NAME:-fallback}` /
-`${NAME-fallback}` defaults are supported. Unsupported shell constructs fail
-the configuration check before command probes run; use a declarative env file
-or export the already-resolved values. Doctor never prints Compose config
-output or failed-probe output, which may contain credentials. Inherited shell
+Env files are parsed without executing shell code. Each non-comment line must
+contain one `NAME=value` assignment, optionally prefixed with `export` and
+followed by a whitespace-separated comment. Assignment values support literal
+text, single/double quoting, backslash escapes, `$NAME`, `${NAME}`, and
+`${NAME:-fallback}` / `${NAME-fallback}` defaults. The first default operator
+uses its fallback for unset or empty variables; the second uses it only for
+unset variables. A selected expansion without a default must be bound.
+
+Fallback words may contain plain text, spaces, named expansions, and nested
+defaults, but no quote or backslash characters in their source. This restriction
+applies even when the fallback is unused. Outer assignment quoting is allowed:
+`POSTGRES_DB="${DB_NAME:-workbench}"` is supported, whereas
+`POSTGRES_DB="${DB_NAME:-'workbench'}"` is rejected. Assign complex fallback
+text separately and reference that variable instead:
+
+```sh
+FALLBACK_LABEL='a } brace and a "quote"'
+LABEL="${CUSTOM_LABEL:-$FALLBACK_LABEL}"
+```
+
+Expanded variable values are data, not reparsed shell syntax. Command/arithmetic
+substitution, shell controls, special shell variables, other parameter
+operators, unquoted tilde expansion, multiline values, and line continuations
+are unsupported. Unsupported syntax fails the configuration check before
+command probes run, including in unused fallback branches; use a declarative
+env file or export the already-resolved values. Doctor reports a line number
+and a fixed reason, not the rejected assignment value. It never prints Compose
+config output or failed-probe output, which may contain credentials. Inherited shell
 startup hooks and exported functions also require manual inspection. A passing
 result requires an explicitly set `PATH` (inherited or assigned in the env
 file), rather than guessing Bash's build-specific default search path. It is

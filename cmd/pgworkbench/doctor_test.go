@@ -136,6 +136,34 @@ func TestDoctorCLIRejectsDynamicEnvironmentWithoutExecutionOrSecretOutput(t *tes
 	}
 }
 
+func TestDoctorCLIRejectsQuotedFallbackBeforeProbes(t *testing.T) {
+	for _, runtime := range []string{"docker", "native"} {
+		t.Run(runtime, func(t *testing.T) {
+			fixture := newDoctorCLIFixture(t)
+			secret := "fallback-private-value"
+			fixture.write(t, "config/runtime.env", "A=postgres\nPOSTGRES_DB=\"${A:-'"+secret+"}b'}\"\n", 0o644)
+			logPath := filepath.Join(fixture.root, "must-not-probe.log")
+			output, err := fixture.run(t, []string{
+				"ENV_FILE=config/runtime.env", "PGWORKBENCH_RUNTIME=" + runtime,
+				"DOCTOR_COMMAND_LOG=" + logPath,
+			})
+			exitErr, ok := err.(*exec.ExitError)
+			if !ok || exitErr.ExitCode() != 1 {
+				t.Fatalf("doctor must exit 1 for unsupported fallback: %v\n%s", err, output)
+			}
+			if !strings.Contains(output, "FAIL runtime configuration") || !strings.Contains(output, "env file line 2") || !strings.Contains(output, "quotes and escapes in parameter defaults are unsupported") {
+				t.Fatalf("missing actionable configuration failure:\n%s", output)
+			}
+			if strings.Contains(output, "PASS") || strings.Contains(output, secret) {
+				t.Fatal("doctor reported a passing check or disclosed the rejected value")
+			}
+			if _, err := os.Stat(logPath); !os.IsNotExist(err) {
+				t.Fatalf("doctor ran a command before rejecting the configuration: %v", err)
+			}
+		})
+	}
+}
+
 func TestDoctorCLIComposeFailureDoesNotPrintCredentials(t *testing.T) {
 	for _, phase := range []string{"version", "config"} {
 		t.Run(phase, func(t *testing.T) {

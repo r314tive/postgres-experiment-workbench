@@ -176,7 +176,8 @@ func preservedRuntimeName(name, selectedRuntime string) bool {
 }
 
 // parseRuntimeEnv deliberately accepts declarative assignments, not shell
-// programs. It models assignment-word quoting and named parameter defaults;
+// programs. It models assignment-word quoting and named parameter defaults
+// whose fallback words contain no quotes or backslashes;
 // unsupported syntax fails closed even in a parameter branch that is unused.
 // Errors contain a line number and fixed explanation, never assignment values.
 func parseRuntimeEnv(content []byte, values map[string]string, root, envPath string) error {
@@ -242,12 +243,16 @@ type envWordParser struct {
 }
 
 // word reads a complete assignment word, or the default word inside ${...}.
-// In a double-quoted expansion, unquoted fallback text inherits double-quote
-// backslash behavior and treats single quote characters literally.
+// Fallback words exclude quotes and escapes, even in unused branches: their
+// delimiter rules depend on the surrounding shell grammar. Outer assignment
+// quoting remains supported, including "${NAME:-plain fallback}".
 func (p *envWordParser) word(braced, doubleContext, evaluate bool) (string, error) {
 	var value strings.Builder
 	for p.pos < len(p.text) {
 		ch := p.text[p.pos]
+		if braced && (ch == '\'' || ch == '"' || ch == '\\') {
+			return "", fmt.Errorf("quotes and escapes in parameter defaults are unsupported; use a separately assigned fallback variable")
+		}
 		if braced && ch == '}' {
 			p.pos++
 			return value.String(), nil
@@ -258,10 +263,6 @@ func (p *envWordParser) word(braced, doubleContext, evaluate bool) (string, erro
 		p.pos++
 		switch ch {
 		case '\'':
-			if doubleContext {
-				value.WriteByte(ch)
-				continue
-			}
 			end := strings.IndexByte(p.text[p.pos:], '\'')
 			if end < 0 {
 				return "", fmt.Errorf("unterminated single quote; multiline values are unsupported")
@@ -269,18 +270,13 @@ func (p *envWordParser) word(braced, doubleContext, evaluate bool) (string, erro
 			value.WriteString(p.text[p.pos : p.pos+end])
 			p.pos += end + 1
 		case '"':
-			// Quotes inside an already double-quoted default word remove
-			// their own delimiters but switch back to ordinary escapes.
-			quoted, err := p.doubleQuoted(!doubleContext, evaluate)
+			quoted, err := p.doubleQuoted(evaluate)
 			if err != nil {
 				return "", err
 			}
 			value.WriteString(quoted)
 		case '\\':
-			// In ${...}, an escaped closing brace is not the delimiter;
-			// modern Bash removes this escape even inside outer quotes.
-			doubleEscape := doubleContext && !(braced && p.pos < len(p.text) && p.text[p.pos] == '}')
-			escaped, err := p.escape(doubleEscape)
+			escaped, err := p.escape(false)
 			if err != nil {
 				return "", err
 			}
@@ -316,7 +312,7 @@ func (p *envWordParser) word(braced, doubleContext, evaluate bool) (string, erro
 	return value.String(), nil
 }
 
-func (p *envWordParser) doubleQuoted(doubleEscape, evaluate bool) (string, error) {
+func (p *envWordParser) doubleQuoted(evaluate bool) (string, error) {
 	var value strings.Builder
 	for p.pos < len(p.text) {
 		ch := p.text[p.pos]
@@ -325,13 +321,13 @@ func (p *envWordParser) doubleQuoted(doubleEscape, evaluate bool) (string, error
 		case '"':
 			return value.String(), nil
 		case '\\':
-			escaped, err := p.escape(doubleEscape)
+			escaped, err := p.escape(true)
 			if err != nil {
 				return "", err
 			}
 			value.WriteString(escaped)
 		case '$':
-			expanded, err := p.parameter(doubleEscape, evaluate)
+			expanded, err := p.parameter(true, evaluate)
 			if err != nil {
 				return "", err
 			}
