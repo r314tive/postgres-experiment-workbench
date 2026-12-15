@@ -94,6 +94,20 @@ run. A terminal failed verdict may omit `metrics.csv` when setup ended before
 the sampler could start; if the file exists it is still validated, and its
 absence is never converted into a synthetic observation.
 
+Ordinary experiment runs append four columns to the original 25-column
+`metrics.csv` header: `database_oid`, `database_stats_reset`,
+`wal_stats_reset` and `postmaster_started_at`. Each sample reads database
+and WAL statistics in a single transaction with
+`stats_fetch_consistency = 'snapshot'`. Timestamps use UTC; an empty reset
+field means PostgreSQL returned NULL. Standalone `scripts/sample_metrics.sh`
+uses the original header unless given `--with-context`. Appending requires
+the same header. Both benchmark protocols retain their original format.
+
+For ordinary runs, verification checks the CSV shape, numeric values and
+sample order, including intermediate rows. A real reset is valid evidence,
+but the [report](experiment-platform.md#report) suppresses affected deltas.
+One sample is sufficient to observe a gauge, not a counter difference.
+
 Bundle creation sorts files, normalizes tar/gzip metadata, hashes every source
 file while copying, adds a complete content inventory, and returns an archive
 digest. Verification after extraction checks schemas, cross-file bindings,

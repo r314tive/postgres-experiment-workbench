@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/r314tive/postgres-experiment-workbench/internal/metricsplan"
 	"github.com/r314tive/postgres-experiment-workbench/internal/querycheck"
 )
 
@@ -156,6 +157,36 @@ func TestRenderRunMetrics(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCounterCoverageAcrossReports(t *testing.T) {
+	root := t.TempDir()
+	base, reset := filepath.Join(root, "base"), filepath.Join(root, "reset")
+	head := strings.Join(metricsplan.ContextHeader, ",") + "\n"
+	first := "2026-01-01T00:00:01Z,db,3,0,0,0,4,0,19,0,0,5140,2985,2896,0,0,0,0,0,0,0,10,1,9007199254740991,0/101,16384,,2026-01-01T00:00:00Z,2026-01-01T00:00:00Z\n"
+	last := "2026-01-01T00:00:02Z,db,1,0,0,0,4,0,20,0,0,5170,3000,2910,0,0,0,0,0,0,5,11,1,9007199254740993,0/103,16384,,2026-01-01T00:00:00Z,2026-01-01T00:00:00Z\n"
+	writeBaseRun(t, base, "base")
+	writeBaseRun(t, reset, "reset")
+	writeFile(t, filepath.Join(base, "metrics.csv"), head+first+last)
+	writeFile(t, filepath.Join(reset, "metrics.csv"), head+first+strings.Replace(last, "00:00:00Z", "00:00:01Z", 1))
+	var out bytes.Buffer
+	check := func(err error, expected ...string) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range expected {
+			if !strings.Contains(out.String(), want) {
+				t.Fatalf("missing %q:\n%s", want, out.String())
+			}
+		}
+		out.Reset()
+	}
+	check(RenderRun(root, reset, &out), "wal_stats_reset changed", "No reset timestamp for database",
+		"| `wal_bytes` | `9007199254740991` | `9007199254740993` | `n/a` |", "| `active_sessions` | `3` | `1` | `1` | `3` |")
+	check(RenderComparison(root, base, reset, &out), "| WAL bytes delta | `2` | `n/a` |", "| Temp bytes delta | `5` | `5` |", "wal_stats_reset changed")
+	check(RenderSummary(root, []string{base, reset}, &out), "1 used, 1 unavailable", "| `wal_bytes` | `1` | `2` | `2.000` |")
+	check(RenderHistory(root, []string{base, reset}, &out), "| `wal_bytes` | `2` | `n/a` | `n/a` |")
 }
 
 func TestRenderComparison(t *testing.T) {

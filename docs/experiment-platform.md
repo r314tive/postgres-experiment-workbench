@@ -100,6 +100,23 @@ go run ./cmd/pgworkbench report history runs/repeats/a runs/repeats/b
 Reports are Markdown summaries built from `manifest.env`, `verdict.env`,
 `metrics.csv`, snapshots, background logs, and scan artifacts.
 
+Read counter deltas over the **observed window** shown in the report. That
+window can differ from workload start and finish. WAL includes the whole
+cluster. Database counters include other sessions, and the sampler itself
+can appear in activity and lock counts.
+
+For example, WAL samples of 100, 2 and 140 do not establish that the run
+wrote 40 bytes. A counter decrease makes that delta `n/a`. Even if all three
+values increase, a changed WAL reset timestamp rules out a continuous WAL
+interval. Database counters can still be used. A server restart or a change
+of database identity rules out both groups. The report lists the affected
+counters and the reason.
+
+Old CSV files and counters with no recorded reset timestamp still show
+observed differences when possible. Treat them as descriptive: two rising
+values alone cannot rule out a reset between samples. These reports do not
+replace a benchmark's measurement window and control checks.
+
 ## Run State
 
 The runner writes versioned, machine-readable state files with the Go state
@@ -123,6 +140,10 @@ make experiment-summary SUMMARY_INPUT=runs/matrices/<matrix-run-id>
 Run-series summaries count verdict statuses and aggregate selected metrics
 across runs. Cumulative counters are summarized as per-run deltas
 (`last - first`). Gauge-like metrics are summarized as per-run maximums.
+The run count is specific to each metric. Unavailable deltas are excluded,
+not counted as zero. Summaries list how many runs were excluded and how
+many included runs lacked full context. History omits the trend when
+either endpoint has missing values or only one series was supplied.
 
 ## History
 

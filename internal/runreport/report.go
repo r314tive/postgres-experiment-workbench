@@ -13,28 +13,6 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/runartifact"
 )
 
-var reportMetrics = []string{
-	"active_sessions",
-	"waiting_sessions",
-	"lock_waiting_sessions",
-	"blocked_sessions",
-	"locks_total",
-	"locks_waiting",
-	"xact_commit",
-	"xact_rollback",
-	"blks_read",
-	"blks_hit",
-	"tup_inserted",
-	"tup_updated",
-	"tup_deleted",
-	"deadlocks",
-	"temp_files",
-	"temp_bytes",
-	"wal_records",
-	"wal_fpi",
-	"wal_bytes",
-}
-
 var compareMetrics = []struct {
 	label  string
 	metric string
@@ -207,29 +185,26 @@ func RenderComparisonWithOptions(root string, baselineInput string, candidateInp
 	fmt.Fprintf(w, "| Status | `%s` | `%s` |\n", baselineVerdict.Value("status", "missing"), candidateVerdict.Value("status", "missing"))
 	fmt.Fprintf(w, "| Message | `%s` | `%s` |\n", baselineVerdict.Value("message", ""), candidateVerdict.Value("message", ""))
 
+	left, err := runartifact.ReadRunMetrics(baselineDir)
+	if err != nil {
+		return err
+	}
+	right, err := runartifact.ReadRunMetrics(candidateDir)
+	if err != nil {
+		return err
+	}
 	for _, metric := range compareMetrics {
-		baseline, err := metricDelta(filepath.Join(baselineDir, "metrics.csv"), metric.metric)
-		if err != nil {
-			return err
-		}
-		candidate, err := metricDelta(filepath.Join(candidateDir, "metrics.csv"), metric.metric)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(w, "| %s | `%s` | `%s` |\n", metric.label, baseline, candidate)
+		fmt.Fprintf(w, "| %s | `%s` | `%s` |\n", metric.label, left.Stats[metric.metric].DeltaText(), right.Stats[metric.metric].DeltaText())
+	}
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, scopeNote)
+	for _, side := range []struct {
+		label string
+		data  runartifact.Metrics
+	}{{"Baseline", left}, {"Candidate", right}} {
+		fmt.Fprintf(w, "\n%s: %s\n", side.label, strings.Join(metricNotes(side.data), " "))
 	}
 	return nil
-}
-
-func metricDelta(path string, metric string) (string, error) {
-	stat, err := runartifact.MetricStat(path, metric)
-	if err != nil {
-		return "", err
-	}
-	if !stat.Valid {
-		return "n/a", nil
-	}
-	return runartifact.FormatMetric(stat.Delta), nil
 }
 
 func renderArtifactList(w io.Writer, runDir string, subdir string, label string) error {

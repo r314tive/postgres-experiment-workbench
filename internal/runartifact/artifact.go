@@ -3,7 +3,6 @@ package runartifact
 import (
 	"encoding/csv"
 	"fmt"
-	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -15,25 +14,6 @@ import (
 )
 
 type Env map[string]string
-
-type MetricStats struct {
-	First float64
-	Last  float64
-	Delta float64
-	Min   float64
-	Max   float64
-	Count int
-	Valid bool
-}
-
-type AggregateStats struct {
-	Count  int
-	Min    float64
-	Avg    float64
-	Max    float64
-	Stddev float64
-	Valid  bool
-}
 
 type RunInfo struct {
 	Dir          string
@@ -51,6 +31,8 @@ var CumulativeMetrics = []string{
 	"xact_rollback",
 	"blks_read",
 	"blks_hit",
+	"tup_returned",
+	"tup_fetched",
 	"tup_inserted",
 	"tup_updated",
 	"tup_deleted",
@@ -240,109 +222,6 @@ func (e Env) Value(key string, defaultValue string) string {
 	return defaultValue
 }
 
-func MetricStat(path string, column string) (MetricStats, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return MetricStats{}, nil
-		}
-		return MetricStats{}, err
-	}
-	defer file.Close()
-
-	reader := csv.NewReader(file)
-	reader.FieldsPerRecord = -1
-
-	header, err := reader.Read()
-	if err != nil {
-		if err != io.EOF {
-			return MetricStats{}, err
-		}
-		return MetricStats{}, nil
-	}
-
-	index := -1
-	for i, name := range header {
-		if name == column {
-			index = i
-			break
-		}
-	}
-	if index < 0 {
-		return MetricStats{}, nil
-	}
-
-	var stats MetricStats
-	for {
-		record, err := reader.Read()
-		if err != nil {
-			if err == io.EOF {
-				break
-			}
-			return MetricStats{}, err
-		}
-		if index >= len(record) || record[index] == "" {
-			continue
-		}
-		value, err := strconv.ParseFloat(record[index], 64)
-		if err != nil {
-			continue
-		}
-		if stats.Count == 0 {
-			stats.First = value
-			stats.Min = value
-			stats.Max = value
-		}
-		stats.Last = value
-		if value < stats.Min {
-			stats.Min = value
-		}
-		if value > stats.Max {
-			stats.Max = value
-		}
-		stats.Count++
-	}
-
-	if stats.Count == 0 {
-		return MetricStats{}, nil
-	}
-	stats.Valid = true
-	stats.Delta = stats.Last - stats.First
-	return stats, nil
-}
-
-func RunMetricValue(runDir string, metric string, mode string) (float64, bool, error) {
-	stats, err := MetricStat(filepath.Join(runDir, "metrics.csv"), metric)
-	if err != nil {
-		return 0, false, err
-	}
-	if !stats.Valid {
-		return 0, false, nil
-	}
-	switch mode {
-	case "delta":
-		return stats.Delta, true, nil
-	case "max":
-		return stats.Max, true, nil
-	default:
-		return 0, false, fmt.Errorf("unsupported metric mode: %s", mode)
-	}
-}
-
-func AggregateMetric(runDirs []string, metric string, mode string) (AggregateStats, error) {
-	var values []float64
-	for _, runDir := range runDirs {
-		value, ok, err := RunMetricValue(runDir, metric, mode)
-		if err != nil {
-			return AggregateStats{}, err
-		}
-		if ok {
-			values = append(values, value)
-		}
-	}
-	return AggregateValues(values), nil
-}
-
 func AggregateValues(values []float64) AggregateStats {
 	if len(values) == 0 {
 		return AggregateStats{}
@@ -374,9 +253,6 @@ func FormatMetric(value float64) string {
 	if math.IsNaN(value) || math.IsInf(value, 0) {
 		return "n/a"
 	}
-	if value == math.Trunc(value) {
-		return strconv.FormatInt(int64(value), 10)
-	}
 	return strconv.FormatFloat(value, 'f', -1, 64)
 }
 
@@ -388,7 +264,7 @@ func FormatMetricFixed(value float64, decimals bool) string {
 		return fmt.Sprintf("%.3f", value)
 	}
 	if value == math.Trunc(value) {
-		return strconv.FormatInt(int64(value), 10)
+		return FormatMetric(value)
 	}
 	return fmt.Sprintf("%.3f", value)
 }

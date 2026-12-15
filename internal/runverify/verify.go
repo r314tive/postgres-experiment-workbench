@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
+	"github.com/r314tive/postgres-experiment-workbench/internal/metricsplan"
 	"github.com/r314tive/postgres-experiment-workbench/internal/querycheck"
 	"github.com/r314tive/postgres-experiment-workbench/internal/runartifact"
 	"github.com/r314tive/postgres-experiment-workbench/internal/runstate"
@@ -905,57 +906,70 @@ func checkMetrics(result *Result, path string, required bool, expectedSamples st
 	}
 
 	bounded := newBoundedCSVReader(file, maxBytes, maxRecordBytes)
-	reader := csv.NewReader(bounded)
-	reader.FieldsPerRecord = -1
-	header, err := reader.Read()
-	if err != nil {
-		addIssue(result, "metrics.csv header read failed: %v", err)
-		return nil
-	}
-	if !contains(header, "sampled_at") {
-		addIssue(result, "metrics.csv missing sampled_at column")
-		return nil
-	}
-	timestampIndex := 0
-	for index, name := range header {
-		if name == "sampled_at" {
-			timestampIndex = index
-			break
-		}
-	}
-
-	rows := 0
+	var rows int
 	var first, last time.Time
-	for {
-		record, err := reader.Read()
+	if !timestampRequired {
+		samples, err := runartifact.ReadMetrics(bounded)
 		if err != nil {
-			if err == io.EOF {
-				break
-			}
-			addIssue(result, "metrics.csv row read failed: %v", err)
+			addIssue(result, "metrics.csv %v", err)
 			return nil
 		}
-		if len(record) > 0 {
-			rows++
-			if timestampIndex >= len(record) {
-				addIssue(result, "metrics.csv row %d has no sampled_at value", rows+1)
-				continue
+		rows, first, last = samples.Count, samples.First, samples.Last
+	} else {
+		reader := csv.NewReader(bounded)
+		reader.FieldsPerRecord = 0
+		header, err := reader.Read()
+		if err != nil {
+			addIssue(result, "metrics.csv header read failed: %v", err)
+			return nil
+		}
+		if !contains(header, "sampled_at") {
+			addIssue(result, "metrics.csv missing sampled_at column")
+			return nil
+		}
+		for _, field := range metricsplan.ContextHeader[len(metricsplan.Header):] {
+			if contains(header, field) {
+				addIssue(result, "metrics.csv benchmark requires the stable 25-column sampler header")
+				return nil
 			}
-			sampledAt, parseErr := time.Parse(time.RFC3339Nano, record[timestampIndex])
-			if parseErr != nil || !strings.HasSuffix(record[timestampIndex], "Z") {
-				if timestampRequired {
-					addIssue(result, "metrics.csv row %d sampled_at is not UTC RFC3339", rows+1)
+		}
+		timestampIndex := 0
+		for index, name := range header {
+			if name == "sampled_at" {
+				timestampIndex = index
+				break
+			}
+		}
+
+		for {
+			record, err := reader.Read()
+			if err != nil {
+				if err == io.EOF {
+					break
 				}
-				continue
+				addIssue(result, "metrics.csv row read failed: %v", err)
+				return nil
 			}
-			sampledAt = sampledAt.UTC()
-			if !last.IsZero() && sampledAt.Before(last) {
-				addIssue(result, "metrics.csv sampled_at values are not monotonic")
+			if len(record) > 0 {
+				rows++
+				if timestampIndex >= len(record) {
+					addIssue(result, "metrics.csv row %d has no sampled_at value", rows+1)
+					continue
+				}
+				sampledAt, parseErr := time.Parse(time.RFC3339Nano, record[timestampIndex])
+				if parseErr != nil || !strings.HasSuffix(record[timestampIndex], "Z") {
+					addIssue(result, "metrics.csv row %d sampled_at is not UTC RFC3339", rows+1)
+					continue
+				}
+				sampledAt = sampledAt.UTC()
+				if !last.IsZero() && sampledAt.Before(last) {
+					addIssue(result, "metrics.csv sampled_at values are not monotonic")
+				}
+				if first.IsZero() {
+					first = sampledAt
+				}
+				last = sampledAt
 			}
-			if first.IsZero() {
-				first = sampledAt
-			}
-			last = sampledAt
 		}
 	}
 	if rows == 0 {

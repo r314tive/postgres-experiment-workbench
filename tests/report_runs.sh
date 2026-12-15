@@ -68,4 +68,63 @@ SHELL_OUT="$("$REPO_DIR/scripts/report_run.sh" "$FIXTURE/no-metrics")"
 grep -q 'Metrics collection was disabled' <<< "$SHELL_OUT"
 grep -q '| Assertion exit | `not recorded` |' <<< "$SHELL_OUT"
 
+expect_exit() {
+  local expected="$1" actual=0
+  shift
+  "$@" >/dev/null 2>&1 || actual=$?
+  if [[ "$actual" != "$expected" ]]; then
+    printf 'FAIL: expected exit %s, got %s: %s\n' "$expected" "$actual" "$*" >&2
+    exit 1
+  fi
+}
+
+# Starting from another directory must not change raw labels or the base
+# directory for relative paths recorded by an external series producer.
+mkdir "$FIXTURE/series input"
+printf 'id\trun_dir\n1\trun-a\n' > "$FIXTURE/series input/runs.tsv"
+(
+  cd "$FIXTURE"
+  unset PGWORKBENCH_BIN
+  OUT="$("$REPO_DIR/scripts/compare_runs.sh" run-a ./run-a)"
+  grep -Fq '| Run dir | `run-a` | `./run-a` |' <<< "$OUT"
+  OUT="$("$REPO_DIR/scripts/summarize_runs.sh" -- 'series input')"
+  grep -Fq '| Runs | `1` |' <<< "$OUT"
+)
+
+# Model a release archive without Go and an unrelated pgworkbench on PATH.
+pack="$FIXTURE/release pack"
+mkdir -p "$pack/scripts" "$FIXTURE/tools" "$FIXTURE/unbuilt/scripts"
+cp "$REPO_DIR"/scripts/{report_run,compare_runs,summarize_runs,compare_run_history,report_cli}.sh "$pack/scripts/"
+cp "$REPO_DIR"/scripts/{report_run,report_cli}.sh "$FIXTURE/unbuilt/scripts/"
+printf '{}\n' > "$pack/pgworkbench-pack.json"
+printf '{}\n' > "$FIXTURE/unbuilt/pgworkbench-pack.json"
+for tool in bash dirname cat; do
+  ln -s "$(command -v "$tool")" "$FIXTURE/tools/$tool"
+done
+ln -s "$RUN_DIR" "$pack/alias"
+GOCACHE="$REPO_DIR/.tmp/go-cache" GOMODCACHE="$REPO_DIR/.tmp/go-mod-cache" \
+  go -C "$REPO_DIR" build -o "$pack/pgworkbench" ./cmd/pgworkbench
+ln -s "$pack/pgworkbench" "$FIXTURE/tools/pgworkbench"
+(
+  cd "$FIXTURE"
+  unset PGWORKBENCH_BIN
+  export PATH="$FIXTURE/tools" PGWORKBENCH_ROOT=/missing
+  for wrapper in report_run compare_runs summarize_runs compare_run_history; do
+    expect_exit 0 "$pack/scripts/$wrapper.sh" --help
+    expect_exit 2 "$pack/scripts/$wrapper.sh"
+  done
+  expect_exit 2 "$pack/scripts/summarize_runs.sh" --bad-option
+  expect_exit 1 "$pack/scripts/compare_run_history.sh" --output
+  expect_exit 127 "$FIXTURE/unbuilt/scripts/report_run.sh" run-a
+  PGWORKBENCH_BIN="$pack/pgworkbench" expect_exit 0 "$FIXTURE/unbuilt/scripts/report_run.sh" run-a
+  "$pack/scripts/report_run.sh" run-a generated/report.md >/dev/null
+  "$pack/scripts/compare_run_history.sh" --output generated/history.md -- 'series input' >/dev/null
+  expect_exit 1 "$pack/scripts/report_run.sh" run-a generated/report.md
+  expect_exit 1 "$pack/scripts/summarize_runs.sh" --output alias/new/report.md 'series input'
+  expect_exit 1 "$pack/scripts/compare_run_history.sh" --output "$FIXTURE/series input/extra.md" 'series input'
+)
+[[ ! -e "$RUN_DIR/new" && ! -e "$FIXTURE/series input/extra.md" ]]
+grep -q '# Experiment Run Report' "$pack/generated/report.md"
+grep -q '# Run History Comparison' "$pack/generated/history.md"
+
 echo "PASS: run reports"

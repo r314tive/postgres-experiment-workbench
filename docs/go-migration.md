@@ -83,8 +83,8 @@ make release-snapshot VERSION="${PGWORKBENCH_RELEASE_VERSION:?export PGWORKBENCH
 The shell scripts remain the compatibility layer for now. `make check` runs the
 Go profile catalog commands, profile SQL planner, and Go failure scanner
 alongside the existing shell tests.
-Run reporting, comparison, summary, and history now have Go equivalents through
-`pgworkbench report`. Env spec listing, display, and validation are covered by
+Run reporting, comparison, summary, and history use `pgworkbench report`.
+Env spec listing, display, and validation are covered by
 `pgworkbench spec`. When a Go command matches shell behavior and is covered by
 tests, Make targets can move to the Go implementation.
 Run manifest and verdict writing uses the versioned Go contract. `auto` remains
@@ -108,10 +108,14 @@ Experiment, matrix, and topology catalog Make targets use the same Go `--raw`
 compatibility path.
 Diagnostic catalog Make targets now use Go for list/show while diagnostic
 execution remains shell/`psql`.
-Run report, summary, and history Make targets now default to Go; shell
-compatibility targets remain available with the `-shell` suffix.
-Run comparison Make target now defaults to Go `--raw` output; the shell
-compatibility target remains available with the `-shell` suffix.
+The `-shell` reporting targets and the repeat and matrix scripts call the same
+Go renderer. The wrappers keep caller-relative inputs (including paths in
+`runs.tsv`), pack-relative output paths and raw comparison labels. Write
+reports outside the input runs and series, using a new destination each time.
+The wrappers prefer an executable path in `PGWORKBENCH_BIN`, then the binary
+beside the pack. In a checkout with Go installed they build from source.
+Without Go they can use `generated/bin/pgworkbench`. They never search
+`PATH` for another `pgworkbench` or fall back to shell arithmetic.
 Metrics sampler planning is available through `pgworkbench metrics plan` while
 actual sampling remains shell/`psql` driven.
 Experiment specs can be preflighted as execution plans with

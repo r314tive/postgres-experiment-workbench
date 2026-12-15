@@ -262,7 +262,41 @@ func TestVerifyDetectsMetricsWithoutSamples(t *testing.T) {
 	}
 }
 
+func TestVerifyOrdinaryMetricsChecksEveryRow(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "runs", "run-a")
+	writeValidV1RunWithMetricsSamples(t, dir, "1", "3")
+	const before = "sampled_at,wal_bytes\n2026-01-01T00:00:00Z,100\n"
+	const after = "\n2026-01-01T00:00:02Z,140\n"
+	for _, tc := range []struct{ middle, issue string }{
+		{"2026-01-01T00:00:01Z,bad", "invalid wal_bytes in sample 2"},
+		{"2026-01-01T00:00:00Z,120", "not monotonic"},
+		{"2026-01-01T00:00:01Z,2", ""}, // a reset is evidence, not corrupt CSV
+	} {
+		writeFile(t, filepath.Join(dir, "metrics.csv"), before+tc.middle+after)
+		result, err := Verify(root, "run-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.issue == "" {
+			if len(result.Issues) != 0 || result.Metrics == nil || result.Metrics.Samples != 3 {
+				t.Fatalf("lost coverage after counter decrease: %+v", result)
+			}
+		} else if !hasIssueContaining(result, tc.issue) || result.Metrics != nil {
+			t.Fatalf("expected %q without coverage, got %+v", tc.issue, result)
+		}
+	}
+}
+
 func TestBenchmarkMetricsRequireCanonicalMonotonicTimestamps(t *testing.T) {
+	t.Run("ordinary context not allowed", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "metrics.csv")
+		writeFile(t, path, "sampled_at,wal_bytes,database_oid\n2026-01-01T00:00:00Z,1,100\n")
+		result := Result{}
+		if checkMetrics(&result, path, true, "", true) != nil || !hasIssueContaining(result, "25-column") {
+			t.Fatalf("unexpected coverage or issues: %v", result.Issues)
+		}
+	})
 	t.Run("malformed", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "metrics.csv")
 		writeFile(t, path, "sampled_at,value\nnot-a-time,1\n")
