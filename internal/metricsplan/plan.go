@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
+// Header is the stable standalone and benchmark sampler contract.
 var Header = []string{
 	"sampled_at",
 	"database_name",
@@ -37,6 +39,11 @@ var Header = []string{
 	"wal_bytes",
 	"current_wal_lsn",
 }
+
+// ContextHeader adds counter identity and reset boundaries for ordinary runs.
+var ContextHeader = append(slices.Clone(Header),
+	"database_oid", "database_stats_reset", "wal_stats_reset", "postmaster_started_at",
+)
 
 type Env func(string) string
 

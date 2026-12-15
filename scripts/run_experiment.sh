@@ -1024,6 +1024,14 @@ start_metrics() {
     pgworkbench_start_owned_process METRICS_PID "$METRICS_STOP_FILE" "$RUN_DIR/metrics.log" \
       "$PGWORKBENCH_BIN" benchmark sample-metrics-v2 "${sampler_args[@]}"
   else
+    # Benchmark v1 also uses this shell sampler. Its 25-column protocol is
+    # fixed; only ordinary runs capture the per-sample reset context.
+    local -a sample_args=()
+    if [[ -z "${PGWORKBENCH_BENCHMARK_PHASE_FILE:-}" &&
+          "${PGWORKBENCH_SOURCE_SPEC_KIND:-}" != benchmark &&
+          -z "${PGWORKBENCH_BENCHMARK_CONTRACT_VERSION:-}" ]]; then
+      sample_args+=(--with-context)
+    fi
     pgworkbench_start_owned_process METRICS_PID "$METRICS_STOP_FILE" "$RUN_DIR/metrics.log" \
       env \
         "METRICS_INTERVAL=${EXPERIMENT_METRICS_INTERVAL:-${METRICS_INTERVAL:-1}}" \
@@ -1031,7 +1039,7 @@ start_metrics() {
         "METRICS_SAMPLES=${EXPERIMENT_METRICS_SAMPLES:-${METRICS_SAMPLES:-}}" \
         "METRICS_OUT=$RUN_DIR/metrics.csv" \
         "METRICS_READY_FILE=$METRICS_READY_FILE" \
-        "$REPO_DIR/scripts/sample_metrics.sh"
+        "$REPO_DIR/scripts/sample_metrics.sh" "${sample_args[@]}"
   fi
   pgworkbench_wait_for_metrics_ready \
     "$METRICS_PID" "$RUN_DIR/metrics.csv" "$METRICS_READY_FILE" "$METRICS_STOP_FILE" || ready_status="$?"

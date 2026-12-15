@@ -6,7 +6,7 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 usage() {
   cat <<'USAGE'
 Usage:
-  scripts/sample_metrics.sh [output.csv]
+  scripts/sample_metrics.sh [--with-context] [output.csv]
 
 Environment:
   METRICS_INTERVAL=1
@@ -20,13 +20,24 @@ Set METRICS_SAMPLES=1 for a single sample. Without METRICS_SAMPLES, the
 sampler runs until METRICS_DURATION seconds have elapsed. When an absolute
 METRICS_READY_FILE is supplied, it is published exclusively as an empty
 mode-0700 directory after the first successful sample. It is unset for
-standalone use.
+standalone use. --with-context adds database identity, statistics reset
+times and server start time to each sample. Append requires a matching header.
 USAGE
 }
 
 if [[ "${1:-}" = "-h" || "${1:-}" = "--help" ]]; then
   usage
   exit 0
+fi
+
+with_context=0
+if [[ "${1:-}" = "--with-context" ]]; then
+  with_context=1
+  shift
+fi
+if (( $# > 1 )) || [[ "${1:-}" == --* ]]; then
+  usage >&2
+  exit 2
 fi
 
 timestamp() {
@@ -82,13 +93,23 @@ fi
 mkdir -p "$(dirname "$OUT_FILE")"
 
 HEADER="sampled_at,database_name,active_sessions,waiting_sessions,lock_waiting_sessions,blocked_sessions,locks_total,locks_waiting,xact_commit,xact_rollback,blks_read,blks_hit,tup_returned,tup_fetched,tup_inserted,tup_updated,tup_deleted,conflicts,deadlocks,temp_files,temp_bytes,wal_records,wal_fpi,wal_bytes,current_wal_lsn"
+psql_args=(-q)
+if (( with_context )); then
+  HEADER+=",database_oid,database_stats_reset,wal_stats_reset,postmaster_started_at"
+  # Capture database and WAL counters and reset times in one statistics snapshot.
+  psql_args+=(--single-transaction -v workbench_metrics_context=1
+    -c "SET LOCAL stats_fetch_consistency = 'snapshot'")
+fi
 
 if [[ "${METRICS_APPEND:-0}" != "1" || ! -s "$OUT_FILE" ]]; then
   printf '%s\n' "$HEADER" > "$OUT_FILE"
+elif ! IFS= read -r existing_header < "$OUT_FILE" || [[ "$existing_header" != "$HEADER" ]]; then
+  echo "Refusing to append metrics with a different CSV header: $OUT_FILE" >&2
+  exit 2
 fi
 
 sample_once() {
-  "$REPO_DIR/scripts/psql.sh" -q -f "$REPO_DIR/sql/metrics_sample.sql" >> "$OUT_FILE"
+  "$REPO_DIR/scripts/psql.sh" "${psql_args[@]}" -f "$REPO_DIR/sql/metrics_sample.sql" >> "$OUT_FILE"
 }
 
 READY_PUBLISHED=0

@@ -28,6 +28,13 @@ case "${FAKE_PSQL_MODE:-success}" in
   success)
     printf '%s\n' "${FAKE_METRICS_ROW:?}"
     ;;
+  format)
+    if [[ "$*" == *" -v workbench_metrics_context=1 "* ]]; then
+      printf '%s,16384,,2026-08-12T08:30:10.000123Z,2026-08-12T08:30:00.789012Z\n' "${FAKE_METRICS_ROW:?}"
+    else
+      printf '%s\n' "${FAKE_METRICS_ROW:?}"
+    fi
+    ;;
   partial-then-success)
     printf '%s' "${FAKE_METRICS_PREFIX:?}"
     : > "${FAKE_PSQL_PAUSED_FILE:?}"
@@ -209,6 +216,39 @@ if [[ "$(wc -l < "$standalone_out" | tr -d ' ')" != "2" ]]; then
   fail "standalone sampler did not write exactly one complete sample"
 fi
 assert_no_ready_temps
+
+# Standalone and legacy benchmark samplers stay at 25 columns. Only a
+# runner-selected option enables the extension; the environment does not.
+sample_format() {
+  METRICS_SAMPLES=1 METRICS_READY_FILE='' FAKE_PSQL_MODE=format FAKE_METRICS_ROW="$METRICS_ROW" \
+    "$BASH" "$FIXTURE_ROOT/scripts/sample_metrics.sh" "$@" >/dev/null
+}
+context_out="$TMP_DIR/context.csv"
+METRICS_APPEND=1 workbench_metrics_context=1 sample_format "$standalone_out"
+sample_format --with-context "$context_out"
+METRICS_APPEND=1 sample_format --with-context "$context_out"
+awk -F, 'NF != 25 { exit 1 } END { if (NR != 3) exit 1 }' "$standalone_out" ||
+  fail "standalone append changed the 25-column format"
+awk -F, '
+  NF != 29 { exit 1 }
+  NR > 1 && ($26 != "16384" || $27 != "" || $28 == "" || $29 == "") { exit 1 }
+  END { if (NR != 3) exit 1 }
+' "$context_out" || fail "context header or sample is incomplete"
+for format in standalone context; do
+  if [[ "$format" == standalone ]]; then
+    target="$standalone_out"
+    args=(--with-context "$target")
+  else
+    target="$context_out"
+    args=("$target")
+  fi
+  cp "$target" "$target.before"
+  if METRICS_APPEND=1 sample_format "${args[@]}" 2>"$TMP_DIR/mismatch.stderr"; then
+    fail "appended a mismatched sample to $format"
+  fi
+  grep -q 'different CSV header' "$TMP_DIR/mismatch.stderr"
+  cmp "$target.before" "$target" || fail "$format changed on rejected append"
+done
 
 # Consuming the token as soon as it becomes visible must not convert a valid
 # publication into a nonzero producer exit. The mkdir shim makes the historical

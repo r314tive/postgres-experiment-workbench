@@ -57,6 +57,7 @@ fi
 grep -q '"status": "passed"' "$RUN_DIR/verdict.json"
 test -s "$RUN_DIR/manifest.env"
 test -s "$RUN_DIR/metrics.csv"
+head -n 1 "$RUN_DIR/metrics.csv" | grep -q ',database_oid,database_stats_reset,wal_stats_reset,postmaster_started_at$'
 if [[ "$(manifest_value "$RUN_DIR/manifest.env" runtime_fingerprint_status)" != "observed" ]]; then
   echo "FAIL: expected observed runtime fingerprint" >&2
   exit 1

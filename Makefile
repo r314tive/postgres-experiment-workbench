@@ -1555,6 +1555,7 @@ native-test:
 		GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) run verify "runs/$$default_id"; \
 		test "$$(POSTGRES_PORT="$$port" PGWORKBENCH_RUNTIME=native PGWORKBENCH_NATIVE_BINDIR="$$bindir" ./scripts/psql.sh -Atq -c 'SHOW log_min_duration_statement')" = '-1'; \
 		POSTGRES_PORT="$$port" PGWORKBENCH_NATIVE_BINDIR="$$bindir" ./tests/diagnostics_live.sh; \
+		POSTGRES_PORT="$$port" PGWORKBENCH_NATIVE_BINDIR="$$bindir" ./tests/metrics_context_live.sh; \
 		for utility_spec in pg-dump/smoke pg-dumpall/smoke pg-restore/smoke; do \
 			case "$$utility_spec" in \
 				pg-dump/smoke) utility_id="$$utility_dump_id" ;; \
