@@ -79,6 +79,18 @@ BUNDLE="$BASE_DIR/run-a.tar.gz"
 (cd "$REPO_DIR" && GOCACHE="$REPO_DIR/.tmp/go-cache" GOMODCACHE="$REPO_DIR/.tmp/go-mod-cache" \
   go run ./cmd/pgworkbench run bundle "$RUN_DIR" "$BUNDLE" >/dev/null)
 
+CLI="$BASE_DIR/pgworkbench"
+(cd "$REPO_DIR" && GOCACHE="$REPO_DIR/.tmp/go-cache" GOMODCACHE="$REPO_DIR/.tmp/go-mod-cache" \
+  go build -o "$CLI" ./cmd/pgworkbench)
+ARCHIVE_JSON="$(cd / && PATH='' PGWORKBENCH_ROOT=/missing "$CLI" run verify --archive "$BUNDLE" --json)"
+grep -q '"valid":true' <<< "$ARCHIVE_JSON"
+grep -q '"run_id":"run-a"' <<< "$ARCHIVE_JSON"
+grep -q '"status":"passed"' <<< "$ARCHIVE_JSON"
+if (cd / && PATH='' PGWORKBENCH_ROOT=/missing "$CLI" benchmark study-verify --archive "$BUNDLE" >/dev/null 2>&1); then
+  echo "FAIL: a run archive was accepted as a study" >&2
+  exit 1
+fi
+
 for copy in missing-inventory changed deleted; do
   mkdir -p "$BASE_DIR/$copy"
   tar -C "$BASE_DIR/$copy" -xzf "$BUNDLE"

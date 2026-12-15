@@ -6,6 +6,10 @@ and the active milestone is described in [roadmap.md](roadmap.md).
 
 ## v0.2 candidate
 
+Run [`make release-setup-check`](release-setup-check.md) before creating a
+tag to identify missing GitHub controls. This read-only check neither grants
+publication authority nor replaces the protected workflow's own checks.
+
 Before creating the candidate commit, run the source/runtime checks:
 
 ```bash

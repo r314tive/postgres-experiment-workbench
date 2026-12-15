@@ -1,7 +1,7 @@
 # Immutable benchmark study design
 
 `benchmark design-create` is an offline planning step between A/A calibration
-and a future A/B execution protocol. It creates two closed versioned artifacts:
+and fixed-design study execution. It creates two closed versioned artifacts:
 
 - `pgworkbench.benchmark-noise-profile/v1`, derived from one independently
   verified A/A run;
@@ -18,9 +18,12 @@ The command does not start PostgreSQL, run a workload, change an existing A/A
 artifact, or alter the A/B v3 protocol. The synthetic local M2.1 evidence is
 complete, while M2.1 remains acceptance-pending until native and Docker A/A
 bundles pass permission-preserving relocated verification on the exact final
-SHA on a qualifying Linux host. The M2.2a artifacts are not consumed by
-benchmark execution yet; that integration and the balanced schedule belong to
-later versioned work.
+SHA on a qualifying Linux host. The M2.3a [offline study
+preflight](benchmark-study.md) verifies v2 artifacts, checks prospective
+`pg_config` specifications, and previews the balanced schedule. The separate
+M2.3b [study execution protocol](benchmark-study-execution.md) consumes the
+verified design and binds fresh outcome evidence; it does not promote local
+synthetic checks into Linux or full method acceptance.
 
 ## Input gate
 
@@ -171,10 +174,11 @@ plus the order-effect counterexample and no-order control. Dependence and
 lognormal examples document failures outside the model; they are not evidence
 of wider applicability. These synthetic checks are not Linux qualification.
 
-M2.2a binds the future randomization algorithm and seed but does not serialize
-or execute an order list. Regenerating the balanced schedule and introducing a
-new execution protocol are M2.3 work. A/B v3 keeps its existing fixed schedule
-and wire contract.
+M2.2a binds the randomization algorithm and seed but does not serialize or
+execute an order list. M2.3a regenerates that schedule during offline preflight
+without modifying the design. M2.3b consumes the same schedule in its separate
+versioned execution protocol. A/B v3 keeps its existing fixed schedule and
+wire contract.
 
 ## CLI
 
@@ -214,7 +218,8 @@ The old `--bootstrap-resamples` and `--analysis-seed` design-create flags are
 rejected, including explicit zero values. They still belong to their unchanged
 A/A and A/B commands where applicable. Human and JSON output reports
 `design_use`: `legacy-planning-only` for v1, `model-conditional-planning-only`
-for v2. Integrity verification is not eligibility for a future runtime consumer.
+for v2. Integrity verification alone is not eligibility for study execution;
+the consumer also checks prospective applicability and its runtime contract.
 
 ## Artifact and bundle layout
 

@@ -102,6 +102,11 @@ producer's old absolute path. Required manifest/verdict files, optional metrics,
 and the bundle inventory must be regular files; symlinks are rejected before
 their content is read.
 
+Use `pgworkbench run verify --archive <file.tar.gz>` directly on a Workbench
+archive. The CLI enforces [container limits](quickstart.md#4-inspect-the-result-and-export-evidence)
+before accepting its contents. It does not execute programs from the archive.
+Both archive and extracted-bundle verification require a complete inventory.
+
 Use `pgworkbench run verify --bundle <extracted-run-dir>` for an extracted
 bundle. In this mode `.pgworkbench-bundle.json` is mandatory, and every regular
 file other than the inventory itself must have exactly one matching size and
@@ -162,6 +167,11 @@ the table makes that storage boundary explicit.
 | `pgworkbench.benchmark-design/v1` | [`benchmark-design.schema.json`](../schemas/benchmark-design.schema.json) | existing `runs/benchmark-design/<id>/design.json`; byte-preserving read/verify support, marked legacy planning-only and ineligible as a current-method design |
 | `pgworkbench.benchmark-design/v2` | [`benchmark-design-v2.schema.json`](../schemas/benchmark-design-v2.schema.json) | current `design-create` output; explicit independent-normal model, calibration sigma upper bound, finite-sample power enumeration and Student-t interval for the same unit-center mean |
 | `pgworkbench.benchmark-design-bundle/v1` | [`benchmark-design-bundle-inventory.schema.json`](../schemas/benchmark-design-bundle-inventory.schema.json) | `benchmark-design-bundle.json` at the extracted design bundle root; inventories the design plus the complete transitive A/A closure |
+| `pgworkbench.benchmark-study-preview/v1` | [`benchmark-study-preview.schema.json`](../schemas/benchmark-study-preview.schema.json) | offline design-v2 applicability and balanced seeded schedule preview; no execution or host qualification |
+| `pgworkbench.benchmark-study-protocol/v1` | [`benchmark-study-protocol.schema.json`](../schemas/benchmark-study-protocol.schema.json) | immutable study protocol binding verified design, specifications, schedule and execution policy |
+| `pgworkbench.benchmark-study-execution/v1` | [`benchmark-study-execution.schema.json`](../schemas/benchmark-study-execution.schema.json) | exact scheduled attempt journal; missing or invalid outcomes cannot produce a completed study decision |
+| `pgworkbench.benchmark-study-run/v1` | [`benchmark-study-run.schema.json`](../schemas/benchmark-study-run.schema.json) | independently rederived study result with complete source inventory and model-conditional mean/Student-t analysis |
+| `pgworkbench.benchmark-study-bundle/v1` | [`benchmark-study-bundle.schema.json`](../schemas/benchmark-study-bundle.schema.json) | closed `benchmark-study-bundle.json` at the extracted outer root; includes the complete self-contained study, design/calibration and fresh trial evidence |
 | `pgworkbench.benchmark-ab-protocol/v3` | [`benchmark-ab-protocol.schema.json`](../schemas/benchmark-ab-protocol.schema.json) | `runs/benchmark-ab/<id>/protocol.json`; binds `pg_config` or the bounded native executable-byte-set subject plus the assigned-GUC parser/source contract |
 | `pgworkbench.benchmark-ab-run/v3` | [`benchmark-ab-run.schema.json`](../schemas/benchmark-ab-run.schema.json) | `runs/benchmark-ab/<id>/result.json`; includes independently derived per-arm effective-settings assessment |
 | `pgworkbench.benchmark-ab-bundle/v1` | [`benchmark-ab-bundle-inventory.schema.json`](../schemas/benchmark-ab-bundle-inventory.schema.json) | `benchmark-ab-bundle.json` at the extracted A/B bundle root |
@@ -184,6 +194,7 @@ the table makes that storage boundary explicit.
 | `pgworkbench.hammerdb-v6-native-run-config/v1` | [`benchmark-driver-hammerdb-config.schema.json`](../schemas/benchmark-driver-hammerdb-config.schema.json) | closed non-secret HammerDB v6.0 PostgreSQL TPROC-C/TPROC-H execute-only input used to reconstruct adapter-generated Tcl |
 | `pgworkbench.benchmark-import-bundle/v1` | [`benchmark-import-bundle-inventory.schema.json`](../schemas/benchmark-import-bundle-inventory.schema.json) | `benchmark-import-bundle.json` at the extracted import bundle root |
 | `pgworkbench.release-evidence-bundle/v1` | [`release-evidence-bundle-inventory.schema.json`](../schemas/release-evidence-bundle-inventory.schema.json) | generated `release-evidence-bundle.json` at the extracted flat release-evidence chain root; unsigned internal-consistency inventory, not remote evidence authentication or release authorization |
+| `pgworkbench.release-remote-object/v1` | [`release-remote-object.schema.json`](../schemas/release-remote-object.schema.json) | single-file unsigned HTTPS observation retaining exact index and typed gate record bytes; offline verification replays digests and semantics, never producer identity, retention or release authorization |
 
 External-driver execution v2 adds
 `execution.json.inputs.driver_runtime`. It records the adapter strategy,

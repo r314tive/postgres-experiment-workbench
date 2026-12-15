@@ -45,6 +45,7 @@ test -f "$ROOT/cmd/pgworkbench/main.go"
 test -f "$ROOT/internal/scenariopack/pack.go"
 test -f "$ROOT/Makefile"
 test -x "$ROOT/scripts/run_experiment.sh"
+test -x "$ROOT/scripts/try_workbench.sh"
 
 (
   cd "$TMP_DIR"
@@ -78,6 +79,7 @@ fi
   "$BIN" run bundle \
     "$ROOT/runs/release-native-smoke" \
     "$ROOT/generated/release-native-smoke.tar.gz"
+  PGWORKBENCH_ROOT=/missing "$BIN" run verify --archive "$ROOT/generated/release-native-smoke.tar.gz"
   mkdir -p "$TMP_DIR/relocated-bundle"
   tar -C "$TMP_DIR/relocated-bundle" -xzf "$ROOT/generated/release-native-smoke.tar.gz"
   "$BIN" run verify --bundle "$TMP_DIR/relocated-bundle/release-native-smoke"

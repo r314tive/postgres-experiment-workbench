@@ -96,9 +96,7 @@ The native backend creates only a workbench-owned cluster beneath
   runs/authoring-smoke \
   generated/authoring-smoke.tar.gz
 
-VERIFY_DIR="$(mktemp -d)"
-tar -xzf generated/authoring-smoke.tar.gz -C "$VERIFY_DIR"
-"$PGWORKBENCH_BIN" run verify --bundle "$VERIFY_DIR/authoring-smoke"
+"$PGWORKBENCH_BIN" run verify --archive generated/authoring-smoke.tar.gz
 ```
 
 A successful required-inventory verification proves internal consistency and
@@ -111,7 +109,7 @@ or establish safety for production. See [assurance-boundary.md](assurance-bounda
 - `pack validate` reports the intended pack id, version, and digest.
 - The expanded plan contains only reviewed workloads and hooks.
 - The run has one terminal verdict and `run verify` passes.
-- The extracted bundle passes `run verify --bundle` at a different absolute
-  path.
+- The portable archive passes `run verify --archive` independently of the
+  original run directory.
 - The PostgreSQL runtime is stopped with
   `PGWORKBENCH_RUNTIME=native scripts/runtime.sh down single` when finished.

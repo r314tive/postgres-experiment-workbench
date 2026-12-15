@@ -68,17 +68,20 @@ type Options struct {
 	NativeBindir               string
 	NativeToolchainDigest      string
 	NativeToolchainManifestRef string
-	PostgresHost               string
-	PostgresPort               int
-	PgBouncerPort              int
-	Stdout                     io.Writer
-	Stderr                     io.Writer
-	Now                        func() time.Time
-	Getenv                     func(string) string
-	RunExperiment              ExperimentRunner
-	VerifyRun                  RunVerifier
-	ParseResult                ResultParser
-	beforeInitialPublish       func(string) error
+	// NativeExpectedManifest enables byte-only revalidation of an independently
+	// verified installation; unlike legacy inspection, it never probes versions.
+	NativeExpectedManifest *nativetoolchain.Manifest
+	PostgresHost           string
+	PostgresPort           int
+	PgBouncerPort          int
+	Stdout                 io.Writer
+	Stderr                 io.Writer
+	Now                    func() time.Time
+	Getenv                 func(string) string
+	RunExperiment          ExperimentRunner
+	VerifyRun              RunVerifier
+	ParseResult            ResultParser
+	beforeInitialPublish   func(string) error
 }
 
 type ArtifactRef struct {
@@ -255,6 +258,11 @@ func Run(root string, catalog speccatalog.Catalog, input string, options Options
 // input before the first trial is allowed to execute.
 func Start(root string, catalog speccatalog.Catalog, plan benchmarkplan.Plan, options Options) (*Execution, error) {
 	options = withDefaults(options)
+	if options.NativeExpectedManifest != nil {
+		manifest := *options.NativeExpectedManifest
+		manifest.Binaries = append([]nativetoolchain.Binary(nil), manifest.Binaries...)
+		options.NativeExpectedManifest = &manifest
+	}
 	if err := validateABEffectiveSettingsOptions(options); err != nil {
 		return nil, err
 	}
@@ -323,7 +331,7 @@ func Start(root string, catalog speccatalog.Catalog, plan benchmarkplan.Plan, op
 	toolchainSnapshotRequired := false
 	if runtimeName == "native" {
 		options.NativeBindir = firstNonEmpty(strings.TrimSpace(options.NativeBindir), strings.TrimSpace(options.Getenv("PGWORKBENCH_NATIVE_BINDIR")))
-		installation, inspectErr := nativetoolchain.Inspect(options.NativeBindir)
+		installation, inspectErr := inspectNativeInstallation(options)
 		if inspectErr != nil {
 			return nil, inspectErr
 		}
@@ -381,14 +389,18 @@ func Start(root string, catalog speccatalog.Catalog, plan benchmarkplan.Plan, op
 		}
 	}()
 	if toolchainSnapshotRequired {
-		installation, inspectErr := nativetoolchain.Inspect(options.NativeBindir)
+		installation, inspectErr := inspectNativeInstallation(options)
 		if inspectErr != nil {
 			return nil, fmt.Errorf("reinspect native toolchain before snapshot: %w", inspectErr)
 		}
 		if installation.Manifest.Digest != options.NativeToolchainDigest {
 			return nil, fmt.Errorf("native toolchain byte identity changed before snapshot")
 		}
-		if snapshotErr := nativetoolchain.Snapshot(installation, filepath.Join(reservedDir, "protocol", "native-toolchain")); snapshotErr != nil {
+		snapshot := nativetoolchain.Snapshot
+		if options.NativeExpectedManifest != nil {
+			snapshot = nativetoolchain.SnapshotBytesBounded
+		}
+		if snapshotErr := snapshot(installation, filepath.Join(reservedDir, "protocol", "native-toolchain")); snapshotErr != nil {
 			return nil, fmt.Errorf("snapshot native toolchain: %w", snapshotErr)
 		}
 	}
@@ -1896,7 +1908,7 @@ func validateNativeToolchainOptions(runtimeName string, options Options) error {
 		if dimension == "native_toolchain" {
 			return fmt.Errorf("native_toolchain subject dimension requires native runtime")
 		}
-		if options.NativeBindir != "" || options.NativeToolchainDigest != "" || options.NativeToolchainManifestRef != "" {
+		if options.NativeBindir != "" || options.NativeToolchainDigest != "" || options.NativeToolchainManifestRef != "" || options.NativeExpectedManifest != nil {
 			return fmt.Errorf("Docker benchmark runtime rejects native toolchain identity")
 		}
 		return nil
@@ -1907,7 +1919,7 @@ func validateNativeToolchainOptions(runtimeName string, options Options) error {
 	if !evidence.IsDigest(options.NativeToolchainDigest) || !evidence.IsPortablePath(options.NativeToolchainManifestRef) {
 		return fmt.Errorf("native benchmark runtime requires a toolchain digest and portable manifest reference")
 	}
-	installation, err := nativetoolchain.Inspect(options.NativeBindir)
+	installation, err := inspectNativeInstallation(options)
 	if err != nil {
 		return err
 	}
@@ -1915,6 +1927,17 @@ func validateNativeToolchainOptions(runtimeName string, options Options) error {
 		return fmt.Errorf("native toolchain byte identity differs from the bound protocol")
 	}
 	return nil
+}
+
+func inspectNativeInstallation(options Options) (nativetoolchain.Installation, error) {
+	if options.NativeExpectedManifest == nil {
+		return nativetoolchain.Inspect(options.NativeBindir)
+	}
+	installation := nativetoolchain.Installation{Bindir: options.NativeBindir, Manifest: *options.NativeExpectedManifest}
+	if err := nativetoolchain.RevalidateBytesBounded(installation); err != nil {
+		return nativetoolchain.Installation{}, err
+	}
+	return installation, nil
 }
 
 func validateNativeIdentity(root, runtimeName string, options Options) error {

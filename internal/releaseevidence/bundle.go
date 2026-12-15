@@ -135,6 +135,9 @@ type bundleCreateHooks struct {
 }
 
 type bundleVerifyHooks struct {
+	// verifiedSnapshots shares the exact retained, validated chain with a
+	// read-only consumer before the final pathname and byte confirmations.
+	verifiedSnapshots  func([]bundleSnapshot) error
 	beforeFinalConfirm func() error
 	afterEntryConfirm  func() error
 }
@@ -580,6 +583,11 @@ func verifyBundle(root string, hooks bundleVerifyHooks) (result BundleVerificati
 	result.Records = int64(len(snapshots))
 	result.EvidenceBytes = actualTotal
 	result.TreeDigest = inventory.TreeDigest
+	if len(result.Issues) == 0 && hooks.verifiedSnapshots != nil {
+		if err := hooks.verifiedSnapshots(snapshots); err != nil {
+			return result, fmt.Errorf("verify retained evidence bundle snapshots: %w", err)
+		}
+	}
 	if hooks.beforeFinalConfirm != nil {
 		if err := hooks.beforeFinalConfirm(); err != nil {
 			return result, fmt.Errorf("prepare evidence bundle final confirmation: %w", err)

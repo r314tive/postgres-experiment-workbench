@@ -623,6 +623,27 @@ func TestRunEvidenceBundleCreateAndVerifyStandaloneNoGo(t *testing.T) {
 	}
 
 	extracted := extractEvidenceBundleCLI(t, archive, t.TempDir())
+	var direct bytes.Buffer
+	if err := runEvidenceTo(&direct, []string{"bundle", "verify", "--archive", archive, "--json"}); err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Archive string `json:"archive"`
+		releaseevidence.BundleVerification
+	}
+	if err := json.Unmarshal(direct.Bytes(), &result); err != nil || !result.Valid ||
+		result.Archive != archive || result.Root != "" || result.Records != 1 ||
+		result.IndexVerification.Decision != releaseevidence.DecisionNoGo || result.IndexVerification.AuthorizationEligible {
+		t.Fatalf("unexpected archive verification: %v %s", err, direct.String())
+	}
+	direct.Reset()
+	if err := runEvidenceTo(&direct, []string{"bundle", "verify", "--archive", archive}); err != nil ||
+		!strings.Contains(direct.String(), "decision=no-go") || !strings.Contains(direct.String(), "authorization_eligible=false") {
+		t.Fatalf("expected no-go archive: %v %s", err, direct.String())
+	}
+	if err := runEvidenceTo(&direct, []string{"bundle", "verify", "--archive", archive, extracted}); err == nil {
+		t.Fatal("accepted both extracted root and archive")
+	}
 	var verifyOutput bytes.Buffer
 	if err := runEvidenceTo(&verifyOutput, []string{"bundle", "verify", extracted}); err != nil {
 		t.Fatal(err)

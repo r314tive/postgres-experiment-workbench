@@ -39,7 +39,7 @@ It binds the candidate and same-run draft assets to the source control artifact,
 current tag-ruleset and immutable-release API digests, and the reviewed ruleset
 revision.
 
-Current adapters verify local record semantics and content digests. They do not
+Current attachment adapters verify local record semantics and content digests. They do not
 fetch the durable reference, authenticate its producer, or prove remote
 retention. Attached evidence therefore uses these values:
 
@@ -50,7 +50,11 @@ retention. Attached evidence therefore uses these values:
 Passed records with only these assurances appear in `unqualified_evidence`, and
 the effective decision stays `NO-GO`. V3 cannot authorize release because it
 does not verify the producer, remote object digest, or retention. A future
-adapter must perform those checks.
+adapter must perform those checks. The separate
+[`evidence object` commands](release-remote-evidence.md) can now fetch one
+attached HTTPS gate record and retain an independently checked byte snapshot.
+That unsigned observation does not authenticate its producer, prove retention,
+fetch nested dependencies, or upgrade index assurance.
 
 GitHub Actions run and artifact URLs are transport references, not durable
 evidence, and the CLI rejects them as `--evidence-ref` values. The
@@ -334,12 +338,14 @@ revision chain:
 pgworkbench evidence bundle create --json \
   evidence/index-r7.json generated/release-evidence-r7.tar.gz
 
-# Preserve the archived 0644 modes even under a restrictive umask, then verify:
-mkdir -p extracted
-tar -xpzf generated/release-evidence-r7.tar.gz -C extracted
 pgworkbench evidence bundle verify --json \
-  extracted/pgworkbench-release-evidence
+  --archive generated/release-evidence-r7.tar.gz
 ```
+
+With `--archive`, the standalone CLI checks the container in a private directory
+and verifies the complete chain before returning a result. The JSON names the
+input in `archive` and leaves `root` empty. For a trusted, already extracted
+bundle, use `pgworkbench evidence bundle verify <extracted-root>` instead.
 
 The archive root contains exactly `release-evidence-bundle.json` and the
 canonical contiguous `index-r0.json` through `index-r<N>.json` chain. Index
@@ -366,3 +372,9 @@ artifacts, or other external evidence. It verifies only the relocated chain's
 bytes, modes, lineage, candidate, and outcome. The inventory is unsigned and
 self-describing, so publisher trust still requires an independently trusted
 archive digest, signature, or release provenance.
+
+To check the original typed records against every transition as well, use
+[`evidence records verify`](release-record-closure.md) with this archive
+or its extracted root and a separate directory containing the exact directly attached JSON
+records. This adds offline direct-record closure without changing the v1 bundle
+format or upgrading producer, retention or release-authorization claims.

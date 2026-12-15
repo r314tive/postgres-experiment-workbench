@@ -57,6 +57,11 @@ BENCHMARK_DESIGN_AA_RUN ?=
 BENCHMARK_DESIGN ?=
 BENCHMARK_DESIGN_OPTIONS ?=
 BENCHMARK_DESIGN_BUNDLE_OUT ?=
+BENCHMARK_STUDY ?=
+BENCHMARK_STUDY_BASELINE ?=
+BENCHMARK_STUDY_CANDIDATE ?=
+BENCHMARK_STUDY_OPTIONS ?=
+BENCHMARK_STUDY_BUNDLE_OUT ?=
 BENCHMARK_DRIVER_ID ?=
 BENCHMARK_DRIVER_RUNTIME_ROOT ?=
 BENCHMARK_DRIVER_BINARY ?=
@@ -140,6 +145,7 @@ help:
 	@printf '  %-24s %s\n' 'make docker-down' 'Stop PostgreSQL workbench, keep volume'
 	@printf '  %-24s %s\n' 'make docker-reset' 'Recreate PostgreSQL volume'
 	@printf '  %-24s %s\n' 'make quickstart-plan' 'Preview the smoke experiment quickstart'
+	@printf '  %-24s %s\n' 'make try' 'Run and verify a fresh native smoke experiment, then stop it'
 	@printf '  %-24s %s\n' 'make quickstart' 'Run smoke quickstart and write report.md'
 	@printf '  %-24s %s\n' 'make doctor' 'Check local workbench prerequisites'
 	@printf '  %-24s %s\n' 'make compatibility' 'Render declared candidate support cells'
@@ -258,6 +264,11 @@ help:
 	@printf '  %-24s %s\n' 'make benchmark-design-verify' 'Verify BENCHMARK_DESIGN artifact'
 	@printf '  %-24s %s\n' 'make benchmark-design-verify-bundle' 'Verify an extracted benchmark-design bundle'
 	@printf '  %-24s %s\n' 'make benchmark-design-bundle' 'Bundle BENCHMARK_DESIGN and A/A source closure'
+	@printf '  %-24s %s\n' 'make benchmark-study-preflight' 'Check design v2 and prospective study specifications'
+	@printf '  %-24s %s\n' 'make benchmark-study-run' 'Execute the fixed design-bound study'
+	@printf '  %-24s %s\n' 'make benchmark-study-verify' 'Verify complete local study evidence'
+	@printf '  %-24s %s\n' 'make benchmark-study-verify-bundle' 'Verify an extracted study bundle root'
+	@printf '  %-24s %s\n' 'make benchmark-study-bundle' 'Bundle a study and its full evidence closure'
 	@printf '  %-24s %s\n' 'make benchmark-ab-run' 'Run qualified counterbalanced A/B protocol'
 	@printf '  %-24s %s\n' 'make benchmark-ab-show' 'Show BENCHMARK_AB_RUN artifact'
 	@printf '  %-24s %s\n' 'make benchmark-ab-verify' 'Verify BENCHMARK_AB_RUN artifact'
@@ -327,6 +338,7 @@ help:
 	@printf '  %-24s %s\n' 'make release-snapshot' 'Build pgworkbench release archives'
 	@printf '  %-24s %s\n' 'make release-smoke' 'Smoke-test the current-platform standalone archive'
 	@printf '  %-24s %s\n' 'make candidate-preflight' 'Require one clean, versioned immutable release candidate'
+	@printf '  %-24s %s\n' 'make release-setup-check' 'Inspect GitHub publication prerequisites (read-only, requires gh and jq)'
 	@printf '  %-24s %s\n' 'make check' 'Run static and no-Docker checks'
 	@printf '  %-24s %s\n' 'make test' 'Run profile and workload verification'
 	@printf '  %-24s %s\n' 'make release-check' 'Run release readiness checks'
@@ -370,6 +382,14 @@ docker-reset:
 	PGWORKBENCH_RUNTIME=docker COMPOSE="$(COMPOSE)" ENV_FILE="$(ENV_FILE)" ./scripts/runtime.sh reset "$(TOPOLOGY)"
 	@PGWORKBENCH_RUNTIME=docker ./scripts/apply_pg_config.sh "$(PG_CONFIG)"
 
+.PHONY: try
+try: pgworkbench
+	@./scripts/try_workbench.sh --source
+
+.PHONY: release-setup-check
+release-setup-check:
+	@./scripts/release_setup_check.sh
+
 .PHONY: quickstart-plan
 quickstart-plan:
 	@GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(GO) run ./cmd/pgworkbench experiment plan smoke
@@ -378,9 +398,9 @@ quickstart-plan:
 quickstart:
 	@GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) experiment run --runtime "$(PGWORKBENCH_RUNTIME)" --run-id "$(QUICKSTART_RUN_ID)" smoke
 	@GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) run verify "runs/$(QUICKSTART_RUN_ID)"
-	@GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) report run "runs/$(QUICKSTART_RUN_ID)" > "runs/$(QUICKSTART_RUN_ID)/report.md"
+	@GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) report run "runs/$(QUICKSTART_RUN_ID)" "generated/$(QUICKSTART_RUN_ID)-report.md"
 	@printf 'Quickstart run: %s\n' "runs/$(QUICKSTART_RUN_ID)"
-	@printf 'Quickstart report: %s\n' "runs/$(QUICKSTART_RUN_ID)/report.md"
+	@printf 'Quickstart report: %s\n' "generated/$(QUICKSTART_RUN_ID)-report.md"
 
 .PHONY: doctor
 doctor:
@@ -967,11 +987,28 @@ benchmark-aa-bundle:
 	@test -n "$(BENCHMARK_AA_RUN)" || { echo 'Usage: make benchmark-aa-bundle BENCHMARK_AA_RUN=<aa-id-or-dir> [BENCHMARK_AA_BUNDLE_OUT=generated/aa.tar.gz]' >&2; exit 2; }
 	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark aa-bundle "$(BENCHMARK_AA_RUN)" $(if $(strip $(BENCHMARK_AA_BUNDLE_OUT)),"$(BENCHMARK_AA_BUNDLE_OUT)",)
 
+.PHONY: benchmark-study-preflight benchmark-study-run benchmark-study-verify benchmark-study-verify-bundle benchmark-study-bundle
+benchmark-study-preflight benchmark-study-run:
+	@test -n "$(BENCHMARK_DESIGN)" -a -n "$(BENCHMARK_STUDY_BASELINE)" -a -n "$(BENCHMARK_STUDY_CANDIDATE)" || { echo 'BENCHMARK_DESIGN, BENCHMARK_STUDY_BASELINE and BENCHMARK_STUDY_CANDIDATE are required' >&2; exit 2; }
+	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark $(patsubst benchmark-%,%,$@) --design "$(BENCHMARK_DESIGN)" --baseline "$(BENCHMARK_STUDY_BASELINE)" --candidate "$(BENCHMARK_STUDY_CANDIDATE)" $(BENCHMARK_STUDY_OPTIONS)
+
+benchmark-study-verify:
+	@test -n "$(BENCHMARK_STUDY)" || { echo 'BENCHMARK_STUDY=<study-id-or-dir> is required' >&2; exit 2; }
+	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark study-verify "$(BENCHMARK_STUDY)"
+
+benchmark-study-verify-bundle:
+	@test -n "$(BENCHMARK_STUDY)" || { echo 'BENCHMARK_STUDY=<extracted-bundle-root> is required' >&2; exit 2; }
+	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark study-verify --bundle "$(BENCHMARK_STUDY)"
+
+benchmark-study-bundle:
+	@test -n "$(BENCHMARK_STUDY)" || { echo 'BENCHMARK_STUDY=<study-id-or-dir> is required' >&2; exit 2; }
+	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark study-bundle "$(BENCHMARK_STUDY)" $(if $(strip $(BENCHMARK_STUDY_BUNDLE_OUT)),"$(BENCHMARK_STUDY_BUNDLE_OUT)",)
+
 .PHONY: benchmark-design-create
 benchmark-design-create:
 	@test -n "$(BENCHMARK_DESIGN_ID)" || { echo 'Usage: make benchmark-design-create BENCHMARK_DESIGN_ID=<id> BENCHMARK_DESIGN_AA_RUN=<aa-id-or-dir> BENCHMARK_DESIGN_OPTIONS="<required design options>"' >&2; exit 2; }
 	@test -n "$(BENCHMARK_DESIGN_AA_RUN)" || { echo 'Usage: make benchmark-design-create BENCHMARK_DESIGN_ID=<id> BENCHMARK_DESIGN_AA_RUN=<aa-id-or-dir> BENCHMARK_DESIGN_OPTIONS="<required design options>"' >&2; exit 2; }
-	@test -n "$(BENCHMARK_DESIGN_OPTIONS)" || { echo 'BENCHMARK_DESIGN_OPTIONS must supply MDE, practical threshold, confidence, power, bootstrap resamples, analysis seed, and randomization seed' >&2; exit 2; }
+	@test -n "$(BENCHMARK_DESIGN_OPTIONS)" || { echo 'BENCHMARK_DESIGN_OPTIONS must supply MDE, practical threshold, confidence, power, --assume-independent-normal-centers, and randomization seed' >&2; exit 2; }
 	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(PGWORKBENCH_CLI) benchmark design-create --design-id "$(BENCHMARK_DESIGN_ID)" $(BENCHMARK_DESIGN_OPTIONS) "$(BENCHMARK_DESIGN_AA_RUN)"
 
 .PHONY: benchmark-design-show
@@ -1456,6 +1493,8 @@ check: schema-check
 	./tests/compose_loopback_ports.sh
 	./tests/candidate_identity.sh
 	./tests/release_workflow_graph.sh
+	./tests/release_setup_check.sh
+	./tests/try_workbench.sh
 	./tests/external_driver_gate.sh
 	./tests/benchmark_phase.sh
 	./tests/effective_pg_settings.sh

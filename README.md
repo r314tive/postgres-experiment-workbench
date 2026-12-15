@@ -21,23 +21,38 @@ scenario pack
 
 ## Quick Start
 
+With PostgreSQL server tools on PATH, Bash 4+, Python 3 and the Go version in
+`.go-version`, run one isolated experiment from this checkout:
+
 ```bash
-make runtime-reset PGWORKBENCH_RUNTIME=docker
-make profile-reset PROFILE=smoke PROFILE_SIZE=small
-make monitor
-make diagnostics-list
-make diagnostics-run DIAGNOSTIC=activity
+make try
+```
+
+This creates a private workspace, checks 10,000 rows, stops its own cluster
+and prints the paths to a Markdown report and a verified archive. Each run
+uses a fresh directory. See [the starter](docs/try-workbench.md) for standalone
+use without Go or for selecting a specific PostgreSQL installation.
+
+For Docker Compose, use the manual workflow instead:
+
+```bash
+make doctor
+make quickstart-plan
+make quickstart QUICKSTART_RUN_ID=quickstart-local
+make runtime-down PGWORKBENCH_RUNTIME=docker TOPOLOGY=single
 ```
 
 Docker is the default, but it is not required for the single-node path:
 
 ```bash
-pgworkbench doctor --runtime native
-pgworkbench experiment run --runtime native smoke
-
-# From a source checkout:
-PGWORKBENCH_RUNTIME=native make quickstart
+PGWORKBENCH_RUNTIME=native make doctor
+PGWORKBENCH_RUNTIME=native make quickstart QUICKSTART_RUN_ID=quickstart-native
+make runtime-down PGWORKBENCH_RUNTIME=native TOPOLOGY=single
 ```
+
+Use a new run ID for each attempt; existing evidence is not a scratch directory.
+The [complete quickstart](docs/quickstart.md) covers prerequisites, archive and
+source paths, reports, portable bundles, failure inspection, and cleanup.
 
 Native mode creates and owns an isolated cluster under `.tmp/native/`; it does
 not attach the experiment runner to an arbitrary PostgreSQL server. See
@@ -67,7 +82,10 @@ cd pgworkbench-<version>-<os>-<arch>
 ./pgworkbench pack validate
 # Run these only on a runtime-gated platform:
 ./pgworkbench doctor --runtime native
-./pgworkbench benchmark run --runtime native --subject baseline pgbench/smoke
+./pgworkbench experiment plan smoke
+./pgworkbench experiment run --runtime native --run-id quickstart-local smoke
+./pgworkbench run verify runs/quickstart-local
+PGWORKBENCH_RUNTIME=native ./scripts/runtime.sh down single
 ```
 
 For a source build, run `make pgworkbench`. If the binary is moved away from
@@ -78,6 +96,13 @@ execution requires PostgreSQL client/server binaries (`initdb`, `pg_ctl`,
 directory. Docker remains useful for multi-service topologies, but is not a
 requirement for the isolated single-node experiment, utility, and benchmark
 paths.
+
+The shell helpers require Bash 4 or newer; on macOS, put an installed current
+Bash ahead of the system Bash on `PATH`. Keep the same pack, environment file,
+runtime selection, and PostgreSQL installation for execution and cleanup.
+Follow the documentation shipped with the selected archive: commands described
+on a development branch are not a claim that older published binaries contain
+them.
 
 ## Benchmarks
 
@@ -246,8 +271,26 @@ pgworkbench benchmark design-bundle \
 pgworkbench benchmark design-verify --json --bundle \
   <extracted-root>/runs/benchmark-design/read-only-study-v2
 
-# The counterbalanced path requires the complete strict policy documented in
-# docs/benchmark-ab.md, then supports independent verification and bundling:
+# Consume that design through the separate fixed-design study protocol.
+# First create these two prospective specs as described in
+# docs/benchmark-study.md; they are not built-in presets. Both must declare
+# exactly the design's 2N trials per arm and practical threshold.
+pgworkbench benchmark study-preflight \
+  --design read-only-study-v2 \
+  --baseline pgbench/study-baseline --candidate pgbench/study-candidate
+# Execution additionally requires the complete strict policy from calibration;
+# the bracket below denotes required options, not literal shell input.
+pgworkbench benchmark study-run \
+  --design read-only-study-v2 \
+  --baseline pgbench/study-baseline --candidate pgbench/study-candidate \
+  --run-id read-only-study-run [matching-strict-qualification-options]
+pgworkbench benchmark study-verify read-only-study-run
+pgworkbench benchmark study-bundle \
+  read-only-study-run generated/benchmark-study.tar.gz
+pgworkbench benchmark study-verify --archive generated/benchmark-study.tar.gz
+
+# Separate legacy A/B v3 workflow: this does NOT consume the design above.
+# It requires its own complete strict policy from docs/benchmark-ab.md:
 pgworkbench benchmark ab-run [analysis-and-qualification-options] \
   <baseline-benchmark> <candidate-benchmark>
 pgworkbench benchmark ab-verify <ab-run-id>
@@ -305,6 +348,16 @@ explicit independent-normal, common-variance assumption; power is conditional,
 not guaranteed. V1 remains verifiable as legacy planning-only. Neither version
 feeds A/B v3 or makes the still-pending M2.1 Linux gates pass. See
 [docs/benchmark-design.md](docs/benchmark-design.md).
+
+The current source candidate's separate `study-preflight` → `study-run` →
+`study-verify` path consumes v2 designs. Preflight is offline; execution binds
+new outcomes to the fixed seeded schedule, and verification re-derives its
+unit-mean/Student-t analysis. `study-bundle` packages the entire retained
+closure for required-inventory verification after relocation. Missing required
+outcomes close inference rather than reducing or extending the study. These
+commands are not a claim of availability in older published archives, Linux
+acceptance, achieved power, or absence of model violations. See
+[the study execution guide](docs/benchmark-study-execution.md).
 
 The candidate's separate `benchmark ab-run` path may issue a bounded decision
 only after its counterbalanced `AB/BA` schedule, complete fixed qualification
@@ -640,7 +693,9 @@ go run ./cmd/pgworkbench scan failures logs generated
 
 ## CI
 
-Default CI runs `make check`, `make test`, and `make scan-artifacts`.
+Default CI runs `make check`, `make test`, `make scan-artifacts` and the
+native PostgreSQL checks. Before preparing a tag, run
+[`make release-setup-check`](docs/release-setup-check.md) to inspect GitHub settings.
 PostgreSQL source-tree checks are manual/opt-in. Details live in
 [docs/ci.md](docs/ci.md).
 Compatibility notes live in [docs/compatibility.md](docs/compatibility.md).
@@ -688,6 +743,7 @@ go run ./cmd/pgworkbench run show runs/<run-id>
 go run ./cmd/pgworkbench run bundle runs/<run-id> generated/run.tar.gz
 go run ./cmd/pgworkbench run bundle --json runs/<run-id> generated/run.tar.gz
 go run ./cmd/pgworkbench run verify --json runs/<run-id>
+go run ./cmd/pgworkbench run verify --archive generated/<run-id>.tar.gz
 go run ./cmd/pgworkbench run verify --bundle <extracted-run-dir>
 go run ./cmd/pgworkbench report run runs/<run-id>
 go run ./cmd/pgworkbench report compare runs/a runs/b
@@ -726,10 +782,11 @@ go run ./cmd/pgworkbench evidence controls attach \
 # Bundle the revision chain:
 go run ./cmd/pgworkbench evidence bundle create --json \
   evidence/index-r2.json generated/release-evidence.tar.gz
-# Verify it after extracting to a different directory:
-mkdir -p extracted && tar -xpzf generated/release-evidence.tar.gz -C extracted
+# Verify the chain, then replay it with the original attached JSON records:
 go run ./cmd/pgworkbench evidence bundle verify --json \
-  extracted/pgworkbench-release-evidence
+  --archive generated/release-evidence.tar.gz
+go run ./cmd/pgworkbench evidence records verify --json \
+  --archive generated/release-evidence.tar.gz --records-dir downloaded
 ```
 
 Attachments validate record contents, not the provenance or durability of an

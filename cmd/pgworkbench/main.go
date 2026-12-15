@@ -108,6 +108,11 @@ func run(args []string) error {
 	if args[0] == "evidence" {
 		return runEvidence(args[1:])
 	}
+	// Archive paths are relative to the caller, independent of pack discovery.
+	if len(args) >= 3 && ((args[0] == "run" && args[1] == "verify") ||
+		(args[0] == "benchmark" && args[1] == "study-verify")) && hasArchiveOption(args[2:]) {
+		return verifyEvidenceArchive(os.Stdout, args[0], args[2:])
+	}
 	if args[0] == "bridge" && len(args) > 2 && args[1] == "pgdrill" && args[2] == "verify" {
 		root, rootErr := findRepoRoot()
 		if rootErr != nil {
@@ -118,7 +123,7 @@ func run(args []string) error {
 		}
 		return runPGDrillBridge(root, args[2:])
 	}
-	if args[0] == "benchmark" && len(args) > 1 && (args[1] == "operation" || oneOfString(args[1], "import", "import-verify", "import-bundle", "driver-run-verify", "run-show", "run-verify", "run-bundle", "compare", "history-create", "history-show", "history-verify", "history-bundle", "campaign-show", "campaign-verify", "campaign-bundle", "host-inspect", "host-verify", "aa-show", "aa-verify", "aa-bundle", "design-create", "design-show", "design-verify", "design-bundle", "ab-show", "ab-verify", "ab-bundle")) {
+	if args[0] == "benchmark" && len(args) > 1 && (args[1] == "operation" || oneOfString(args[1], "import", "import-verify", "import-bundle", "driver-run-verify", "run-show", "run-verify", "run-bundle", "compare", "history-create", "history-show", "history-verify", "history-bundle", "campaign-show", "campaign-verify", "campaign-bundle", "host-inspect", "host-verify", "aa-show", "aa-verify", "aa-bundle", "design-create", "design-show", "design-verify", "design-bundle", "study-preflight", "study-verify", "study-bundle", "ab-show", "ab-verify", "ab-bundle")) {
 		root, rootErr := findRepoRoot()
 		if rootErr != nil {
 			root, rootErr = os.Getwd()
@@ -207,6 +212,10 @@ func usage() {
 	pgworkbench evidence controls attach --index index-rN.json --evidence-file record.json --evidence-ref uri --output index-rN+1.json [--json]
 	pgworkbench evidence bundle create [--json] <index-rN.json> <bundle.tar.gz>
 	pgworkbench evidence bundle verify [--json] <extracted-root>
+	pgworkbench evidence bundle verify [--json] --archive <file.tar.gz>
+	pgworkbench evidence records verify [--json] (--bundle <extracted-root> | --archive <file.tar.gz>) --records-dir <records-dir>
+	pgworkbench evidence object capture [--json] --index <index.json> --gate <gate> --allow-origin <https-origin> --output <observation.json>
+	pgworkbench evidence object verify [--json] <observation.json>
 	pgworkbench bridge pgdrill export [--json] [--bundle] [--reviewed-predicate-file file] <run-or-bundle> <output.json>
 	pgworkbench bridge pgdrill verify [--json] [--source run-or-bundle] <baseline.json>
   pgworkbench dataset list [--raw]
@@ -268,6 +277,11 @@ func usage() {
   pgworkbench benchmark design-show [--json] <design-dir-or-id>
   pgworkbench benchmark design-verify [--json] [--bundle] <design-dir-or-id>
   pgworkbench benchmark design-bundle [--json] <design-dir-or-id> [output.tar.gz]
+  pgworkbench benchmark study-preflight [--json] --design <design-dir-or-id> --baseline <benchmark-spec> --candidate <benchmark-spec>
+  pgworkbench benchmark study-run [--json] --design <design-dir-or-id> --baseline <benchmark-spec> --candidate <benchmark-spec> [--run-id id] [--runtime docker|native] [--native-bindir absolute-path] [qualification-options]
+  pgworkbench benchmark study-verify [--json] [--bundle] <study-dir-or-id-or-extracted-bundle-root>
+  pgworkbench benchmark study-verify [--json] --archive <study.tar.gz>
+  pgworkbench benchmark study-bundle [--json] <study-dir-or-id> [output.tar.gz]
   pgworkbench benchmark ab-run [--json] [--runtime docker|native] [--run-id id] [--subject-dimension pg_config|native_toolchain] [--native-bindir absolute-path] [--baseline-native-bindir absolute-path] [--candidate-native-bindir absolute-path] [--baseline-subject label] [--candidate-subject label] [analysis-options] [qualification-options] <baseline-benchmark> <candidate-benchmark>
   pgworkbench benchmark ab-show [--json] <ab-run-dir-or-id>
   pgworkbench benchmark ab-verify [--json] [--bundle] <ab-run-dir-or-id>
@@ -312,6 +326,7 @@ func usage() {
   pgworkbench run show [--json] <run-dir-or-id>
   pgworkbench run bundle [--json] <run-dir-or-id> [output.tar.gz]
   pgworkbench run verify [--json] [--bundle] <run-dir-or-id>
+  pgworkbench run verify [--json] --archive <run.tar.gz>
   pgworkbench run write-manifest --run-dir <run-dir>
   pgworkbench run write-verdict --run-dir <run-dir> --status <status> --message <message> [--finished-at <time>]
   pgworkbench spec list <workload|experiment|benchmark|matrix|topology|dataset|utility-test|utility-suite>
@@ -551,6 +566,12 @@ func runEvidence(args []string) error {
 }
 
 func runEvidenceTo(writer io.Writer, args []string) error {
+	if len(args) >= 1 && args[0] == "records" {
+		return runEvidenceRecords(writer, args[1:])
+	}
+	if len(args) >= 1 && args[0] == "object" {
+		return runEvidenceObject(writer, args[1:])
+	}
 	if len(args) >= 2 && args[0] == "candidate" && args[1] == "init" {
 		return runEvidenceCandidateInit(writer, args[2:])
 	}
@@ -569,7 +590,7 @@ func runEvidenceTo(writer io.Writer, args []string) error {
 		}
 	}
 	if len(args) < 2 || args[0] != "release" || (args[1] != "verify" && args[1] != "status") {
-		return fmt.Errorf("usage: pgworkbench evidence <release <verify|status>|candidate init|gate attach|controls attach|bundle <create|verify>> [options]")
+		return fmt.Errorf("usage: pgworkbench evidence <release <verify|status>|candidate init|gate attach|controls attach|bundle <create|verify>|records verify|object <capture|verify>> [options]")
 	}
 	action := args[1]
 	jsonOutput, inputs, err := parseJSONOptionArgs(args[2:])
@@ -978,6 +999,9 @@ func renderEvidenceBundleCreateResult(writer io.Writer, jsonOutput bool, result 
 }
 
 func runEvidenceBundleVerify(writer io.Writer, args []string) error {
+	if hasArchiveOption(args) {
+		return verifyReleaseArchive(writer, args)
+	}
 	jsonOutput, inputs, err := parseEvidenceBundleArgs(args)
 	if err != nil {
 		return err
@@ -2989,6 +3013,14 @@ func runBenchmark(root string, catalog speccatalog.Catalog, args []string) error
 			return benchmarkaa.RenderJSON(os.Stdout, bundle)
 		}
 		return benchmarkaa.RenderBundle(os.Stdout, bundle)
+	case "study-preflight":
+		return runBenchmarkStudyPreflight(root, catalog, args[1:])
+	case "study-run":
+		return runBenchmarkStudy(root, catalog, args[1:])
+	case "study-verify":
+		return runBenchmarkStudyVerify(root, args[1:])
+	case "study-bundle":
+		return runBenchmarkStudyBundle(root, args[1:])
 	case "design-create":
 		options, inputs, err := parseBenchmarkDesignCreateArgs(args[1:])
 		if err != nil {

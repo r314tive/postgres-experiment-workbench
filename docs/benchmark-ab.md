@@ -9,8 +9,10 @@ capacity promise, TPC result, host-ownership proof, or remote attestation.
 Ordinary `benchmark compare` is descriptive. Its two series are scheduled
 independently, so it cannot separate subject effect from time-ordered host
 drift. Qualification labels, command-line switches, and post-hoc metadata do
-not turn that path into a performance verdict. Only the counterbalanced runner
-described here may enter the decision gate.
+not turn that path into a performance verdict. A decision requires an explicit
+versioned execution protocol: the A/B v3 runner described here or the separate
+[fixed-design study runner](benchmark-study-execution.md). Their methods,
+evidence contracts, and decision vocabularies are not interchangeable.
 
 ## Design in one picture
 

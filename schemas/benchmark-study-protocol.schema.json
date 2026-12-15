@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/r314tive/postgres-experiment-workbench/schemas/benchmark-study-protocol.schema.json",
+  "title": "pgworkbench fixed-design study protocol v1",
+  "description": "Closed structural contract. Independent verification must rederive preflight, calibration/runtime applicability, source inventories, seeded schedule, policy and digests; schema validity is not evidence authenticity or model applicability.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "run_id", "runtime", "preview", "analysis", "planning_assumption", "execution_policy", "qualification", "max_bookend_gap_seconds", "native_toolchain_digest", "inputs", "calibration_sources", "digest"],
+  "properties": {
+    "schema_version": { "const": "pgworkbench.benchmark-study-protocol/v1" },
+    "run_id": { "$ref": "#/$defs/study_id" },
+    "runtime": { "enum": ["docker", "native"] },
+    "preview": { "$ref": "benchmark-study-preview.schema.json" },
+    "analysis": { "$ref": "benchmark-design-v2.schema.json#/$defs/analysis_plan" },
+    "planning_assumption": { "const": "independent-identically-distributed-normal-unit-centers-common-calibration-study-variance" },
+    "execution_policy": { "const": "fixed-schedule-stop-on-error-no-retry-or-replacement/v1" },
+    "qualification": { "$ref": "benchmark-aa-protocol.schema.json#/$defs/qualification_protocol" },
+    "max_bookend_gap_seconds": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "native_toolchain_digest": { "anyOf": [{ "const": "" }, { "$ref": "benchmark-design-v2.schema.json#/$defs/digest" }] },
+    "inputs": { "$ref": "#/$defs/snapshot" },
+    "calibration_sources": { "$ref": "#/$defs/snapshot" },
+    "digest": { "$ref": "benchmark-design-v2.schema.json#/$defs/digest" }
+  },
+  "$defs": {
+    "study_id": { "type": "string", "minLength": 1, "maxLength": 173, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files", "directories"],
+      "properties": {
+        "files": { "type": "array", "minItems": 1, "maxItems": 26000, "uniqueItems": true, "items": { "$ref": "benchmark-design-bundle-inventory.schema.json#/$defs/file" } },
+        "directories": { "type": "array", "maxItems": 26000, "uniqueItems": true, "items": { "$ref": "benchmark-design-bundle-inventory.schema.json#/$defs/directory" } }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "runtime": { "const": "native" } }, "required": ["runtime"] },
+      "then": { "properties": { "native_toolchain_digest": { "$ref": "benchmark-design-v2.schema.json#/$defs/digest" }, "preview": { "properties": { "calibration_population": { "properties": { "runtime": { "const": "native" } } } } } } },
+      "else": { "properties": { "native_toolchain_digest": { "const": "" }, "preview": { "properties": { "calibration_population": { "properties": { "runtime": { "const": "docker" } } } } } } }
+    }
+  ]
+}

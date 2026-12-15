@@ -75,7 +75,26 @@ the local artifact contract only.
 
 M2.1 remains acceptance-pending until the exact-SHA native and Docker Linux gate
 above is recorded. A/B v3 is unchanged and does not consume the M2.2a artifacts.
-M2.3 design consumption and balanced seeded scheduling are not implemented.
+M2.3a [offline preflight](benchmark-study.md) checks verified v2 designs and
+prospective `pg_config` specs and previews a balanced seeded schedule. It does
+not execute a study or qualify a host. M2.3b adds a separate
+[study runner and independent verifier](benchmark-study-execution.md), binding
+the fixed design to fresh outcomes in a self-contained execution directory.
+Its local synthetic contract checks do not establish real-host applicability,
+achieved power, or completion of the Linux acceptance gate above. Full M2
+acceptance remains pending.
+
+Study archives additionally preserve the full self-contained execution and
+verify a closed inventory after relocation. Remote release-record observations
+independently check fetched HTTPS bytes and typed semantics, but remain unsigned
+local evidence: producer, retention and nested dependencies are unverified.
+Neither addition satisfies publication, adoption or Linux acceptance below.
+
+The offline [direct-record closure check](release-record-closure.md) additionally
+replays every gate/control attachment from the original exact bytes against the
+previous index in the verified bundle. It preserves failed/open outcomes and
+non-authorizing assurance. It does not authenticate producers, resolve nested
+evidence or satisfy the external requirements below.
 
 ## Required publication gates
 

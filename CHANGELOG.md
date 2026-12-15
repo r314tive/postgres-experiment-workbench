@@ -2,8 +2,24 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added `make try` for a disposable PostgreSQL smoke run with shutdown, a
+  Markdown report and a verified archive.
+- Added offline `--archive` verification for runs, benchmark studies, release
+  index bundles and original record replay. Archive integrity and the recorded
+  experiment or release decision are reported separately.
+- Added versioned study preflight, execution, replay and portable bundles.
+  The existing A/B v3 commands keep their original protocol.
+- Added remote release-record observations, offline replay of attached records
+  and a read-only GitHub setup check. None authorizes publication.
+
 ### Fixed
 
+- Reject ambiguous shell expansions during doctor checks. Write quickstart
+  reports outside the immutable run.
+- Pin CI and packaging to Go 1.26.12. Keep routine PR artifacts for three
+  days without shortening the release evidence retention window.
 - Versioned benchmark study designs as v2 to align calibration noise, sample
   planning, and analysis on the mean of complete AB/BA unit centers. Planning
   enumerates finite-sample Student-t power with a calibration sigma upper bound

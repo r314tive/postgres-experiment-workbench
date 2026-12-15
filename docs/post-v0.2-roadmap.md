@@ -16,27 +16,33 @@ The project is not a production database operator, universal tuning advisor,
 TPC implementation, public leaderboard, or recovery-assurance engine.
 Provider-backed restore and recovery evidence belongs to `pgdrill`.
 
-## Work streams and dependency order
+## Work streams and dependencies
 
 ```text
-M0 release v0.2.7 ---------------------------> M9 v1 evidence/adoption gate
-          |                                      ^
-          v                                      |
-M1 evidence control plane -> M2 A/A + design -> M3 metric/noise controls
-                                                     |
-                                                     v
-M4 collectors -> M5 source-build subjects -> M6 workloads/topologies
-       |                                             |
-       +-----------------> M7 pgdrill bridge <-------+
-                                                     |
-                                                     v
-                                             M8 remote execution
+M0 publication + M1 verified evidence + external adoption -> M9 v1 gate
+
+M2 method + M3 metric/noise contract + M4 collector contracts
+                              -> qualified performance claims
+                              -> M8 trusted execution
+
+M5 build subjects     M6 correctness/descriptive packs     M7 pgdrill lineage
+                      independently bounded development
 ```
 
-M0 and later development may proceed in parallel, but release evidence always
-names one full commit. Changing the release branch creates a new candidate and
-requires its candidate gates to run again; a branch name is not a commit
-binding.
+Milestone numbering is a priority map, not a requirement to finish every lower
+number before writing later code. A consumer must have the specific artifact,
+verifier, and safety contracts it uses. For example, design consumption requires
+the M2.2 design contract, and a measurement-grade collector needs its overhead
+evidence; neither dependency makes pending Linux acceptance a stop on offline
+development. M5, M6, and M7 can advance through their own local correctness and
+integrity gates. Performance claims still require the applicable method and
+measurement acceptance gates. M8 keeps its explicit prerequisites below.
+
+Development and external acceptance have separate queues. Release evidence
+always names one full commit. Changing the release branch creates a new
+candidate and requires its candidate gates to run again; a branch name is not
+a commit binding. Do not reuse a parent commit's qualification for a changed
+candidate.
 
 ## Milestone map
 
@@ -65,6 +71,15 @@ Current state:
   implemented; the tamper/fault/race matrix passes on supported native and
   cross-build paths. The bundle verifies the local revision chain, not the
   referenced external objects.
+- M1.5a captures one attached typed gate record from an explicitly allowed
+  HTTPS origin, rechecks its digest and semantics, and retains a portable
+  unsigned observation. Producer identity, remote retention and nested
+  dependencies remain unverified; this does not close M1.5 or permit `GO`.
+- Offline `evidence records verify` joins the existing bundle lineage with the
+  complete set of directly attached original gate/control records, replaying
+  each transition against its predecessor. This closes a local audit gap;
+  neither original-record completeness nor consistent metadata authenticates
+  the producer or nested evidence.
 - M2.1 repository implementation and synthetic contract evidence are complete.
   Acceptance remains pending until native and Docker A/A artifacts and bundles
   both verify after permission-preserving relocation on a qualifying Linux host
@@ -74,8 +89,16 @@ Current state:
   explicit independent-normal/common-variance assumptions. V1 remains readable
   as legacy planning-only. Local numerical, schema, and closure evidence does
   not establish real-host applicability or achieved power.
-- A/B v3 is unchanged and does not consume the M2.2a artifacts. M2.3 design
-  consumption and balanced randomized scheduling are not implemented.
+- M2.3a adds local offline preflight for verified v2 designs and `pg_config`
+  study specifications, including versioned applicability and a deterministic
+  seeded balanced schedule preview. It does not execute a study, observe
+  effective settings, or establish host/model applicability.
+- M2.3b adds a local versioned study runner and independent verifier. It binds
+  a verified v2 design to fresh seeded executions and a portable evidence
+  directory; its mean/Student-t decisions remain model-conditional. Synthetic
+  local checks do not establish real-host applicability or achieved power.
+- A/B v3 is unchanged and does not consume the M2.2a artifacts. Linux and full
+  M2 method acceptance remain pending.
 
 ## M0 — publish v0.2.7
 
@@ -112,10 +135,12 @@ Gate:
 
 ## M1 — evidence control plane and adoption UX
 
-The repository already defines release-index, pilot, and critical-review JSON
-schemas. The missing product surface is semantic assembly: users currently
-copy JSON manually, and schema validity alone cannot prove that all records
-describe the same candidate.
+The repository provides typed candidate initialization, attachment, semantic
+verification, and a closed local revision bundle. These tools reject records
+that do not describe the same candidate; schema validity alone is insufficient.
+The remaining assurance gap is independent verification of referenced external
+objects and their producers. Real external reviews and adoption pilots are
+separate evidence requirements, not work already established by local readers.
 
 ### M1.1 Semantic release-index verifier
 
@@ -199,6 +224,30 @@ Exit gate:
 - any open/failed gate deterministically yields `NO-GO`;
 - two real pilot records can be ingested without manual semantic exceptions.
 
+### M1.5 Independently authenticated external evidence
+
+State: M1.5a remote-byte observation is locally implemented; full authentication
+is not. See [remote evidence observations](release-remote-evidence.md) for
+bounded HTTPS capture, exact-byte preservation and offline verification. This
+retains the local-only assurance class and its `NO-GO` outcome.
+
+The provider-independent [direct-record closure check](release-record-closure.md)
+is also implemented. It checks all original typed gate/control records against
+the complete local revision bundle without a new archive format. Its success
+does not establish the identity, retention or nested-proof guarantees below.
+
+To close M1.5, define a separate assurance class and typed adapters
+that independently verify the referenced remote object's bytes and digest,
+producer identity, and durable-retention claim. Keep the existing local-only
+class and its `NO-GO` behavior; attaching an operator-supplied URI must not
+silently acquire stronger assurance.
+
+This requires implementation and negative-path tests, followed by real
+authenticated records for the selected candidate. External pilot participation,
+publication approval, and protected-service credentials remain separate
+operator-owned acceptance steps. Local M1.1–M1.4 completion does not satisfy
+them.
+
 ## M2 — benchmark method qualification: A/A before A/B
 
 A known-no-change run checks whether the method reports changes that are not
@@ -266,21 +315,69 @@ not native or Docker M2.1 acceptance evidence and not an A/B result.
 
 ### M2.3 Balanced randomized scheduling
 
-State: not implemented. A/B v3 remains unchanged: it does not consume a
-benchmark-design artifact or regenerate a seeded balanced schedule.
+M2.3 is split into offline preparation and a separate versioned runtime protocol.
+A/B v3 remains unchanged: it does not consume a benchmark-design artifact or
+regenerate a seeded balanced schedule.
 
-Replace the permanently fixed `AB,BA` unit orientation with a predeclared,
-seeded, balanced schedule. Every complete unit still contains both orders.
-Verification independently regenerates the schedule from its algorithm/version
-and seed; editing serialized orders cannot change the study.
+#### M2.3a Offline study preflight
 
-Exit gate:
+The local CLI verifies a complete `benchmark-design/v2` artifact and its
+transitive A/A closure, validates both study specifications, checks a versioned
+calibration/study applicability projection, and renders a seeded balanced
+schedule as text or JSON. See [the offline contract](benchmark-study.md).
 
-- zero-effect synthetic and live A/A studies remain diagnostic;
-- injected secular drift and order effects are detected;
-- treatment-dependent missingness closes the decision gate;
-- optional stopping and post-hoc schedule/threshold edits fail;
-- one native and one Docker A/A bundle verify after relocation.
+The first consumer supports only measurement-class `pgbench` plans with exactly
+the `pg_config` subject dimension. Baseline must retain calibration's config
+name and bytes; candidate must differ in both. Existing protocol and
+comparison-key digests keep their meaning; the new applicability projection
+allows only the declared configuration dimension and prospective study count
+and threshold differences. Each validated study plan must already have exactly
+the design's `2N` trials and `2N` minimum valid trials per arm, and its practical
+threshold. Conflicts fail rather than being rewritten. Calibration evidence is
+never reused as a study outcome.
+
+The preview reports only `offline-plan-compatible`. It does not reserve an
+artifact, start PostgreSQL, qualify a host, or issue a runtime, performance, or
+achieved-power verdict. Local closure, compatibility, and independent schedule
+tests do not close M2.1 acceptance or the full M2.3 gate.
+
+#### M2.3b Versioned execution and independent verification
+
+The local [execution contract](benchmark-study-execution.md) introduces
+`pgworkbench.benchmark-study-protocol/v1` and
+`pgworkbench.benchmark-study-run/v1`, produced by `benchmark study-run` and
+independently checked by `benchmark study-verify`. The protocol binds the
+verified v2 design, method, applicability, frozen subject inputs, exact unit
+count, regenerated schedule, and calibration-bound qualification policy.
+The self-contained study directory retains the full calibration and fresh
+outcome closures, attempt journal, qualification bookends, result, and summary.
+It verifies after permission-preserving relocation without the producer's
+checkout. `benchmark study-bundle` packages that entire closure with a closed
+inventory; `study-verify --bundle` verifies the extracted outer root.
+
+Every complete unit still contains both orders. Execution follows the seeded,
+balanced orientation instead of the permanently fixed `AB,BA` unit sequence.
+Verification regenerates the schedule from its algorithm/version and seed and
+groups observed blocks by their actual declared orientation. Missing units
+cannot be replaced or dropped to rescue the fixed-size design; all `N` units
+are required, and execution cannot extend after observing results.
+
+The analysis uses the v2 mean of complete unit centers and Student-t interval,
+not the unchanged A/B v3 block-median/bootstrap method. A qualified complete
+study can report only `regressed` or `regression-not-established`; unavailable
+or invalid gates leave the decision `inconclusive`. Failure to establish
+regression is not no-regression, equivalence, or achieved power. Order and time
+trend diagnostics describe recorded patterns without a new significance test
+or noise cutoff. Artifact integrity does not establish the acknowledged model.
+
+Local checks cover seeded execution, independent analysis, missing outcomes,
+source/subject binding, recorded qualification, tampering, and relocation.
+These checks do not close the full M2.3 method gate. Remaining acceptance work
+includes real-host behavior under zero effect, secular drift, order effects,
+and treatment-dependent missingness, with a predeclared scope and any required
+diagnostic decision policy. A/A remains diagnostic-only; diagnostic magnitudes
+must not be presented as validated automatic drift detection. Native and
+Docker exact-SHA A/A bundle relocation remains the separate M2.1 requirement.
 
 ## M3 — stabilization, dataset identity, noise, and metric policy
 
@@ -481,11 +578,33 @@ them as supported.
 - no UI, SaaS control plane, or Kubernetes scheduler before evidence and pilot
   demand justifies them.
 
-## Next implementation slice
+## Development queue
 
-M2.1 Linux qualification is the active acceptance slice. Its repository
-implementation and synthetic contract evidence are already complete. Closing
-it still requires:
+M2.3a offline preparation, M2.3b execution/verification and full study archive
+transport now have local repository contracts. [`make try`](try-workbench.md)
+exercises a complete isolated correctness run with scoped shutdown and archive
+verification. Runs, studies, release index chains and direct record replays
+support standalone `--archive` verification without manual extraction.
+Neither closes real-host method acceptance. Further study work should be
+bounded separately: define any additional diagnostic decision policy and its
+independent tests before advertising automatic drift detection.
+Do not turn pending Linux evidence into
+a reason to keep extending an already declared study or weakening its gate.
+
+M1.5 external-evidence authentication is a separate implementation stream.
+M1.5a verifies fetched bytes and retained record semantics, not authorship or
+storage enforcement. The next trust step requires explicit producer identities,
+storage provider/version/retention guarantees, nested-proof closure, and
+freshness/revocation policy; do not invent these identities from a caller's URI.
+M5 build provenance, bounded M6 correctness packs, and M7 baseline-consumer
+integrity work can also be selected independently when their own inputs are
+available. They are not a requirement to finish all M2–M8 before v1.
+
+## External acceptance queue
+
+M2.1 Linux qualification remains pending, not the sole next development task.
+Its repository implementation and synthetic contract evidence are complete.
+Closing it still requires:
 
 1. relocated verification of one native A/A run and bundle after
    permission-preserving extraction at a different absolute path;
@@ -493,15 +612,20 @@ it still requires:
 3. one qualifying Linux host and the same exact full commit SHA for both paths
    and the repository checks.
 
-Until then, M2.1 remains acceptance-pending. The M2.2a v2 method correction
-and its local statistical evidence do not bypass that gate. A/B v3 remains
-unchanged; M2.3 design consumption and randomized scheduling have not been
-implemented.
+Until then, M2.1 remains acceptance-pending. The M2.2a v2 method correction,
+M2.3a offline preflight, and M2.3b local execution contract do not bypass that
+gate. A suitable host must expose
+the real clocksource and CPU governor needed by the strict A/A policy; macOS,
+Docker Desktop, or fabricated values do not substitute for it. Schedule these
+native and Docker checks on the selected final, fully retested commit rather
+than treating every intermediate development change as accepted evidence.
 
-M1 release and adoption work remains separate: attach durable real records,
-complete two external pilots, add independently authenticated remote-retention
-evidence, and close the evidence chain with a relocated bundle and re-derived
-decision. M2.1 work does not satisfy those gates.
+Publication and adoption remain separate: run the exact-candidate hosted gates,
+attach independently authenticated durable records, complete two external
+pilots and the independent review, and close the evidence chain with a
+relocated bundle and re-derived decision. Those tasks need the corresponding
+implementation, external participation, or approval. M2.1 work does not satisfy
+them, and a pending external task does not disable unrelated local development.
 
 ## Method references
 
