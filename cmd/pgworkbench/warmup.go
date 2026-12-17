@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -16,7 +17,7 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/warmup"
 )
 
-const warmupUsage = `pgworkbench benchmark warmup [--json] [--min-seconds N] [--max-seconds N]
+const warmupUsage = `pgworkbench benchmark warmup [--json] [--host-series] [--min-seconds N] [--max-seconds N]
     [--window N] [--consecutive N] [--max-slope-pct P] [--max-cv-pct P]
 pgworkbench benchmark warmup verify --archive <warmup.tar.gz> [--json]
 pgworkbench report warmup --archive <warmup.tar.gz> [output.html]
@@ -25,23 +26,24 @@ Check pgbench select-only TPS on a fresh native cluster. Default: 5–15 one-sec
 4 per window, 2 consecutive windows with absolute slope ≤ 5% and population CV ≤ 10%.
 Stable: run a separate 2-second measurement. Inconclusive: skip measurement.
 Dataset checks read all four tables and can warm caches. Changes invalidate the run.
+On macOS, --host-series adds phase-owned host samples and a two-second recovery observation.
 Both are valid diagnostics, not performance decisions. No external target is accepted.`
 
-func parseWarmup(args []string) (warmup.Policy, bool, error) {
+func parseWarmup(args []string) (warmup.Policy, bool, bool, error) {
 	p := warmup.DefaultPolicy()
 	seen := map[string]bool{}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if seen[arg] {
-			return p, false, fmt.Errorf("duplicate warmup option: %s", arg)
+			return p, false, false, fmt.Errorf("duplicate warmup option: %s", arg)
 		}
 		seen[arg] = true
-		if arg == "--json" {
+		if arg == "--json" || arg == "--host-series" {
 			continue
 		}
 		i++
 		if i == len(args) {
-			return p, false, fmt.Errorf("usage: %s", warmupUsage)
+			return p, false, false, fmt.Errorf("usage: %s", warmupUsage)
 		}
 		var err error
 		switch arg {
@@ -58,13 +60,13 @@ func parseWarmup(args []string) (warmup.Policy, bool, error) {
 		case "--max-cv-pct":
 			p.MaxCVPct, err = strconv.ParseFloat(args[i], 64)
 		default:
-			return p, false, fmt.Errorf("unknown warmup option: %s", arg)
+			return p, false, false, fmt.Errorf("unknown warmup option: %s", arg)
 		}
 		if err != nil {
-			return p, false, fmt.Errorf("%s: %w", arg, err)
+			return p, false, false, fmt.Errorf("%s: %w", arg, err)
 		}
 	}
-	return p, seen["--json"], p.Validate()
+	return p, seen["--json"], seen["--host-series"], p.Validate()
 }
 
 func runWarmup(root string, args []string) error {
@@ -72,7 +74,7 @@ func runWarmup(root string, args []string) error {
 		fmt.Println(warmupUsage)
 		return nil
 	}
-	p, asJSON, err := parseWarmup(args)
+	p, asJSON, host, err := parseWarmup(args)
 	if err != nil {
 		return err
 	}
@@ -81,6 +83,12 @@ func runWarmup(root string, args []string) error {
 		return err
 	}
 	d := isolatedDiagnostic{name: "warmup", specID: warmup.ID, inputFile: warmup.InputFile, input: input, spec: p.Spec(), needsPgbench: true, finish: finishWarmup}
+	if host {
+		if runtime.GOOS != "darwin" {
+			return fmt.Errorf("--host-series requires macOS for collection; archive replay is portable")
+		}
+		d.specID, d.spec = warmup.HostID, p.HostSpec()
+	}
 	return d.run(root, asJSON)
 }
 
@@ -200,6 +208,13 @@ func (s warmupSummary) print(asJSON bool) error {
 		} else {
 			fmt.Println("No measurement: stability criteria were not met before the limit.")
 		}
+	}
+	if h := s.Host; h != nil {
+		fmt.Printf("Host sampling coverage: warmup=%s", h.Warmup.Coverage)
+		if h.Measure != nil {
+			fmt.Printf(", measurement=%s", h.Measure.Coverage)
+		}
+		fmt.Printf(", recovery=%s (diagnostic only)\n", h.Recovery.Coverage)
 	}
 	if s.Report != "" {
 		fmt.Printf("Report: %s\nMarkdown: %s\n", s.Report, s.Markdown)

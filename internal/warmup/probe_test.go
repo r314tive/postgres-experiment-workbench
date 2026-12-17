@@ -179,7 +179,7 @@ func TestProbeTargetIsolation(t *testing.T) {
 			}
 		})
 	}
-	if _, err := target.collect(probePolicy(), &[]Checkpoint{}); err == nil || !strings.Contains(err.Error(), "verify managed") {
+	if _, err := target.collect(probePolicy(), &[]Checkpoint{}, nil); err == nil || !strings.Contains(err.Error(), "verify managed") {
 		t.Fatalf("unmanaged directory: %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(root, ".tmp")); !os.IsNotExist(err) {

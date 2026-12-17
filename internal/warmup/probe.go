@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/r314tive/postgres-experiment-workbench/internal/hostseries"
 	"github.com/r314tive/postgres-experiment-workbench/internal/pgbenchresult"
 	"github.com/r314tive/postgres-experiment-workbench/internal/strictjson"
 )
@@ -143,12 +144,15 @@ func supervisedTarget(root string) (nativeTarget, error) {
 	for key, expected := range map[string]string{
 		"PGWORKBENCH_SUPERVISED": "1", "PGWORKBENCH_EXACT_ENVIRONMENT": "1", "PGWORKBENCH_EXPERIMENT_MODE": "1",
 		"PGWORKBENCH_RUNTIME": "native", "POSTGRES_HOST": "127.0.0.1", "POSTGRES_DB": probeDB,
-		"POSTGRES_USER": "postgres", "EXPERIMENT_SPEC_ID": ID, "RUN_ID": "warmup",
+		"POSTGRES_USER": "postgres", "RUN_ID": "warmup",
 		"RUN_DIR": filepath.Join(root, "runs", "warmup"), "REPO_DIR": root,
 	} {
 		if os.Getenv(key) != expected {
 			return nativeTarget{}, fmt.Errorf("warmup requires isolated native runtime (%s)", key)
 		}
+	}
+	if id := os.Getenv("EXPERIMENT_SPEC_ID"); id != ID && id != HostID {
+		return nativeTarget{}, fmt.Errorf("warmup requires isolated native runtime (EXPERIMENT_SPEC_ID)")
 	}
 	t := nativeTarget{root, os.Getenv("PGWORKBENCH_NATIVE_BINDIR"), os.Getenv("POSTGRES_PORT"), os.Getenv("POSTGRES_PASSWORD")}
 	for _, path := range []string{root, t.bindir} {
@@ -287,7 +291,7 @@ func (t nativeTarget) pgbench(schema, pid string, seconds int) (string, int64, e
 	return out, ns, nil
 }
 
-func (target nativeTarget) collect(policy Policy, journal *[]Checkpoint) (Trace, error) {
+func (target nativeTarget) collect(policy Policy, journal *[]Checkpoint, host *hostEvidence) (Trace, error) {
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return Trace{}, err
@@ -301,9 +305,20 @@ func (target nativeTarget) collect(policy Policy, journal *[]Checkpoint) (Trace,
 		return Trace{}, fmt.Errorf("warmup initialization: %w", err)
 	}
 	start := time.Now()
-	return guardedCollect(policy, version, func(seconds int) (string, int64, error) {
-		return target.pgbench(schema, pid, seconds)
+	var warmupStop func() hostseries.Phase
+	trace, err := guardedCollect(policy, version, func(seconds int) (string, int64, error) {
+		if host == nil || seconds == 1 {
+			return target.pgbench(schema, pid, seconds)
+		}
+		stop := startSampling(start, hostseries.Capture)
+		raw, elapsed, err := target.pgbench(schema, pid, seconds)
+		phase := stop()
+		host.Series.Measure = &phase
+		return raw, elapsed, err
 	}, func(phase string) error {
+		if phase == afterWarmup && warmupStop != nil {
+			host.Series.Warmup, warmupStop = warmupStop(), nil
+		}
 		point, err := target.checkpoint(schema, pid, phase, start)
 		if err != nil {
 			return err
@@ -312,8 +327,24 @@ func (target nativeTarget) collect(policy Policy, journal *[]Checkpoint) (Trace,
 		if changes := point.changes((*journal)[0].Snapshot); len(changes) != 0 {
 			return fmt.Errorf("dataset changed at %s: %s", phase, strings.Join(changes, ", "))
 		}
+		if host != nil && phase == beforeWarmup {
+			host.Bookends.Before = sampleHost(start, context.Background(), hostseries.Capture)
+			warmupStop = startSampling(start, hostseries.Capture)
+		}
 		return nil
 	})
+	if warmupStop != nil {
+		warmupStop()
+	}
+	if err == nil && host != nil {
+		stop := startSampling(start, hostseries.Capture)
+		timer := time.NewTimer(hostseries.RecoveryDuration)
+		<-timer.C
+		recovery := stop()
+		host.Series.Recovery = &recovery
+		host.Bookends.After = sampleHost(start, context.Background(), hostseries.Capture)
+	}
+	return trace, err
 }
 
 func guardedCollect(policy Policy, version string, probe func(int) (string, int64, error), check func(string) error) (Trace, error) {

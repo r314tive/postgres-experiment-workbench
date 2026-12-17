@@ -6,8 +6,10 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
+	"github.com/r314tive/postgres-experiment-workbench/internal/hostseries"
 )
 
 func renderResult(t *testing.T, p Policy, probes ...float64) Result {
@@ -195,5 +197,127 @@ func TestRenderLegacyReportBytes(t *testing.T) {
 	}
 	if evidence.DigestBytes([]byte(md)) != "sha256:ef165824e01e9b9face560da9447a74b0607be88b1ae5e3cb05d825c97665c32" {
 		t.Error("legacy Markdown changed")
+	}
+}
+
+// The v2 diagnostic adds dataset checks but makes no claim about host
+// evidence. Replaying a v2 archive must still produce its original bytes.
+func TestRenderDatasetReportBytes(t *testing.T) {
+	p := DefaultPolicy()
+	r := renderResult(t, p, 31660.767135, 32039.120194, 32495.548146, 37549.928648, 34964.310854, 33561.293074)
+	r.ServerVersion = "17.7 (Homebrew)"
+	*r.MeasuredTPS = 33807.072549
+	o := Observation{Policy: p, Status: Stable, Result: &r, Dataset: unchangedDataset(true)}
+	for _, tc := range []struct {
+		render func(io.Writer) error
+		digest string
+	}{
+		{o.RenderHTML, "sha256:c9a735405cd1a4f747a50846958272513280b252424812d3d2f21bbb1337c0da"},
+		{o.RenderMarkdown, "sha256:7f6d779e8157a277688a655053e732062fc5bdc0ee3befcf2eef3535f1fcbfea"},
+	} {
+		var b strings.Builder
+		if err := tc.render(&b); err != nil {
+			t.Fatal(err)
+		}
+		if got := evidence.DigestBytes([]byte(b.String())); got != tc.digest {
+			t.Errorf("v2 report digest changed: %s", got)
+		}
+	}
+}
+
+func unchangedDataset(measured bool) *Dataset {
+	d := &Dataset{Status: "unchanged"}
+	phases := []string{beforeWarmup, afterWarmup}
+	if measured {
+		phases = append(phases, afterMeasurement)
+	}
+	s := snapshotFixture()
+	for i, phase := range phases {
+		d.Checkpoints = append(d.Checkpoints, Checkpoint{
+			Phase: phase, ElapsedNS: int64(i+1) * int64(3*time.Second), Snapshot: s, Digest: s.Digest(), GuardOK: true,
+		})
+	}
+	return d
+}
+
+func TestRenderHostSeries(t *testing.T) {
+	p := probePolicy()
+	r := renderResult(t, p, 100, 100, 100)
+	zero := uint64(0)
+	load := 3.25
+	h := &hostseries.Summary{
+		Warmup: hostseries.PhaseSummary{
+			Samples: 6, DurationNS: int64(3 * time.Second), Coverage: hostseries.Complete, MaxGapNS: int64(hostseries.Interval),
+			Load1:    hostseries.LoadSummary{Status: hostseries.Complete, Max: &load},
+			Pageouts: hostseries.CounterSummary{Status: hostseries.Complete, Delta: &zero},
+			Swapouts: hostseries.CounterSummary{Status: hostseries.Unavailable},
+		},
+		Measure: &hostseries.PhaseSummary{
+			Samples: 2, DurationNS: int64(2 * time.Second), Coverage: hostseries.Incomplete, MaxGapNS: int64(1500 * time.Millisecond),
+			Load1:    hostseries.LoadSummary{Status: hostseries.Incomplete},
+			Pageouts: hostseries.CounterSummary{Status: hostseries.Incomplete},
+			Swapouts: hostseries.CounterSummary{Status: hostseries.Incomplete},
+		},
+		Recovery: hostseries.PhaseSummary{
+			Samples: 4, DurationNS: int64(2 * time.Second), Coverage: hostseries.Complete, MaxGapNS: int64(hostseries.Interval),
+			Load1:    hostseries.LoadSummary{Status: hostseries.Unavailable},
+			Pageouts: hostseries.CounterSummary{Status: hostseries.CounterReset},
+			Swapouts: hostseries.CounterSummary{Status: hostseries.Unavailable},
+		},
+	}
+	cumulative := uint64(70125)
+	o := Observation{Policy: p, Status: Stable, Result: &r, Dataset: unchangedDataset(true), Host: h, HostBookends: &HostBookends{
+		Before: hostseries.Sample{Reading: hostseries.Reading{Load1: &load, Pageouts: &cumulative, Swapouts: &zero}},
+		After:  hostseries.Sample{Reading: hostseries.Reading{Swapouts: &zero}},
+	}}
+	renderObservation(t, o, "macOS host observations", "Gap upper bound", "Peak 1-minute load", "Pageouts (pages)", "Swapouts (pages)",
+		"Longest read", "1.5s", "Complete", "Incomplete", "Counter reset", "Unavailable", "3.25", "in pages, not bytes",
+		"After recovery", "Total pageouts (pages)", "70125", "they are not the phase deltas")
+	for _, tc := range []struct {
+		render func(io.Writer) error
+		row    string
+	}{
+		{o.RenderHTML, "<td>3.25</td><td>0</td><td>Unavailable</td>"},
+		{o.RenderMarkdown, "| 3.25 | 0 | Unavailable |"},
+	} {
+		var b strings.Builder
+		if err := tc.render(&b); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(b.String(), tc.row) {
+			t.Error("observed zero should be distinct from an unavailable counter")
+		}
+	}
+}
+
+func TestRenderHostNoMeasurement(t *testing.T) {
+	p := probePolicy()
+	r := renderResult(t, p, 100, 200, 100, 200)
+	h := &hostseries.Summary{}
+	o := Observation{Policy: p, Status: Inconclusive, Result: &r, Dataset: unchangedDataset(false), Host: h, HostBookends: &HostBookends{}}
+	renderObservation(t, o, "macOS host observations", "Recovery", "does not establish that the host was idle", "No measurement was run.")
+	for _, render := range []func(io.Writer) error{o.RenderHTML, o.RenderMarkdown} {
+		var b strings.Builder
+		if err := render(&b); err != nil {
+			t.Fatal(err)
+		}
+		s := b.String()
+		if strings.Contains(s, "| Measurement |") || strings.Contains(s, "<td>Measurement</td>") {
+			t.Fatal("inconclusive diagnostic has no host measurement phase")
+		}
+	}
+	h.Measure = &hostseries.PhaseSummary{}
+	if err := o.RenderHTML(io.Discard); err == nil {
+		t.Fatal("accepted host measurement phase on inconclusive diagnostic")
+	}
+	h.Measure = nil
+	o.HostBookends = nil
+	if err := o.RenderHTML(io.Discard); err == nil {
+		t.Fatal("accepted host summary without bookends")
+	}
+	o.HostBookends = &HostBookends{}
+	o.Dataset = nil
+	if err := o.RenderMarkdown(io.Discard); err == nil {
+		t.Fatal("accepted host summary without dataset checks")
 	}
 }

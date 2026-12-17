@@ -406,6 +406,13 @@ arms. The fixed, read-only pgbench guard is not a general mutation policy.
 
 ### M3.3 Continuous host/noise evidence
 
+The [macOS warmup diagnostic](warmup.md#observe-host-activity-on-macos)
+now records host observations by phase with bookends and a bounded recovery
+window. It reports cadence gaps, unavailable readings, counter resets and
+observed page activity separately; no host result changes TPS eligibility.
+
+Still open for measurement-grade trials:
+
 Before/after host snapshots become bookends around a phase-owned host time
 series. Measurement windows require cadence coverage and predeclared limits.
 After execution, the runner waits for bounded host recovery before recording
@@ -590,9 +597,10 @@ them as supported.
 
 ## Development queue
 
-For local measurement work, the next independent step is M3.3: record
-host samples with phase ownership and report a gap or an unsupported
-counter explicitly. Leave real-host Linux acceptance in the external queue.
+For local measurement work, calibrate the macOS host sampler's observer
+effect before choosing host-noise thresholds. Keep unsupported counters
+and host-qualified paired trials separate from the local diagnostic.
+Leave real-host Linux acceptance in the external queue.
 
 M2.3a offline preparation, M2.3b execution/verification and full study archive
 transport now have local repository contracts. [`make try`](try-workbench.md)
