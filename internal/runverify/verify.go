@@ -208,7 +208,7 @@ func VerifyWithOptions(root string, input string, options Options) (Result, erro
 		checkSchemaCohesion(&result, manifest.Value("schema_version", ""), verdict.Value("schema_version", ""), verdictJSON.SchemaVersion)
 		checkRecordedRunDirConsistency(&result, manifest.Value("run_dir", ""), verdict.Value("run_dir", ""), verdictJSON.RunDir)
 		checkManifestBindings(&result, manifestPath, manifest, verdict, verdictJSON)
-		if manifest["experiment_spec_id"] == warmup.ID {
+		if warmup.IsID(manifest["experiment_spec_id"]) {
 			if err := warmup.CheckVerdict(dir, manifest, verdictJSON.FinishedAt, verdictJSON.AssertExit); err != nil {
 				addIssue(&result, "warmup evidence: %v", err)
 			}

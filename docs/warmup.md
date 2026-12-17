@@ -22,6 +22,9 @@ connection string, workload file or Docker service is needed.
 - **inconclusive**: the probe budget ran out. There is no measurement.
   Look at the slope and CV columns in `report.html` to see which limit
   was exceeded or whether the final streak was too short.
+- **failed**: the dataset changed, its checks could not finish, or the
+  driver failed. No TPS is published. If a valid failure archive was
+  written, it contains the checkpoints collected before the failure.
 - A driver error, incomplete trace or failed verification returns a nonzero
   exit code. Both completed outcomes above return zero. In automation, use
   `--json` and check `status` before reading `result.measured_tps`.
@@ -56,6 +59,29 @@ Use 2 ≤ window ≤ min seconds, at least two consecutive windows, and
 min seconds + consecutive − 1 ≤ max seconds ≤ 60. Both percentage limits
 must be finite and between 0 and 100.
 
+## What counts as the same dataset?
+
+The v2 diagnostic checks all four scale-1 pgbench tables before warmup, at the
+end of warmup (before any measurement), and again after a measurement.
+The first snapshot must match the declared seed: 100,000 accounts, one branch,
+10 tellers and no history, with the expected columns, primary indexes and
+seed values. Each snapshot records counts and digests for the layout,
+indexes, installed extensions and rows that violate the seed invariants.
+Table rows do not leave PostgreSQL.
+
+Each checkpoint also records cumulative, transactional counters. Statement
+triggers detect writes to the four tables, and an event trigger counts DDL
+commands that PostgreSQL reports to `ddl_command_end` in the disposable
+database. The counters catch committed changes even if the ending snapshot
+matches the first. Rolled-back work does not count. A change at the end of
+warmup prevents measurement; a change at the final checkpoint discards the
+sample. Both cases are failures, not inconclusive runs.
+
+These are checks for this workload on a cluster owned by the diagnostic,
+not an audit trail against a privileged user or a statement about physical
+page layout. Scans can warm caches and run outside the timed probes.
+Do not compare v1 and v2 as if they were the same timing protocol.
+
 ## Replay without PostgreSQL
 
 Use the printed archive path. The binary can verify the archive and rebuild
@@ -66,13 +92,17 @@ pgworkbench benchmark warmup verify --archive warmup.tar.gz --json
 pgworkbench report warmup --archive warmup.tar.gz replay.html
 ```
 
-The archive contains the run manifest, verdict and raw pgbench summaries
-with process durations in `artifacts/warmup.json`. Replay checks the policy
-against the experiment digest, recomputes each window and checks where the
-trace stopped. It rejects extra probes, missing or unearned measurements
-and inconsistent timings. The generic `run verify` status describes execution;
-use the warmup verifier to distinguish stable from inconclusive.
+The archive contains the manifest, verdict and `artifacts/warmup.json`.
+Successful diagnostics retain raw pgbench summaries and process durations.
+Replay checks the policy against the experiment digest, recomputes each
+window and checks where the trace stopped. For v2 it also checks the seed,
+journal order, counters, snapshot digests and phase intervals. V1 archives
+remain readable with no dataset claim. The generic `run verify` reports
+execution status; the warmup verifier distinguishes stable, inconclusive
+and failed diagnostics.
 
 Verification checks internal consistency, not who produced the archive.
 Review run metadata and logs before sharing. The cluster stays local.
-Run `make warmup-test` to check the native workflow and offline replay.
+Run `make warmup-test` to check the native workflow and offline replay,
+including restored writes, a temporary index, and a same-count data change
+after the measurement gate.

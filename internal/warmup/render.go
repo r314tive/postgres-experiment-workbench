@@ -18,8 +18,10 @@ type probeRow struct {
 type warmupReport struct {
 	Status, Summary, Measurement, Rule, Server string
 	Rows                                       []probeRow
+	Dataset                                    *Dataset
 }
 
+const datasetNote = "Writes and DDL are cumulative since initialization. Dataset scans can warm caches before the probes and the measurement."
 const method = "Each probe starts a new pgbench process for one nominal second. Probe numbers do not include startup time or gaps. TPS excludes initial connection time."
 const workload = "Select-only, simple protocol, scale 1, one client and one thread, no pre-run vacuum."
 const interpretation = "Local diagnostic only. Stability applies to these probes, not to performance on other runs."
@@ -97,13 +99,105 @@ func prepareReport(p Policy, r Result) (warmupReport, error) {
 	return out, nil
 }
 
+func (c Checkpoint) PhaseLabel() string {
+	switch c.Phase {
+	case beforeWarmup:
+		return "Before warmup"
+	case afterWarmup:
+		return "After warmup"
+	case afterMeasurement:
+		return "After measurement"
+	default:
+		return "Unknown"
+	}
+}
+
+func (c Checkpoint) GuardLabel() string {
+	if c.GuardOK {
+		return "OK"
+	}
+	return "Failed"
+}
+
+// Load verifies the journal. Keep the report fail-closed if a caller mixes
+// a failed observation or an incomplete dataset with a throughput result.
+func (o Observation) report() (warmupReport, error) {
+	d := o.Dataset
+	if o.Status == Failed && o.Result == nil && d != nil {
+		view := warmupReport{Status: Failed, Measurement: "No verified TPS.", Dataset: d}
+		switch d.Status {
+		case "changed":
+			view.Summary = "The dataset failed the integrity checks."
+		case "incomplete":
+			view.Summary = "The diagnostic ended before all checks completed."
+		default:
+			return warmupReport{}, fmt.Errorf("invalid dataset status for failed warmup")
+		}
+		return view, nil
+	}
+	if o.Result == nil || o.Status != o.Result.Decision.Status {
+		return warmupReport{}, fmt.Errorf("warmup status and result disagree")
+	}
+	if d != nil {
+		want := 2
+		if o.Status == Stable {
+			want = 3
+		}
+		if d.Status != "unchanged" || len(d.Changes) != 0 || len(d.Checkpoints) != want {
+			return warmupReport{}, fmt.Errorf("warmup result requires a complete, unchanged dataset")
+		}
+		for _, c := range d.Checkpoints {
+			if !c.GuardOK || c.Writes != 0 || c.DDL != 0 || c.Digest != d.Checkpoints[0].Digest {
+				return warmupReport{}, fmt.Errorf("warmup result conflicts with dataset checkpoints")
+			}
+		}
+	}
+	view, err := prepareReport(o.Policy, *o.Result)
+	view.Dataset = d
+	return view, err
+}
+
 func RenderMarkdown(w io.Writer, p Policy, r Result) error {
-	view, err := prepareReport(p, r)
+	return Observation{Policy: p, Status: r.Decision.Status, Result: &r}.RenderMarkdown(w)
+}
+
+func (d Dataset) writeMarkdown(b *strings.Builder) {
+	fmt.Fprintf(b, "### Dataset · %s\n\n", d.Status)
+	for _, change := range d.Changes {
+		fmt.Fprintf(b, "- **%s**\n", change)
+	}
+	if len(d.Changes) > 0 {
+		fmt.Fprintln(b)
+	}
+	if len(d.Checkpoints) == 0 {
+		fmt.Fprintln(b, "No checkpoint was recorded.")
+	} else {
+		fmt.Fprintln(b, "| Phase | Accounts | Branches | Tellers | History | Writes | DDL | Guard | Snapshot digest |")
+		fmt.Fprintln(b, "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |")
+		for _, c := range d.Checkpoints {
+			s := c.Snapshot
+			fmt.Fprintf(b, "| %s | %d | %d | %d | %d | %d | %d | %s | `%s` |\n", c.PhaseLabel(), s.Accounts, s.Branches, s.Tellers, s.History, c.Writes, c.DDL, c.GuardLabel(), c.Digest)
+		}
+	}
+	fmt.Fprintf(b, "\n%s\n\n", datasetNote)
+}
+
+func (o Observation) RenderMarkdown(w io.Writer) error {
+	view, err := o.report()
 	if err != nil {
 		return err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "## Warmup diagnostic · %s\n\n%s\n\n**Measurement:** %s\n\n%s\n\n", view.Status, view.Summary, view.Measurement, interpretation)
+	fmt.Fprintf(&b, "## Warmup diagnostic · %s\n\n%s\n\n**Measurement:** %s\n\n", view.Status, view.Summary, view.Measurement)
+	if view.Dataset != nil {
+		view.Dataset.writeMarkdown(&b)
+		if len(view.Rows) == 0 {
+			_, err = io.WriteString(w, b.String())
+			return err
+		}
+		fmt.Fprint(&b, "### One-second probes\n\n")
+	}
+	fmt.Fprintf(&b, "%s\n\n", interpretation)
 	// Keep the server label on one line and inside its Markdown code span.
 	quoted := strconv.Quote(view.Server)
 	server := strings.ReplaceAll(quoted[1:len(quoted)-1], "`", "\\x60")
@@ -119,7 +213,11 @@ func RenderMarkdown(w io.Writer, p Policy, r Result) error {
 }
 
 func RenderHTML(w io.Writer, p Policy, r Result) error {
-	view, err := prepareReport(p, r)
+	return Observation{Policy: p, Status: r.Decision.Status, Result: &r}.RenderHTML(w)
+}
+
+func (o Observation) RenderHTML(w io.Writer) error {
+	view, err := o.report()
 	if err != nil {
 		return err
 	}
@@ -146,7 +244,12 @@ h2 {font-size:1.15rem}
 .label {text-transform:uppercase; letter-spacing:.1em}
 .state {border-radius:.5rem; padding:.4rem .8rem; font-weight:650; text-transform:capitalize}
 .stable {background:#d8eee9; color:#065744}
-.inconclusive {background:#fff0d9; color:#854203}
+.inconclusive {background:#fff0d9; color:#854203}{{if .Dataset}}
+.failed {background:#fdeaea; color:#96241f}
+.changes {font-weight:600; color:#96241f}
+.dataset table {font-size:.875rem}
+.dataset td:first-child,.dataset th:first-child {text-align:left}
+.dataset code {overflow-wrap:anywhere}{{end}}
 section {background:white; padding:1.15rem; border:1px solid #d5dfe3; border-radius:.75rem; margin:1rem 0}
 .note,.key {font-size:.92rem; color:#47606c; overflow-wrap:anywhere}
 .chart {height:7rem; display:flex; align-items:end; gap:.35%; border-bottom:1px solid #47606c; margin:1rem 0 .5rem}
@@ -171,7 +274,17 @@ section p:last-child {margin:1rem 0 0}
 <header><h1>Warmup diagnostic</h1><p class="state {{.Status}}">{{.Status}}</p></header>
 <p>{{.Summary}}</p>
 <p><strong>Measurement:</strong> {{.Measurement}}</p>
-<p class="note">` + interpretation + `</p>
+{{with .Dataset}}<section class="dataset">
+<h2>Dataset · {{.Status}}</h2>
+{{if .Changes}}<ul class="changes">{{range .Changes}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{if .Checkpoints}}<div class="scroll"><table aria-label="Dataset checkpoints">
+<thead><tr><th>Phase</th><th>Accounts</th><th>Branches</th><th>Tellers</th><th>History</th><th>Writes</th><th>DDL</th><th>Guard</th><th>Snapshot digest</th></tr></thead>
+<tbody>{{range .Checkpoints}}
+<tr><td>{{.PhaseLabel}}</td><td>{{.Snapshot.Accounts}}</td><td>{{.Snapshot.Branches}}</td><td>{{.Snapshot.Tellers}}</td><td>{{.Snapshot.History}}</td><td>{{.Writes}}</td><td>{{.DDL}}</td><td>{{.GuardLabel}}</td><td><code>{{.Digest}}</code></td></tr>{{end}}
+</tbody></table></div>{{else}}<p>No checkpoint was recorded.</p>{{end}}
+<p class="note">` + datasetNote + `</p>
+</section>
+{{end}}{{if .Rows}}<p class="note">` + interpretation + `</p>
 <section>
 <h2>One-second probes</h2>
 <p>{{.Rule}}</p>
@@ -186,5 +299,5 @@ section p:last-child {margin:1rem 0 0}
 </section>
 <p class="note">PostgreSQL {{.Server}} · ` + workload + `</p>
 <p class="note">` + method + `</p>
-</main></body></html>
+{{end}}</main></body></html>
 `))

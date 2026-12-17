@@ -27,8 +27,9 @@ without secrets: the archive includes the query and values.
 
 To see whether local throughput settles, run `make try-warmup` with `pgbench`
 installed alongside PostgreSQL. The [warmup report](docs/warmup.md) shows
-the trend and variation in each window. If the run never stabilizes, it
-ends with `inconclusive` and skips the measurement.
+the trend and variation in each window and whether the dataset changed.
+An unstable run ends with `inconclusive`; a run that changes the dataset
+fails. Neither publishes a measurement.
 
 For a basic installation check without a plan comparison:
 

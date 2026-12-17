@@ -394,9 +394,15 @@ diagnostic does not change A/A, A/B or study eligibility.
 
 ### M3.2 Dataset-state identity
 
-Before every arm, retain a narrow workload-specific state identity: schema,
-indexes/extensions, declared row counts, and invariant query digests. Temporary
-mutation followed by restoration remains visible in the phase journal.
+The [native warmup v2 diagnostic](warmup.md#what-counts-as-the-same-dataset)
+retains schema, indexes, extensions, exact row counts and seed invariants
+at phase boundaries. It rejects a sample after a dataset change, including
+committed write or DDL activity that restores the original snapshot.
+V1 archives remain readable without a dataset claim.
+
+Still open: specify expected state and allowed transitions for other
+workloads, then bind those rules and their journals to individual study
+arms. The fixed, read-only pgbench guard is not a general mutation policy.
 
 ### M3.3 Continuous host/noise evidence
 
@@ -584,9 +590,9 @@ them as supported.
 
 ## Development queue
 
-For local measurement work, follow the warmup diagnostic with M3.2: record
-and recheck dataset identity before each phase. A steady transaction rate
-alone does not establish that the database state was comparable.
+For local measurement work, the next independent step is M3.3: record
+host samples with phase ownership and report a gap or an unsupported
+counter explicitly. Leave real-host Linux acceptance in the external queue.
 
 M2.3a offline preparation, M2.3b execution/verification and full study archive
 transport now have local repository contracts. [`make try`](try-workbench.md)
