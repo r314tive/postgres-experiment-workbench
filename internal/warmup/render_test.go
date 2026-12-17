@@ -6,6 +6,8 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
 )
 
 func renderResult(t *testing.T, p Policy, probes ...float64) Result {
@@ -98,5 +100,100 @@ func TestRenderOffline(t *testing.T) {
 		if err := render(io.Discard, p, missing); err == nil {
 			t.Error("rendered stable result without measurement")
 		}
+	}
+}
+
+func renderObservation(t *testing.T, o Observation, want ...string) {
+	t.Helper()
+	for _, render := range []func(io.Writer) error{o.RenderHTML, o.RenderMarkdown} {
+		var b strings.Builder
+		if err := render(&b); err != nil {
+			t.Fatal(err)
+		}
+		report := b.String()
+		for _, s := range want {
+			if !strings.Contains(report, s) {
+				t.Errorf("missing %q in observation report", s)
+			}
+		}
+		if o.Status == Failed {
+			for _, s := range []string{"One-second probes", "TPS in a separate", "No measurement was run", "PostgreSQL 17"} {
+				if strings.Contains(report, s) {
+					t.Errorf("failure report should not include %q", s)
+				}
+			}
+		}
+		if err := render(rejectReport{}); !errors.Is(err, io.ErrClosedPipe) {
+			t.Errorf("writer error lost: %v", err)
+		}
+	}
+}
+
+func TestRenderDataset(t *testing.T) {
+	p := probePolicy()
+	r := renderResult(t, p, 100, 100, 100)
+	s := snapshotFixture()
+	d := &Dataset{Status: "unchanged"}
+	for i, phase := range []string{beforeWarmup, afterWarmup, afterMeasurement} {
+		d.Checkpoints = append(d.Checkpoints, Checkpoint{
+			Phase: phase, ElapsedNS: int64(i) * 5e9, Snapshot: s, Digest: s.Digest(), GuardOK: true,
+		})
+	}
+	o := Observation{Policy: p, Status: Stable, Result: &r, Dataset: d}
+	renderObservation(t, o, "Dataset · unchanged", "Before warmup", "After warmup", "After measurement",
+		"100000", "Branches", "Tellers", "History", "Writes", "DDL", s.Digest(), "warm caches", "4321 TPS")
+
+	r = renderResult(t, p, 100, 200, 100, 200)
+	o.Status = Inconclusive
+	d.Checkpoints = d.Checkpoints[:2]
+	renderObservation(t, o, "Dataset · unchanged", "After warmup", "No measurement was run.")
+
+	// Committed mutations followed by restoration can leave both digests equal.
+	d.Checkpoints[1].Writes = 2
+	for _, render := range []func(io.Writer) error{o.RenderHTML, o.RenderMarkdown} {
+		if err := render(io.Discard); err == nil {
+			t.Fatal("accepted contradictory journal")
+		}
+	}
+	d.Status, d.Changes = "changed", []string{"2 committed write statements"}
+	o.Status, o.Result = Failed, nil
+	renderObservation(t, o, "Dataset · changed", s.Digest(), "2 committed write statements", "No verified TPS.")
+	o.Dataset = &Dataset{Status: "incomplete", Checkpoints: []Checkpoint{}}
+	renderObservation(t, o, "Dataset · incomplete", "No checkpoint was recorded.", "No verified TPS.")
+}
+
+func TestRenderRejectsMixedOutcomes(t *testing.T) {
+	p := DefaultPolicy()
+	r := renderResult(t, p, 100, 100, 100, 100, 100, 100)
+	changed := &Dataset{Status: "changed"}
+	for _, o := range []Observation{
+		{Policy: p, Status: Stable, Result: &r, Dataset: changed},
+		{Policy: p, Status: Stable, Result: &r, Dataset: &Dataset{Status: "unchanged"}},
+		{Policy: p, Status: Inconclusive, Result: &r},
+		{Policy: p, Status: Failed, Result: &r, Dataset: changed},
+		{Policy: p, Status: Failed, Dataset: &Dataset{Status: "unchanged"}},
+		{Policy: p, Status: Stable, Dataset: changed},
+	} {
+		for _, render := range []func(io.Writer) error{o.RenderHTML, o.RenderMarkdown} {
+			var b strings.Builder
+			if err := render(&b); err == nil || b.Len() != 0 {
+				t.Errorf("rendered inconsistent observation %+v", o)
+			}
+		}
+	}
+}
+
+// Original v1 reports from a three-probe run. Adding v2 evidence should not
+// change the bytes produced by offline replay of this archived observation.
+func TestRenderLegacyReportBytes(t *testing.T) {
+	p := Policy{MinSeconds: 2, MaxSeconds: 3, Window: 2, Consecutive: 2}
+	r := renderResult(t, p, 35385.213393, 38932.00658, 36561.166931)
+	r.ServerVersion = "17.7 (Homebrew)"
+	html, md := renderBoth(t, p, r)
+	if evidence.DigestBytes([]byte(html)) != "sha256:09111002e219bf9ea7093b02a88a1b861b85811b5bcbaddefe3707680f90a4e3" {
+		t.Error("legacy HTML changed")
+	}
+	if evidence.DigestBytes([]byte(md)) != "sha256:ef165824e01e9b9face560da9447a74b0607be88b1ae5e3cb05d825c97665c32" {
+		t.Error("legacy Markdown changed")
 	}
 }

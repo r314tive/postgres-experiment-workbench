@@ -19,7 +19,7 @@ func recordFixture(t *testing.T) (string, runartifact.Env, record) {
 	p := probePolicy()
 	manifest := runartifact.Env{
 		"run_id": "warmup", "runtime": "native", "experiment_topology": "single",
-		"experiment_spec_id": ID, "experiment_spec_digest": evidence.DigestBytes(p.Spec()),
+		"experiment_spec_id": legacyID, "experiment_spec_digest": evidence.DigestBytes(p.spec(legacyID)),
 		"experiment_pg_config": "default", "metrics_enabled": "0", "profile": "smoke", "profile_size": "small",
 		"postgres_server_major": "17", "postgres_server_version_num": "170007", "started_at": "2026-03-10T00:00:00Z",
 	}
@@ -30,7 +30,7 @@ func recordFixture(t *testing.T) (string, runartifact.Env, record) {
 	raw, ns := probeSummary(1, 10000)
 	measured, measurementNS := probeSummary(2, 20000)
 	return dir, manifest, record{
-		SchemaVersion: Schema, ManifestDigest: evidence.DigestBytes(data), Policy: p, Status: Stable,
+		SchemaVersion: legacySchema, ManifestDigest: evidence.DigestBytes(data), Policy: p, Status: Stable,
 		Trace: &Trace{Warmup: []string{raw, raw, raw}, WarmupNS: []int64{ns, ns, ns}, Measurement: measured, MeasurementNS: measurementNS},
 	}
 }

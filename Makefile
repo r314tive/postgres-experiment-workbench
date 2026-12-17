@@ -399,6 +399,10 @@ try-warmup: pgworkbench
 
 warmup-test: pgworkbench
 	@PGWORKBENCH_NATIVE_BINDIR="$(PGWORKBENCH_NATIVE_BINDIR)" PGWORKBENCH_BIN="$(CURDIR)/generated/bin/pgworkbench" bash ./tests/warmup_live.sh
+	@for mode in restore ddl late; do \
+		PGWORKBENCH_NATIVE_BINDIR="$(PGWORKBENCH_NATIVE_BINDIR)" PGWORKBENCH_BIN="$(CURDIR)/generated/bin/pgworkbench" \
+			bash ./tests/warmup_mutation.sh "$$mode" || exit 1; \
+	done
 
 .PHONY: release-setup-check
 release-setup-check:

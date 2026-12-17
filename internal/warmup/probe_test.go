@@ -39,6 +39,10 @@ func probeSummary(seconds, tps int) (string, int64) {
 	return raw, int64(seconds)*1e9 + 1e7
 }
 
+func collect(p Policy, version string, probe func(int) (string, int64, error)) (Trace, error) {
+	return guardedCollect(p, version, probe, func(string) error { return nil })
+}
+
 func TestProbeStopAndReplay(t *testing.T) {
 	p := probePolicy()
 	for _, stable := range []bool{true, false} {
@@ -148,7 +152,7 @@ func TestProbeTargetIsolation(t *testing.T) {
 	for key, value := range map[string]string{
 		"PGWORKBENCH_SUPERVISED": "1", "PGWORKBENCH_EXACT_ENVIRONMENT": "1", "PGWORKBENCH_EXPERIMENT_MODE": "1",
 		"PGWORKBENCH_RUNTIME": "native", "POSTGRES_HOST": "127.0.0.1", "POSTGRES_DB": "pg_experiment_workbench",
-		"POSTGRES_USER": "postgres", "EXPERIMENT_SPEC_ID": "pgworkbench-warmup-v1", "RUN_ID": "warmup",
+		"POSTGRES_USER": "postgres", "EXPERIMENT_SPEC_ID": "pgworkbench-warmup-v2", "RUN_ID": "warmup",
 		"RUN_DIR": filepath.Join(root, "runs", "warmup"), "REPO_DIR": root,
 		"PGWORKBENCH_NATIVE_BINDIR": root, "POSTGRES_PORT": "59120", "POSTGRES_PASSWORD": strings.Repeat("b", 48),
 		"PGHOSTADDR": "192.0.2.1", "PGSERVICE": "hostile", "PGOPTIONS": "hostile", "PGPASSWORD": "hostile",
@@ -175,7 +179,7 @@ func TestProbeTargetIsolation(t *testing.T) {
 			}
 		})
 	}
-	if _, err := target.collect(probePolicy()); err == nil || !strings.Contains(err.Error(), "verify managed") {
+	if _, err := target.collect(probePolicy(), &[]Checkpoint{}); err == nil || !strings.Contains(err.Error(), "verify managed") {
 		t.Fatalf("unmanaged directory: %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(root, ".tmp")); !os.IsNotExist(err) {

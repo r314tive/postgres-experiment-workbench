@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -25,6 +24,7 @@ pgworkbench report warmup --archive <warmup.tar.gz> [output.html]
 Check pgbench select-only TPS on a fresh native cluster. Default: 5–15 one-second probes,
 4 per window, 2 consecutive windows with absolute slope ≤ 5% and population CV ≤ 10%.
 Stable: run a separate 2-second measurement. Inconclusive: skip measurement.
+Dataset checks read all four tables and can warm caches. Changes invalidate the run.
 Both are valid diagnostics, not performance decisions. No external target is accepted.`
 
 func parseWarmup(args []string) (warmup.Policy, bool, error) {
@@ -102,7 +102,7 @@ func loadWarmup(path string) (warmupSummary, error) {
 		if !checked.Valid() || checked.Verdict == nil {
 			return fmt.Errorf("invalid warmup bundle: %s", strings.Join(checked.Issues, "; "))
 		}
-		if checked.Verdict.ExperimentSpecID != warmup.ID {
+		if !warmup.IsID(checked.Verdict.ExperimentSpecID) {
 			return fmt.Errorf("expected a warmup archive")
 		}
 		manifest, err := runartifact.LoadOptionalEnv(filepath.Join(dir, "manifest.env"))
@@ -142,7 +142,7 @@ func reportWarmupArchive(args []string) error {
 	if err != nil {
 		return err
 	}
-	if s.Result == nil {
+	if s.Result == nil && s.Dataset == nil {
 		return fmt.Errorf("warmup failed; no diagnostic to render")
 	}
 	output := ""
@@ -150,7 +150,7 @@ func reportWarmupArchive(args []string) error {
 		output = args[2]
 	}
 	return renderMaybeFile(".", output, "Warmup report", func(w *os.File) error {
-		return warmup.RenderHTML(w, s.Policy, *s.Result)
+		return s.RenderHTML(w)
 	})
 }
 
@@ -165,13 +165,13 @@ func finishWarmup(workspace string, run experimentrun.Result, asJSON bool) error
 		return err
 	}
 	s.Digest = bundle.Digest
-	if s.Result != nil {
+	if s.Result != nil || s.Dataset != nil {
 		s.Report = filepath.Join(workspace, "report.html")
 		s.Markdown = filepath.Join(workspace, "report.md")
-		if err := diagnosticFile(s.Report, func(w io.Writer) error { return warmup.RenderHTML(w, s.Policy, *s.Result) }); err != nil {
+		if err := diagnosticFile(s.Report, s.RenderHTML); err != nil {
 			return err
 		}
-		if err := diagnosticFile(s.Markdown, func(w io.Writer) error { return warmup.RenderMarkdown(w, s.Policy, *s.Result) }); err != nil {
+		if err := diagnosticFile(s.Markdown, s.RenderMarkdown); err != nil {
 			return err
 		}
 	}
@@ -181,6 +181,12 @@ func finishWarmup(workspace string, run experimentrun.Result, asJSON bool) error
 func (s warmupSummary) print(asJSON bool) error {
 	if asJSON {
 		return json.NewEncoder(os.Stdout).Encode(s)
+	}
+	if d := s.Dataset; d != nil {
+		fmt.Printf("Dataset: %s (%d checkpoints)\n", d.Status, len(d.Checkpoints))
+		for _, change := range d.Changes {
+			fmt.Printf("  %s\n", change)
+		}
 	}
 	if s.Result == nil {
 		fmt.Println("Warmup: failed. Inspect the run log; no measurement is available.")

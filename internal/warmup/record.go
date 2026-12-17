@@ -16,18 +16,30 @@ import (
 )
 
 const (
-	ID        = "pgworkbench-warmup-v1"
-	InputFile = "warmup-policy.json"
-	Path      = "artifacts/warmup.json"
-	Schema    = "pgworkbench.warmup/v1"
-	Failed    = "failed"
+	ID           = "pgworkbench-warmup-v2"
+	legacyID     = "pgworkbench-warmup-v1"
+	InputFile    = "warmup-policy.json"
+	Path         = "artifacts/warmup.json"
+	Schema       = "pgworkbench.warmup/v2"
+	legacySchema = "pgworkbench.warmup/v1"
+	Failed       = "failed"
 )
+
+func IsID(id string) bool { return id == ID || id == legacyID }
 
 // The whole policy is bound before startup. Only a digest is passed
 // through the experiment shell; the workload is fixed by the protocol.
 func (p Policy) Spec() []byte {
+	return p.spec(ID)
+}
+
+func (p Policy) spec(id string) []byte {
 	data, _ := json.Marshal(p)
-	return []byte(`EXPERIMENT_NAME="Warmup diagnostic"
+	name := "Warmup diagnostic with dataset checks"
+	if id == legacyID {
+		name = "Warmup diagnostic"
+	}
+	return []byte(`EXPERIMENT_NAME="` + name + `"
 EXPERIMENT_TOPOLOGY=single
 EXPERIMENT_PG_CONFIG=default
 EXPERIMENT_PROFILE=smoke
@@ -43,17 +55,19 @@ EXPERIMENT_ASSERT_SHELL='"$PGWORKBENCH_BIN" __warmup_probe ` + evidence.DigestBy
 // Raw summaries are authoritative. No cached window, rate or decision can
 // survive verification without replaying the original ordered observations.
 type record struct {
-	SchemaVersion  string `json:"schema_version"`
-	ManifestDigest string `json:"manifest_digest"`
-	Policy         Policy `json:"policy"`
-	Status         string `json:"status"`
-	Trace          *Trace `json:"trace,omitempty"`
+	SchemaVersion  string        `json:"schema_version"`
+	ManifestDigest string        `json:"manifest_digest"`
+	Policy         Policy        `json:"policy"`
+	Status         string        `json:"status"`
+	Trace          *Trace        `json:"trace,omitempty"`
+	Journal        *[]Checkpoint `json:"journal,omitempty"`
 }
 
 type Observation struct {
-	Policy  Policy  `json:"policy"`
-	Status  string  `json:"status"`
-	Result  *Result `json:"result,omitempty"`
+	Policy  Policy   `json:"policy"`
+	Status  string   `json:"status"`
+	Result  *Result  `json:"result,omitempty"`
+	Dataset *Dataset `json:"dataset,omitempty"`
 	elapsed time.Duration
 }
 
@@ -88,7 +102,9 @@ func Probe(root, digest string) error {
 		return err
 	}
 	entry := record{SchemaVersion: Schema, ManifestDigest: manifestDigest, Policy: p, Status: Failed}
-	trace, runErr := target.collect(p)
+	journal := make([]Checkpoint, 0, 3)
+	entry.Journal = &journal
+	trace, runErr := target.collect(p, &journal)
 	if runErr == nil {
 		result, err := Replay(p, trace)
 		if err != nil {
@@ -124,7 +140,7 @@ func Load(dir string, manifest runartifact.Env) (Observation, error) {
 		return Observation{}, err
 	}
 	canonical, err := json.Marshal(rec)
-	if err != nil || !bytes.Equal(append(canonical, '\n'), data) || rec.SchemaVersion != Schema {
+	if err != nil || !bytes.Equal(append(canonical, '\n'), data) {
 		return Observation{}, fmt.Errorf("noncanonical or unsupported warmup record")
 	}
 	actual, err := evidence.DigestFile(filepath.Join(dir, "manifest.env"))
@@ -138,37 +154,54 @@ func (rec record) replay(manifest runartifact.Env) (Observation, error) {
 	if err := rec.Policy.Validate(); err != nil {
 		return Observation{}, err
 	}
+	id := manifest["experiment_spec_id"]
+	if !(id == ID && rec.SchemaVersion == Schema && rec.Journal != nil ||
+		id == legacyID && rec.SchemaVersion == legacySchema && rec.Journal == nil) {
+		return Observation{}, fmt.Errorf("warmup schema and dataset journal do not match experiment version")
+	}
 	if manifest["run_id"] != "warmup" || manifest["runtime"] != "native" || manifest["experiment_topology"] != "single" ||
-		manifest["experiment_spec_id"] != ID || manifest["experiment_spec_digest"] != evidence.DigestBytes(rec.Policy.Spec()) ||
+		manifest["experiment_spec_digest"] != evidence.DigestBytes(rec.Policy.spec(id)) ||
 		manifest["experiment_pg_config"] != "default" || manifest["metrics_enabled"] != "0" || manifest["source_spec_kind"] != "" ||
 		manifest["profile"] != "smoke" || manifest["profile_size"] != "small" || manifest["dataset_spec"] != "" ||
 		manifest["workload_spec"] != "" || manifest["background_specs"] != "" {
 		return Observation{}, fmt.Errorf("warmup policy or runtime does not match the experiment")
 	}
 	obs := Observation{Policy: rec.Policy, Status: rec.Status}
-	if rec.Status == Failed && rec.Trace == nil {
-		return obs, nil
+	if rec.Status != Failed {
+		if rec.Trace == nil {
+			return Observation{}, fmt.Errorf("missing warmup trace")
+		}
+		result, err := Replay(rec.Policy, *rec.Trace)
+		if err != nil {
+			return Observation{}, err
+		}
+		if result.Decision.Status != rec.Status {
+			return Observation{}, fmt.Errorf("warmup decision disagrees with raw probes")
+		}
+		version, _, _ := strings.Cut(result.ServerVersion, " ")
+		major, minor, _ := strings.Cut(version, ".")
+		patch, err := strconv.Atoi(minor)
+		if err != nil || patch < 0 || patch > 9999 || major != manifest["postgres_server_major"] || fmt.Sprintf("%s%04d", major, patch) != manifest["postgres_server_version_num"] {
+			return Observation{}, fmt.Errorf("warmup server version disagrees with runtime fingerprint")
+		}
+		obs.Result = &result
+	} else if rec.Trace != nil {
+		return Observation{}, fmt.Errorf("failed warmup must not publish a trace")
 	}
-	if rec.Trace == nil {
-		return Observation{}, fmt.Errorf("missing warmup trace")
-	}
-	result, err := Replay(rec.Policy, *rec.Trace)
-	if err != nil {
-		return Observation{}, err
-	}
-	if result.Decision.Status != rec.Status {
-		return Observation{}, fmt.Errorf("warmup decision disagrees with raw probes")
-	}
-	version, _, _ := strings.Cut(result.ServerVersion, " ")
-	major, minor, _ := strings.Cut(version, ".")
-	patch, err := strconv.Atoi(minor)
-	if err != nil || patch < 0 || patch > 9999 || major != manifest["postgres_server_major"] || fmt.Sprintf("%s%04d", major, patch) != manifest["postgres_server_version_num"] {
-		return Observation{}, fmt.Errorf("warmup server version disagrees with runtime fingerprint")
-	}
-	obs.Result = &result
-	obs.elapsed = time.Duration(rec.Trace.MeasurementNS)
-	for _, ns := range rec.Trace.WarmupNS {
-		obs.elapsed += time.Duration(ns)
+	if rec.Journal != nil {
+		var err error
+		obs.Dataset, err = checkJournal(*rec.Journal, rec.Status, rec.Trace)
+		if err != nil {
+			return Observation{}, err
+		}
+		if n := len(*rec.Journal); n > 0 {
+			obs.elapsed = time.Duration((*rec.Journal)[n-1].ElapsedNS)
+		}
+	} else if rec.Trace != nil {
+		obs.elapsed = time.Duration(rec.Trace.MeasurementNS)
+		for _, ns := range rec.Trace.WarmupNS {
+			obs.elapsed += time.Duration(ns)
+		}
 	}
 	return obs, nil
 }
@@ -183,7 +216,7 @@ func CheckVerdict(dir string, manifest runartifact.Env, finished string, assertE
 	if (obs.Status == Failed) != (assertExit != 0) {
 		return fmt.Errorf("warmup evidence disagrees with assertion verdict")
 	}
-	if obs.Result == nil {
+	if obs.elapsed == 0 {
 		return nil
 	}
 	started, err := time.Parse(time.RFC3339, manifest["started_at"])

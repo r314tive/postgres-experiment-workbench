@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -229,6 +230,9 @@ func (t nativeTarget) wait() error {
 // The managed wait checks runtime.state, pg_ctl status and data_directory.
 // Check the port and daemon again inside the session that creates the schema.
 func (t nativeTarget) prepare(schema string) (string, string, error) {
+	if !privateSchema.MatchString(schema) {
+		return "", "", fmt.Errorf("invalid warmup schema")
+	}
 	if err := t.wait(); err != nil {
 		return "", "", fmt.Errorf("verify managed warmup cluster: %w", err)
 	}
@@ -246,20 +250,7 @@ func (t nativeTarget) prepare(schema string) (string, string, error) {
 	if err != nil || id <= 0 {
 		return "", "", fmt.Errorf("invalid warmup postmaster PID")
 	}
-	sql := fmt.Sprintf(`SELECT current_setting('data_directory') = convert_from(decode('%s','hex'),'UTF8')
- AND inet_server_addr() = '127.0.0.1'::inet AND inet_server_port() = %s
- AND current_database() = '%s' AND current_user = 'postgres'
- AND split_part(pg_read_file('postmaster.pid'), E'\n', 1) = '%d'
- AND NOT pg_is_in_recovery() AS owned \gset
-\if :owned
- CREATE SCHEMA %s;
- SHOW server_version;
-\else
- SELECT 1/0;
-\endif
-`, hex.EncodeToString([]byte(dir)), t.port, probeDB, id, schema)
-	args := append(t.connection(), "-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "-", probeDB)
-	out, _, err := t.run(filepath.Join(t.bindir, "psql"), t.environment(), args, sql, 10*time.Second)
+	out, err := t.managedSQL(string(pid), "CREATE SCHEMA "+schema+"; SHOW server_version;")
 	if err != nil {
 		return "", "", err
 	}
@@ -271,11 +262,7 @@ func (t nativeTarget) prepare(schema string) (string, string, error) {
 }
 
 func (t nativeTarget) pgbench(schema, pid string, seconds int) (string, int64, error) {
-	stillOwned := func() bool {
-		b, err := strictjson.ReadFile(filepath.Join(t.root, ".tmp", "native", "single", "data", "postmaster.pid"), 4096)
-		return err == nil && string(b) == pid
-	}
-	if !stillOwned() {
+	if !t.stillOwned(pid) {
 		return "", 0, fmt.Errorf("warmup postmaster changed before pgbench")
 	}
 	// No public fallback: another server cannot resolve this private schema.
@@ -294,13 +281,13 @@ func (t nativeTarget) pgbench(schema, pid string, seconds int) (string, int64, e
 	if err != nil {
 		return "", 0, err
 	}
-	if !stillOwned() {
+	if !t.stillOwned(pid) {
 		return "", 0, fmt.Errorf("warmup postmaster changed during pgbench")
 	}
 	return out, ns, nil
 }
 
-func (target nativeTarget) collect(policy Policy) (Trace, error) {
+func (target nativeTarget) collect(policy Policy, journal *[]Checkpoint) (Trace, error) {
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return Trace{}, err
@@ -313,22 +300,36 @@ func (target nativeTarget) collect(policy Policy) (Trace, error) {
 	if _, _, err := target.pgbench(schema, pid, 0); err != nil {
 		return Trace{}, fmt.Errorf("warmup initialization: %w", err)
 	}
-	return collect(policy, version, func(seconds int) (string, int64, error) {
+	start := time.Now()
+	return guardedCollect(policy, version, func(seconds int) (string, int64, error) {
 		return target.pgbench(schema, pid, seconds)
+	}, func(phase string) error {
+		point, err := target.checkpoint(schema, pid, phase, start)
+		if err != nil {
+			return err
+		}
+		*journal = append(*journal, point)
+		if changes := point.changes((*journal)[0].Snapshot); len(changes) != 0 {
+			return fmt.Errorf("dataset changed at %s: %s", phase, strings.Join(changes, ", "))
+		}
+		return nil
 	})
 }
 
-func collect(policy Policy, version string, probe func(int) (string, int64, error)) (Trace, error) {
+func guardedCollect(policy Policy, version string, probe func(int) (string, int64, error), check func(string) error) (Trace, error) {
 	var trace Trace
+	if err := check(beforeWarmup); err != nil {
+		return Trace{}, err
+	}
 	var values []float64
 	for len(values) < policy.MaxSeconds {
 		raw, ns, err := probe(1)
 		if err != nil {
-			return Trace{}, fmt.Errorf("warmup probe %d: %w", len(values)+1, err)
+			return Trace{}, errors.Join(fmt.Errorf("warmup probe %d: %w", len(values)+1, err), check(afterWarmup))
 		}
 		tps, err := sample(raw, ns, 1, &version)
 		if err != nil {
-			return Trace{}, fmt.Errorf("warmup probe %d: %w", len(values)+1, err)
+			return Trace{}, errors.Join(fmt.Errorf("warmup probe %d: %w", len(values)+1, err), check(afterWarmup))
 		}
 		trace.Warmup = append(trace.Warmup, raw)
 		trace.WarmupNS = append(trace.WarmupNS, ns)
@@ -337,13 +338,19 @@ func collect(policy Policy, version string, probe func(int) (string, int64, erro
 		if err != nil {
 			return Trace{}, err
 		}
+		if d.Status == Warming {
+			continue
+		}
+		if err := check(afterWarmup); err != nil {
+			return Trace{}, err
+		}
 		if d.Status == Stable {
 			trace.Measurement, trace.MeasurementNS, err = probe(2)
-			if err != nil {
+			if err = errors.Join(err, check(afterMeasurement)); err != nil {
 				return Trace{}, fmt.Errorf("measurement: %w", err)
 			}
-			break
 		}
+		break
 	}
 	if _, err := Replay(policy, trace); err != nil {
 		return Trace{}, err
