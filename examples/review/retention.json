@@ -1,0 +1,30 @@
+{
+  "question": "Does the cleanup delete only events strictly before 2040-01-08, including after a disconnect?",
+  "limits": "12 synthetic rows. Client exit with an open transaction, not interruption inside CALL, a server crash or concurrent writes.",
+  "steps": [
+    {
+      "name": "Fixture: ID 8 equals cutoff; ID 12 has no date",
+      "sql": "CREATE TABLE events(id int PRIMARY KEY, ts date); INSERT INTO events SELECT n, CASE WHEN n <> 12 THEN date '2040-01-08' + (n-8) END FROM generate_series(1,12) n; CREATE FUNCTION batch(inclusive boolean) RETURNS int LANGUAGE sql AS $$ WITH removed AS (DELETE FROM events WHERE id IN (SELECT id FROM events WHERE ts < date '2040-01-08' OR (inclusive AND ts = date '2040-01-08') ORDER BY ts,id LIMIT 3) RETURNING id) SELECT count(*)::int FROM removed $$;",
+      "check": "SELECT array_agg(id ORDER BY id) FROM events WHERE ts = date '2040-01-08' OR ts IS NULL",
+      "expected": "{8,12}"
+    },
+    {
+      "name": "Disconnect with second batch uncommitted",
+      "sql": "BEGIN; SELECT batch(false); COMMIT; BEGIN; SELECT batch(false);",
+      "check": "SELECT array_agg(id ORDER BY id) FROM events",
+      "expected": "{4,5,6,7,8,9,10,11,12}"
+    },
+    {
+      "name": "Resume in batches; retain the boundary and NULL",
+      "sql": "SELECT batch(false); SELECT batch(false);",
+      "check": "SELECT array_agg(id ORDER BY id) FROM events",
+      "expected": "{8,9,10,11,12}"
+    },
+    {
+      "name": "Repeat: same survivors",
+      "sql": "SELECT batch(false);",
+      "check": "SELECT array_agg(id ORDER BY id) FROM events",
+      "expected": "{8,9,10,11,12}"
+    }
+  ]
+}

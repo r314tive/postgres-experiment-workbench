@@ -18,6 +18,7 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/querycheck"
 	"github.com/r314tive/postgres-experiment-workbench/internal/runartifact"
 	"github.com/r314tive/postgres-experiment-workbench/internal/runstate"
+	"github.com/r314tive/postgres-experiment-workbench/internal/sqlreview"
 	"github.com/r314tive/postgres-experiment-workbench/internal/strictjson"
 	"github.com/r314tive/postgres-experiment-workbench/internal/warmup"
 )
@@ -211,6 +212,16 @@ func VerifyWithOptions(root string, input string, options Options) (Result, erro
 		if warmup.IsID(manifest["experiment_spec_id"]) {
 			if err := warmup.CheckVerdict(dir, manifest, verdictJSON.FinishedAt, verdictJSON.AssertExit); err != nil {
 				addIssue(&result, "warmup evidence: %v", err)
+			}
+		}
+		if manifest["experiment_spec_id"] == sqlreview.ID {
+			review, err := sqlreview.Load(dir)
+			if err != nil {
+				addIssue(&result, "review evidence: %v", err)
+			} else if manifest["experiment_spec_digest"] != evidence.DigestBytes(review.Input.Spec()) {
+				addIssue(&result, "review input differs from recorded experiment")
+			} else if match, err := review.Matches(); err != nil || match != (verdictJSON.AssertExit == 0) {
+				addIssue(&result, "review evidence disagrees with assertion verdict")
 			}
 		}
 		if manifest.Value("experiment_spec_id", "") == querycheck.ID {

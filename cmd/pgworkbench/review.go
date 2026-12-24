@@ -1,0 +1,100 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/r314tive/postgres-experiment-workbench/internal/evidencearchive"
+	"github.com/r314tive/postgres-experiment-workbench/internal/experimentrun"
+	"github.com/r314tive/postgres-experiment-workbench/internal/runartifact"
+	"github.com/r314tive/postgres-experiment-workbench/internal/runbundle"
+	"github.com/r314tive/postgres-experiment-workbench/internal/runverify"
+	"github.com/r314tive/postgres-experiment-workbench/internal/sqlreview"
+)
+
+func runReview(root string, args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: pgworkbench review <review.json>")
+	}
+	if args[0] == "--help" {
+		fmt.Println("pgworkbench review <review.json>\nOnly run trusted SQL. The archive includes every step, check and result. Never include secrets.")
+		return nil
+	}
+	in, err := sqlreview.ReadInput(args[0])
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	d := isolatedDiagnostic{name: "review", specID: sqlreview.ID, inputFile: sqlreview.InputFile, input: data, spec: in.Spec(), finish: finishReview}
+	return d.run(root, false)
+}
+
+func loadReview(path string) (sqlreview.Result, string, string, error) {
+	var r sqlreview.Result
+	var status, serverVersion string
+	err := evidencearchive.Verify(path, func(dir string) error {
+		checked, err := runverify.VerifyBundle(filepath.Dir(dir), dir)
+		if err != nil {
+			return err
+		}
+		if !checked.Valid() || checked.Verdict == nil || checked.Verdict.ExperimentSpecID != sqlreview.ID {
+			return fmt.Errorf("invalid SQL review archive: %s", strings.Join(checked.Issues, "; "))
+		}
+		status = checked.Verdict.Status
+		manifest, err := runartifact.LoadOptionalEnv(filepath.Join(dir, "manifest.env"))
+		if err != nil {
+			return err
+		}
+		serverVersion = manifest["postgres_server_version_num"]
+		r, err = sqlreview.Load(dir)
+		return err
+	})
+	return r, status, serverVersion, err
+}
+
+// Export reviewed input, never execute anything directly from an archive.
+func reportReview(args []string) error {
+	if len(args) < 2 || len(args) > 3 || args[0] != "--archive" || len(args) == 3 && args[2] != "--input" {
+		return fmt.Errorf("usage: pgworkbench report review --archive <review.tar.gz> [--input]")
+	}
+	r, status, serverVersion, err := loadReview(args[1])
+	if err != nil {
+		return err
+	}
+	if len(args) == 3 {
+		return json.NewEncoder(os.Stdout).Encode(r.Input)
+	}
+	return sqlreview.Render(os.Stdout, r, status, serverVersion)
+}
+
+func finishReview(workspace string, run experimentrun.Result, _ bool) error {
+	archive := filepath.Join(workspace, "review.tar.gz")
+	report := filepath.Join(workspace, "report.md")
+	pack := filepath.Join(workspace, "pack")
+	checked, err := runverify.Verify(pack, run.RunDir)
+	if err != nil {
+		return err
+	}
+	if !checked.Valid() {
+		return fmt.Errorf("no verified review: %s; inspect %s/stdout.log", strings.Join(checked.Issues, "; "), run.RunDir)
+	}
+	if _, err := runbundle.Create(pack, run.RunDir, archive); err != nil {
+		return err
+	}
+	r, status, serverVersion, err := loadReview(archive)
+	if err != nil {
+		return err
+	}
+	if err := diagnosticFile(report, func(w io.Writer) error { return sqlreview.Render(w, r, status, serverVersion) }); err != nil {
+		return err
+	}
+	fmt.Printf("Review: %s\nReport: %s\nArchive: %s\n", status, report, archive)
+	return nil
+}
