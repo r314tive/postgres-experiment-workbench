@@ -82,6 +82,36 @@ not an audit trail against a privileged user or a statement about physical
 page layout. Scans can warm caches and run outside the timed probes.
 Do not compare v1 and v2 as if they were the same timing protocol.
 
+## Observe host activity on macOS
+
+After building the CLI, opt in with:
+
+```bash
+generated/bin/pgworkbench benchmark warmup --host-series
+```
+
+This writes a v3 archive. Without the flag, collection retains v2 behavior.
+A v3 run reads the host before warmup, and samples every 500 ms during
+warmup, during measurement if any, and in a separate two-second recovery
+window after the final dataset checkpoint. The final host snapshot follows
+that window. Failed runs retain available dataset checkpoints but do not
+publish partial host summaries.
+
+The report includes the peak sampled one-minute load average and the
+increase in cumulative pageouts and swapouts between the first and last
+in-phase readings. Counts are pages, not bytes. No root privileges are
+needed. Coverage is incomplete with fewer than two samples, a gap upper bound
+over 1.25 seconds, or a read longer than 500 ms. A missing metric is not a
+zero, and a counter reset suppresses its delta. A read that crosses a phase
+boundary does not count in either phase.
+
+Recovery reports an observed increase, no observed increase, or insufficient
+information. A two-second window cannot show that the one-minute load average
+has returned to baseline. The series describes host-wide activity: it cannot
+attribute noise to PostgreSQL, certify a quiet host, or qualify a TPS
+comparison. Sampling has its own cost. Do not mix v2 and v3 timing results
+as if collection were identical.
+
 ## Replay without PostgreSQL
 
 Use the printed archive path. The binary can verify the archive and rebuild
@@ -96,7 +126,9 @@ The archive contains the manifest, verdict and `artifacts/warmup.json`.
 Successful diagnostics retain raw pgbench summaries and process durations.
 Replay checks the policy against the experiment digest, recomputes each
 window and checks where the trace stopped. For v2 it also checks the seed,
-journal order, counters, snapshot digests and phase intervals. V1 archives
+journal order, counters, snapshot digests and phase intervals. For v3 it also
+checks the host bookends and phase ownership and recomputes coverage from the
+original observations. Host collection requires macOS; replay does not. V1 archives
 remain readable with no dataset claim. The generic `run verify` reports
 execution status; the warmup verifier distinguishes stable, inconclusive
 and failed diagnostics.
@@ -106,3 +138,5 @@ Review run metadata and logs before sharing. The cluster stays local.
 Run `make warmup-test` to check the native workflow and offline replay,
 including restored writes, a temporary index, and a same-count data change
 after the measurement gate.
+On macOS, `make warmup-host-test` independently checks phase coverage,
+counter deltas and offline replay.

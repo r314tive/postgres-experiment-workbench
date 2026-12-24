@@ -12,6 +12,7 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/querycheck"
 	"github.com/r314tive/postgres-experiment-workbench/internal/runartifact"
 	"github.com/r314tive/postgres-experiment-workbench/internal/runverify"
+	"github.com/r314tive/postgres-experiment-workbench/internal/sqlreview"
 	"github.com/r314tive/postgres-experiment-workbench/internal/warmup"
 )
 
@@ -47,6 +48,20 @@ func RenderRun(root string, input string, w io.Writer) error {
 		}
 	}
 
+	if manifest["experiment_spec_id"] == sqlreview.ID {
+		checked, err := runverify.Verify(root, runDir)
+		if err != nil {
+			return err
+		}
+		if !checked.Valid() || checked.Verdict == nil {
+			return fmt.Errorf("invalid review: %s", strings.Join(checked.Issues, "; "))
+		}
+		record, err := sqlreview.Load(runDir)
+		if err != nil {
+			return err
+		}
+		return sqlreview.Render(w, record, checked.Verdict.Status, manifest["postgres_server_version_num"])
+	}
 	fmt.Fprintln(w, "# Experiment Run Report")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "| Field | Value |")

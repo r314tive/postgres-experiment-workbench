@@ -62,6 +62,7 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/runverify"
 	"github.com/r314tive/postgres-experiment-workbench/internal/scenariopack"
 	"github.com/r314tive/postgres-experiment-workbench/internal/speccatalog"
+	"github.com/r314tive/postgres-experiment-workbench/internal/sqlreview"
 	"github.com/r314tive/postgres-experiment-workbench/internal/topologyinspect"
 	"github.com/r314tive/postgres-experiment-workbench/internal/utilityplan"
 	"github.com/r314tive/postgres-experiment-workbench/internal/utilityrun"
@@ -116,6 +117,8 @@ func run(args []string) error {
 	}
 	if len(args) >= 2 && args[0] == "report" {
 		switch args[1] {
+		case "review":
+			return reportReview(args[2:])
 		case "query":
 			return reportQueryArchive(args[2:])
 		case "warmup":
@@ -153,6 +156,13 @@ func run(args []string) error {
 	}
 
 	switch args[0] {
+	case "review":
+		return runReview(root, args[1:])
+	case "__review_probe":
+		if len(args) != 2 {
+			return fmt.Errorf("invalid internal review hook")
+		}
+		return sqlreview.Probe(root, args[1])
 	case "query":
 		return runQuery(root, args[1:])
 	case "__warmup_probe":
@@ -220,6 +230,8 @@ func usage() {
 	pgworkbench version
 	pgworkbench doctor [--runtime docker|native] [--skip-docker-daemon]
 	pgworkbench query <file.sql> [--expect VALUE] [--work-mem 64kB,16MB] [--json]
+	pgworkbench review <review.json>
+	pgworkbench report review --archive <review.tar.gz> [--input]
 	pgworkbench compatibility validate [--json]
 	pgworkbench compatibility show [--json]
 	pgworkbench pack validate [--json] [--engine-version version]

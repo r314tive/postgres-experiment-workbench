@@ -8,20 +8,20 @@ import (
 )
 
 func TestWarmupOptions(t *testing.T) {
-	if p, asJSON, err := parseWarmup(nil); err != nil || asJSON || p != warmup.DefaultPolicy() {
+	if p, asJSON, host, err := parseWarmup(nil); err != nil || asJSON || host || p != warmup.DefaultPolicy() {
 		t.Fatalf("defaults: %+v, %v, %v", p, asJSON, err)
 	}
-	p, asJSON, err := parseWarmup(strings.Fields("--min-seconds 4 --max-seconds 8 --json --window 3 --consecutive 3 --max-slope-pct 0.1 --max-cv-pct 2"))
+	p, asJSON, host, err := parseWarmup(strings.Fields("--min-seconds 4 --max-seconds 8 --json --host-series --window 3 --consecutive 3 --max-slope-pct 0.1 --max-cv-pct 2"))
 	want := warmup.Policy{MinSeconds: 4, MaxSeconds: 8, Window: 3, Consecutive: 3, MaxSlopePct: 0.1, MaxCVPct: 2}
-	if err != nil || !asJSON || p != want {
+	if err != nil || !asJSON || !host || p != want {
 		t.Fatalf("overrides: %+v, %v, %v", p, asJSON, err)
 	}
 	for _, bad := range []string{
-		"--host localhost", "--runtime docker", "--archive existing", "--json --json", "--window 3 --window 4",
+		"--host localhost", "--runtime docker", "--archive existing", "--json --json", "--host-series --host-series", "--window 3 --window 4",
 		"--max-seconds", "--max-seconds 61", "--window 4.5", "--min-seconds 1", "--consecutive 12",
 		"--max-slope-pct NaN", "--max-cv-pct Inf", "--min-seconds --json", "--json file.sql",
 	} {
-		if _, _, err := parseWarmup(strings.Fields(bad)); err == nil {
+		if _, _, _, err := parseWarmup(strings.Fields(bad)); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
 	}

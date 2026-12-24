@@ -31,6 +31,10 @@ the trend and variation in each window and whether the dataset changed.
 An unstable run ends with `inconclusive`; a run that changes the dataset
 fails. Neither publishes a measurement.
 
+For a batched DELETE or backfill, [review a SQL change](docs/sql-review.md).
+The report compares expected and observed rows after each session. The
+verified archive contains the SQL for inspection and a separate rerun.
+
 For a basic installation check without a plan comparison:
 
 ```bash

@@ -7,6 +7,9 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/r314tive/postgres-experiment-workbench/internal/hostseries"
 )
 
 type probeRow struct {
@@ -19,9 +22,23 @@ type warmupReport struct {
 	Status, Summary, Measurement, Rule, Server string
 	Rows                                       []probeRow
 	Dataset                                    *Dataset
+	HostRows                                   []hostRow
+	Bookends                                   []hostBookendRow
+	RecoveryText                               string
+}
+
+type hostRow struct {
+	Phase, Duration, Coverage, Gap, ReadTime, Load, Pageouts, Swapouts string
+	Samples                                                            int
+}
+
+type hostBookendRow struct {
+	When, Load, Pageouts, Swapouts string
 }
 
 const datasetNote = "Writes and DDL are cumulative since initialization. Dataset scans can warm caches before the probes and the measurement."
+const hostNote = "Host-wide observations, not a pass/fail gate. The peak is the highest sampled 1-minute load average, not CPU utilization or load attributable to pgbench. Pageouts and swapouts are differences between sampled counters, in pages, not bytes. The separate recovery window does not establish that the host was idle or had returned to baseline."
+const bookendNote = "Snapshot page counters are cumulative; they are not the phase deltas above."
 const method = "Each probe starts a new pgbench process for one nominal second. Probe numbers do not include startup time or gaps. TPS excludes initial connection time."
 const workload = "Select-only, simple protocol, scale 1, one client and one thread, no pre-run vacuum."
 const interpretation = "Local diagnostic only. Stability applies to these probes, not to performance on other runs."
@@ -119,10 +136,73 @@ func (c Checkpoint) GuardLabel() string {
 	return "Failed"
 }
 
+func hostStatus(status string) string {
+	switch status {
+	case hostseries.Complete:
+		return "Complete"
+	case hostseries.Incomplete:
+		return "Incomplete"
+	case hostseries.CounterReset:
+		return "Counter reset"
+	default:
+		return "Unavailable"
+	}
+}
+
+func hostCounter(s hostseries.CounterSummary) string {
+	if s.Status != hostseries.Complete {
+		return hostStatus(s.Status)
+	}
+	return hostPages(s.Delta)
+}
+
+func hostPages(v *uint64) string {
+	if v == nil {
+		return "Unavailable"
+	}
+	return strconv.FormatUint(*v, 10)
+}
+
+func hostLoad(v *float64) string {
+	if v == nil {
+		return "Unavailable"
+	}
+	return strconv.FormatFloat(*v, 'g', -1, 64)
+}
+
+func appendHostRow(rows []hostRow, name string, p hostseries.PhaseSummary) []hostRow {
+	row := hostRow{
+		Phase: name, Duration: time.Duration(p.DurationNS).String(),
+		Samples: p.Samples, Coverage: hostStatus(p.Coverage), Gap: time.Duration(p.MaxGapNS).String(),
+		ReadTime: time.Duration(p.MaxSampleNS).String(),
+		Load:     hostStatus(p.Load1.Status), Pageouts: hostCounter(p.Pageouts), Swapouts: hostCounter(p.Swapouts),
+	}
+	if p.Load1.Status == hostseries.Complete {
+		row.Load = hostLoad(p.Load1.Max)
+	}
+	return append(rows, row)
+}
+
+func hostSamplingNote() string {
+	return fmt.Sprintf("Sampling interval: %s. The gap bound includes read duration and phase edges. Coverage is incomplete if that bound exceeds %s, a read takes longer than one interval, or fewer than two samples were taken.", hostseries.Interval, hostseries.MaxGap)
+}
+
+func hostBookend(when string, s hostseries.Sample) hostBookendRow {
+	r := s.Reading
+	return hostBookendRow{when, hostLoad(r.Load1), hostPages(r.Pageouts), hostPages(r.Swapouts)}
+}
+
 // Load verifies the journal. Keep the report fail-closed if a caller mixes
 // a failed observation or an incomplete dataset with a throughput result.
 func (o Observation) report() (warmupReport, error) {
 	d := o.Dataset
+	h := o.Host
+	if (o.HostBookends == nil) != (h == nil) {
+		return warmupReport{}, fmt.Errorf("host series requires both bookends")
+	}
+	if h != nil && (d == nil || o.Status == Failed || (o.Status == Stable) != (h.Measure != nil)) {
+		return warmupReport{}, fmt.Errorf("host series disagrees with warmup outcome")
+	}
 	if o.Status == Failed && o.Result == nil && d != nil {
 		view := warmupReport{Status: Failed, Measurement: "No verified TPS.", Dataset: d}
 		switch d.Status {
@@ -154,6 +234,25 @@ func (o Observation) report() (warmupReport, error) {
 	}
 	view, err := prepareReport(o.Policy, *o.Result)
 	view.Dataset = d
+	if h != nil {
+		view.HostRows = appendHostRow(nil, "Warmup", h.Warmup)
+		if h.Measure != nil {
+			view.HostRows = appendHostRow(view.HostRows, "Measurement", *h.Measure)
+		}
+		view.HostRows = appendHostRow(view.HostRows, "Recovery", h.Recovery)
+		switch hostseries.RecoveryMemory(h.Recovery) {
+		case "activity_observed":
+			view.RecoveryText = "Recovery: pageouts or swapouts increased between sampled readings."
+		case "no_increase_observed":
+			view.RecoveryText = "Recovery: no increase in pageouts or swapouts between sampled readings."
+		default:
+			view.RecoveryText = "Recovery: insufficient comparable page or swap counter readings."
+		}
+		view.Bookends = []hostBookendRow{
+			hostBookend("Before warmup", o.HostBookends.Before),
+			hostBookend("After recovery", o.HostBookends.After),
+		}
+	}
 	return view, err
 }
 
@@ -194,6 +293,24 @@ func (o Observation) RenderMarkdown(w io.Writer) error {
 		if len(view.Rows) == 0 {
 			_, err = io.WriteString(w, b.String())
 			return err
+		}
+		if len(view.HostRows) != 0 {
+			fmt.Fprintln(&b, "### macOS host observations")
+			fmt.Fprintln(&b)
+			fmt.Fprintln(&b, "| Phase | Duration | Samples | Coverage | Gap upper bound | Longest read | Peak 1-minute load | Pageouts (pages) | Swapouts (pages) |")
+			fmt.Fprintln(&b, "| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |")
+			for _, row := range view.HostRows {
+				fmt.Fprintf(&b, "| %s | %s | %d | %s | %s | %s | %s | %s | %s |\n", row.Phase, row.Duration, row.Samples, row.Coverage, row.Gap, row.ReadTime, row.Load, row.Pageouts, row.Swapouts)
+			}
+			fmt.Fprintf(&b, "\n%s\n\n%s\n\n%s\n\n", hostSamplingNote(), hostNote, view.RecoveryText)
+			fmt.Fprintln(&b, "#### Host snapshots")
+			fmt.Fprintln(&b)
+			fmt.Fprintln(&b, "| When | 1-minute load | Total pageouts (pages) | Total swapouts (pages) |")
+			fmt.Fprintln(&b, "| --- | ---: | ---: | ---: |")
+			for _, row := range view.Bookends {
+				fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", row.When, row.Load, row.Pageouts, row.Swapouts)
+			}
+			fmt.Fprintf(&b, "\n%s\n\n", bookendNote)
 		}
 		fmt.Fprint(&b, "### One-second probes\n\n")
 	}
@@ -283,6 +400,24 @@ section p:last-child {margin:1rem 0 0}
 <tr><td>{{.PhaseLabel}}</td><td>{{.Snapshot.Accounts}}</td><td>{{.Snapshot.Branches}}</td><td>{{.Snapshot.Tellers}}</td><td>{{.Snapshot.History}}</td><td>{{.Writes}}</td><td>{{.DDL}}</td><td>{{.GuardLabel}}</td><td><code>{{.Digest}}</code></td></tr>{{end}}
 </tbody></table></div>{{else}}<p>No checkpoint was recorded.</p>{{end}}
 <p class="note">` + datasetNote + `</p>
+</section>
+{{end}}{{if .HostRows}}<section>
+<h2>macOS host observations</h2>
+<div class="scroll"><table aria-label="Host sampling by phase">
+<thead><tr><th>Phase</th><th>Duration</th><th>Samples</th><th>Coverage</th><th>Gap upper bound</th><th>Longest read</th><th>Peak 1-minute load</th><th>Pageouts (pages)</th><th>Swapouts (pages)</th></tr></thead>
+<tbody>{{range .HostRows}}
+<tr><td>{{.Phase}}</td><td>{{.Duration}}</td><td>{{.Samples}}</td><td>{{.Coverage}}</td><td>{{.Gap}}</td><td>{{.ReadTime}}</td><td>{{.Load}}</td><td>{{.Pageouts}}</td><td>{{.Swapouts}}</td></tr>{{end}}
+</tbody></table></div>
+<p class="note">` + hostSamplingNote() + `</p>
+<p class="note">` + hostNote + `</p>
+<p class="note">{{.RecoveryText}}</p>
+<h3>Host snapshots</h3>
+<div class="scroll"><table aria-label="Host snapshots before and after the diagnostic">
+<thead><tr><th>When</th><th>1-minute load</th><th>Total pageouts (pages)</th><th>Total swapouts (pages)</th></tr></thead>
+<tbody>{{range .Bookends}}
+<tr><td>{{.When}}</td><td>{{.Load}}</td><td>{{.Pageouts}}</td><td>{{.Swapouts}}</td></tr>{{end}}
+</tbody></table></div>
+<p class="note">` + bookendNote + `</p>
 </section>
 {{end}}{{if .Rows}}<p class="note">` + interpretation + `</p>
 <section>

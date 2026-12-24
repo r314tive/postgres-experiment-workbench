@@ -1,0 +1,24 @@
+{
+  "question": "Fill missing labels from lowercase raw names without changing manual labels or writing twice?",
+  "limits": "Four synthetic rows. Values are id:label:write count (- means NULL). Counters are maintained by the example UPDATE, not a physical write metric. No concurrent writers.",
+  "steps": [
+    {
+      "name": "Manual label at ID 2, no source at ID 3",
+      "sql": "CREATE TABLE contacts(id int PRIMARY KEY, raw text, label text, writes int DEFAULT 0);\nINSERT INTO contacts(id,raw,label) VALUES (1,'Ada',NULL),(2,'Sam','Custom'),(3,NULL,NULL),(4,'Lin',NULL);",
+      "check": "SELECT string_agg(id || ':' || coalesce(label,'-') || ':' || writes, ', ' ORDER BY id) FROM contacts",
+      "expected": "1:-:0, 2:Custom:0, 3:-:0, 4:-:0"
+    },
+    {
+      "name": "Fill only missing labels",
+      "sql": "UPDATE contacts SET label=lower(raw), writes=writes+1 WHERE raw IS NOT NULL AND label IS NULL;",
+      "check": "SELECT string_agg(id || ':' || coalesce(label,'-') || ':' || writes, ', ' ORDER BY id) FROM contacts",
+      "expected": "1:ada:1, 2:Custom:0, 3:-:0, 4:lin:1"
+    },
+    {
+      "name": "Repeat without new writes",
+      "sql": "UPDATE contacts SET label=lower(raw), writes=writes+1 WHERE raw IS NOT NULL AND label IS NULL;",
+      "check": "SELECT string_agg(id || ':' || coalesce(label,'-') || ':' || writes, ', ' ORDER BY id) FROM contacts",
+      "expected": "1:ada:1, 2:Custom:0, 3:-:0, 4:lin:1"
+    }
+  ]
+}

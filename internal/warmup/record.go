@@ -6,26 +6,30 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
+	"github.com/r314tive/postgres-experiment-workbench/internal/hostseries"
 	"github.com/r314tive/postgres-experiment-workbench/internal/runartifact"
 	"github.com/r314tive/postgres-experiment-workbench/internal/strictjson"
 )
 
 const (
 	ID           = "pgworkbench-warmup-v2"
+	HostID       = "pgworkbench-warmup-v3"
 	legacyID     = "pgworkbench-warmup-v1"
 	InputFile    = "warmup-policy.json"
 	Path         = "artifacts/warmup.json"
 	Schema       = "pgworkbench.warmup/v2"
+	hostSchema   = "pgworkbench.warmup/v3"
 	legacySchema = "pgworkbench.warmup/v1"
 	Failed       = "failed"
 )
 
-func IsID(id string) bool { return id == ID || id == legacyID }
+func IsID(id string) bool { return id == ID || id == legacyID || id == HostID }
 
 // The whole policy is bound before startup. Only a digest is passed
 // through the experiment shell; the workload is fixed by the protocol.
@@ -33,11 +37,18 @@ func (p Policy) Spec() []byte {
 	return p.spec(ID)
 }
 
+func (p Policy) HostSpec() []byte {
+	return p.spec(HostID)
+}
+
 func (p Policy) spec(id string) []byte {
 	data, _ := json.Marshal(p)
 	name := "Warmup diagnostic with dataset checks"
-	if id == legacyID {
+	switch id {
+	case legacyID:
 		name = "Warmup diagnostic"
+	case HostID:
+		name = "Warmup diagnostic with dataset checks and macOS host series"
 	}
 	return []byte(`EXPERIMENT_NAME="` + name + `"
 EXPERIMENT_TOPOLOGY=single
@@ -61,14 +72,17 @@ type record struct {
 	Status         string        `json:"status"`
 	Trace          *Trace        `json:"trace,omitempty"`
 	Journal        *[]Checkpoint `json:"journal,omitempty"`
+	Host           *hostEvidence `json:"host,omitempty"`
 }
 
 type Observation struct {
-	Policy  Policy   `json:"policy"`
-	Status  string   `json:"status"`
-	Result  *Result  `json:"result,omitempty"`
-	Dataset *Dataset `json:"dataset,omitempty"`
-	elapsed time.Duration
+	Policy       Policy              `json:"policy"`
+	Status       string              `json:"status"`
+	Result       *Result             `json:"result,omitempty"`
+	Dataset      *Dataset            `json:"dataset,omitempty"`
+	Host         *hostseries.Summary `json:"host,omitempty"`
+	HostBookends *HostBookends       `json:"host_bookends,omitempty"`
+	elapsed      time.Duration
 }
 
 // Probe is an assertion hook in a private, supervised run. A failed
@@ -94,7 +108,11 @@ func Probe(root, digest string) error {
 	if err := p.Validate(); err != nil {
 		return err
 	}
-	if evidence.DigestBytes(data) != digest || evidence.DigestBytes(p.Spec()) != os.Getenv("EXPERIMENT_SPEC_SHA256") {
+	id := os.Getenv("EXPERIMENT_SPEC_ID")
+	if id == HostID && runtime.GOOS != "darwin" {
+		return fmt.Errorf("host series collection is available only on macOS")
+	}
+	if evidence.DigestBytes(data) != digest || evidence.DigestBytes(p.spec(id)) != os.Getenv("EXPERIMENT_SPEC_SHA256") {
 		return fmt.Errorf("warmup input does not match the execution spec")
 	}
 	manifestDigest, err := evidence.DigestFile(filepath.Join(dir, "manifest.env"))
@@ -104,13 +122,25 @@ func Probe(root, digest string) error {
 	entry := record{SchemaVersion: Schema, ManifestDigest: manifestDigest, Policy: p, Status: Failed}
 	journal := make([]Checkpoint, 0, 3)
 	entry.Journal = &journal
-	trace, runErr := target.collect(p, &journal)
+	var host *hostEvidence
+	if id == HostID {
+		entry.SchemaVersion, host = hostSchema, &hostEvidence{}
+	}
+	trace, runErr := target.collect(p, &journal, host)
 	if runErr == nil {
 		result, err := Replay(p, trace)
 		if err != nil {
 			return err
 		}
-		entry.Status, entry.Trace = result.Decision.Status, &trace
+		if host != nil {
+			_, err = verifyHost(*host, journal, trace)
+			if err != nil {
+				runErr = err
+			}
+		}
+		if runErr == nil {
+			entry.Status, entry.Trace, entry.Host = result.Decision.Status, &trace, host
+		}
 	}
 	f, err := os.OpenFile(filepath.Join(dir, Path), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
@@ -155,8 +185,9 @@ func (rec record) replay(manifest runartifact.Env) (Observation, error) {
 		return Observation{}, err
 	}
 	id := manifest["experiment_spec_id"]
-	if !(id == ID && rec.SchemaVersion == Schema && rec.Journal != nil ||
-		id == legacyID && rec.SchemaVersion == legacySchema && rec.Journal == nil) {
+	if !(id == ID && rec.SchemaVersion == Schema && rec.Journal != nil && rec.Host == nil ||
+		id == legacyID && rec.SchemaVersion == legacySchema && rec.Journal == nil && rec.Host == nil ||
+		id == HostID && rec.SchemaVersion == hostSchema && rec.Journal != nil && (rec.Status != Failed) == (rec.Host != nil)) {
 		return Observation{}, fmt.Errorf("warmup schema and dataset journal do not match experiment version")
 	}
 	if manifest["run_id"] != "warmup" || manifest["runtime"] != "native" || manifest["experiment_topology"] != "single" ||
@@ -202,6 +233,15 @@ func (rec record) replay(manifest runartifact.Env) (Observation, error) {
 		for _, ns := range rec.Trace.WarmupNS {
 			obs.elapsed += time.Duration(ns)
 		}
+	}
+	if rec.Host != nil {
+		summary, err := verifyHost(*rec.Host, *rec.Journal, *rec.Trace)
+		if err != nil {
+			return Observation{}, err
+		}
+		obs.Host = &summary
+		obs.HostBookends = &rec.Host.Bookends
+		obs.elapsed = time.Duration(rec.Host.Bookends.After.FinishedNS)
 	}
 	return obs, nil
 }
