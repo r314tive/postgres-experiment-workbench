@@ -34,6 +34,8 @@ fails. Neither publishes a measurement.
 For a batched DELETE or backfill, [review a SQL change](docs/sql-review.md).
 The report compares expected and observed rows after each session. The
 verified archive contains the SQL for inspection and a separate rerun.
+On macOS, use [file-backed steps](docs/sql-review.md#check-the-migration-in-a-pr-macos)
+to check that the migration in a PR still matches the reviewed SQL.
 
 For a basic installation check without a plan comparison:
 

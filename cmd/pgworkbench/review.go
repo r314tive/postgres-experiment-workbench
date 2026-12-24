@@ -24,7 +24,7 @@ func runReview(root string, args []string) error {
 		fmt.Println("pgworkbench review <review.json>\nOnly run trusted SQL. The archive includes every step, check and result. Never include secrets.")
 		return nil
 	}
-	in, err := sqlreview.ReadInput(args[0])
+	in, err := sqlreview.ReadScenario(args[0])
 	if err != nil {
 		return err
 	}
@@ -61,14 +61,25 @@ func loadReview(path string) (sqlreview.Result, string, string, error) {
 
 // Export reviewed input, never execute anything directly from an archive.
 func reportReview(args []string) error {
-	if len(args) < 2 || len(args) > 3 || args[0] != "--archive" || len(args) == 3 && args[2] != "--input" {
-		return fmt.Errorf("usage: pgworkbench report review --archive <review.tar.gz> [--input]")
+	if len(args) < 2 || len(args) > 4 || args[0] != "--archive" || len(args) == 3 && args[2] != "--input" || len(args) == 4 && (args[2] != "--compare" || args[3] == "") {
+		return fmt.Errorf("usage: pgworkbench report review --archive <review.tar.gz> [--input | --compare <review.json>]")
 	}
 	r, status, serverVersion, err := loadReview(args[1])
 	if err != nil {
 		return err
 	}
+	if len(args) == 4 {
+		if err := r.Input.CompareSources(args[3]); err != nil {
+			return fmt.Errorf("sources not confirmed (recorded SQL verdict: %s): %w", status, err)
+		}
+		fmt.Printf("Sources: match\nRecorded SQL verdict: %s\n", status)
+		return nil
+	}
 	if len(args) == 3 {
+		// Replay has no local files. Never attribute it to the old paths.
+		for i := range r.Input.Steps {
+			r.Input.Steps[i].Source = nil
+		}
 		return json.NewEncoder(os.Stdout).Encode(r.Input)
 	}
 	return sqlreview.Render(os.Stdout, r, status, serverVersion)
