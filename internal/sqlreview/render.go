@@ -43,6 +43,9 @@ func Render(w io.Writer, r Result, status, serverVersion string) error {
 		fmt.Fprintf(&b, "### Step %d: %s\n", i+1, label)
 		block(fmt.Sprintf("%s\nExpected: %q\nObserved: %q", s.Name, s.Expected, r.Actual[i]))
 		fmt.Fprintf(&b, "Source: artifacts/review.json · input.steps[%d], actual[%d]. SQL session, then separate read-only check:\n", i, i)
+		if s.Source != nil {
+			block(s.Source.File + "\n" + s.Source.Digest)
+		}
 		block(s.SQL)
 		block(s.Check)
 	}

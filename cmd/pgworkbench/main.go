@@ -231,7 +231,7 @@ func usage() {
 	pgworkbench doctor [--runtime docker|native] [--skip-docker-daemon]
 	pgworkbench query <file.sql> [--expect VALUE] [--work-mem 64kB,16MB] [--json]
 	pgworkbench review <review.json>
-	pgworkbench report review --archive <review.tar.gz> [--input]
+	pgworkbench report review --archive <review.tar.gz> [--input | --compare <review.json>]
 	pgworkbench compatibility validate [--json]
 	pgworkbench compatibility show [--json]
 	pgworkbench pack validate [--json] [--engine-version version]

@@ -33,10 +33,11 @@ type Input struct {
 // Each SQL session ends before the check. Expected is literal text, never
 // evaluated by PostgreSQL or inferred from the change under test.
 type Step struct {
-	Name     string `json:"name"`
-	SQL      string `json:"sql"`
-	Check    string `json:"check"`
-	Expected string `json:"expected"`
+	Name     string  `json:"name"`
+	SQL      string  `json:"sql"`
+	Check    string  `json:"check"`
+	Expected string  `json:"expected"`
+	Source   *Source `json:"source,omitempty"`
 }
 
 type Result struct {
@@ -63,6 +64,7 @@ func (in Input) Validate() error {
 		return fmt.Errorf("expected 1 to 32 review steps")
 	}
 	seen := map[string]bool{}
+	files := map[string]string{}
 	for i, s := range in.Steps {
 		if !printable(s.Name, 120) || strings.TrimSpace(s.Name) == "" || seen[s.Name] {
 			return fmt.Errorf("step %d needs a unique name", i+1)
@@ -70,6 +72,15 @@ func (in Input) Validate() error {
 		seen[s.Name] = true
 		if !validSQL(s.SQL) {
 			return fmt.Errorf("step %d needs SQL without psql commands or backslashes", i+1)
+		}
+		if src := s.Source; src != nil {
+			if !validSource(src.File) || src.Digest != evidence.DigestBytes([]byte(s.SQL)) {
+				return fmt.Errorf("step %d: invalid SQL source or digest", i+1)
+			}
+			if previous, ok := files[src.File]; ok && previous != s.SQL {
+				return fmt.Errorf("inconsistent snapshots for %s", src.File)
+			}
+			files[src.File] = s.SQL
 		}
 		if !validSQL(s.Check) || !strings.HasPrefix(strings.ToUpper(s.Check), "SELECT ") || strings.Contains(s.Check, ";") {
 			return fmt.Errorf("step %d needs a scalar SELECT without semicolons", i+1)

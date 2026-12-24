@@ -24,6 +24,35 @@ Include only synthetic, shareable inputs. The archive includes checks, SQL,
 results, logs, local paths and run metadata. Inspect it before sharing.
 No directory of application files or connection settings is needed as input.
 
+## Check the migration in a PR (macOS)
+
+Put a review JSON at the root of the files you want to test. In each step
+use either inline `sql` or `"sql_file": "migrations/fill.sql"`. The path is
+relative to the JSON, not the current directory. Examples:
+[batched DELETE](../examples/review/delete-files.json) and
+[backfill](../examples/review/fill-files.json).
+
+    generated/bin/pgworkbench review examples/review/fill-files.json
+
+The runner reads each distinct file path once before starting PostgreSQL.
+It uses that snapshot for every occurrence, records the SQL in the archive
+and shows its relative name and SHA-256 at each step. The hash includes
+the final newline. Use UTF-8 with LF, up to 32 KiB per file. The expanded
+review still has to fit in 256 KiB. No glob expansion, hidden components,
+absolute paths, parent traversal, symbolic links or hard links. Select a
+trusted scenario directory. Do not edit inputs during capture or comparison.
+
+With the archive saved as review.tar.gz and the current PR files on disk:
+
+    generated/bin/pgworkbench report review --archive review.tar.gz --compare examples/review/fill-files.json
+
+This works offline without PostgreSQL. Only the local JSON selects files.
+Exit 0 means the scenario (including checks, limits and step order) and
+the referenced file bytes match. It does **not** mean the recorded SQL
+passed. A different file, missing step, unsafe path, invalid archive or
+inline-only review returns nonzero. JSON formatting is immaterial. This
+does not check unlisted files, Git history or the identity of the author.
+
 ## Read and repeat
 
 Give the reviewer one review.tar.gz. With a trusted pgworkbench binary of
@@ -44,6 +73,10 @@ read every SQL statement and check, and only then run the last command:
     ./pgworkbench report review --archive review.tar.gz --input > reviewed.json
     less reviewed.json
     PGWORKBENCH_ROOT="$PWD/installed" ./pgworkbench review reviewed.json
+
+The export uses inline SQL even for file-backed steps. It needs no original
+files and makes no claim that the local migration still matches. Use
+`--compare` with the original archive for that question.
 
 Compare the two reports. A repeat creates a new database, report and archive;
 it never connects to the author's cluster. Use the same PostgreSQL version.
