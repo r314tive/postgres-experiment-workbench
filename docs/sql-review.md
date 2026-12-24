@@ -53,6 +53,37 @@ passed. A different file, missing step, unsafe path, invalid archive or
 inline-only review returns nonzero. JSON formatting is immaterial. This
 does not check unlisted files, Git history or the identity of the author.
 
+## Did a retry touch rows?
+
+An UPDATE can write the same values again. A check of the final values
+alone cannot distinguish that from a no-op. Run these examples on macOS:
+
+    generated/bin/pgworkbench review examples/review/backfill-rows.json
+    generated/bin/pgworkbench review examples/review/purge-rows.json
+
+The [backfill](../examples/review/backfill-rows.json) expects two rows on
+the first UPDATE and zero on retry. In a copy of the example, change
+`WHERE label IS NULL` to `WHERE id < 3` in migrations/backfill.sql.
+The labels still match, but the retry fails with `UPDATE 2` instead of
+`UPDATE 0`. The [DELETE](../examples/review/purge-rows.json) expects
+`DELETE 2`, then `DELETE 0`.
+
+Set `"expected_rows": 0` (or another nonnegative integer) alongside
+`expected` in a step. Omit it for a value-only check. The runner captures
+the PostgreSQL command completion tag via psql in that same execution,
+not by running the migration twice. The named retry is a separate step.
+The tag counts rows affected by the top-level statement, not changes in
+values, trigger side effects, physical I/O, WAL or proof of COMMIT.
+The separate SQL check still tests what a new session sees.
+
+Counted steps must start with UPDATE or DELETE followed by whitespace.
+Use one statement with an optional final semicolon. This conservative
+mode rejects leading comments, WITH, RETURNING, colons and internal
+semicolons even inside literals. Missing, extra or malformed tags and SQL
+errors cannot pass. A valid but unexpected count produces a failed review.
+The report reads command_tags by unique step name from artifacts/review.json.
+The count expectation is included in source comparison and inline replay.
+
 ## Read and repeat
 
 Give the reviewer one review.tar.gz. With a trusted pgworkbench binary of

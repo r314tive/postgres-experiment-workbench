@@ -90,10 +90,25 @@ SET temp_file_limit = '128MB';
 		return Result{}, err
 	}
 	const start = "SET SESSION AUTHORIZATION reviewer; SET search_path = review, pg_catalog;\n"
-	r := Result{Input: in}
+	r := Result{Input: in, CommandTags: make(map[string]string)}
 	for i, s := range in.Steps {
-		if err := session(start+s.SQL, io.Discard); err != nil {
+		sqlText := start + s.SQL
+		var completion boundedOutput
+		var output io.Writer = io.Discard
+		if s.ExpectedRows != nil {
+			// Leave setup quiet. Capture only the top-level completion tag.
+			sqlText = start + "\\unset QUIET\n" + s.SQL
+			output = &completion
+		}
+		if err := session(sqlText, output); err != nil {
 			return Result{}, fmt.Errorf("step %d SQL failed: %w", i+1, err)
+		}
+		if s.ExpectedRows != nil {
+			tag, complete := strings.CutSuffix(completion.buf.String(), "\n")
+			if _, err := s.rowCount(tag); !complete || err != nil {
+				return Result{}, fmt.Errorf("step %d: expected one PostgreSQL command tag", i+1)
+			}
+			r.CommandTags[s.Name] = tag
 		}
 		// A scalar subquery rejects multiple columns or rows. Zero rows and
 		// SQL NULL both produce null, which strictjson rejects.

@@ -30,11 +30,12 @@ func ReadScenario(path string) (Input, error) {
 		Question string `json:"question"`
 		Limits   string `json:"limits"`
 		Steps    []struct {
-			Name     string  `json:"name"`
-			SQL      *string `json:"sql"`
-			File     *string `json:"sql_file"`
-			Check    string  `json:"check"`
-			Expected string  `json:"expected"`
+			Name         string  `json:"name"`
+			SQL          *string `json:"sql"`
+			File         *string `json:"sql_file"`
+			Check        string  `json:"check"`
+			Expected     string  `json:"expected"`
+			ExpectedRows *int64  `json:"expected_rows,omitempty"`
 		} `json:"steps"`
 	}
 	data, err := strictjson.ReadFile(path, MaxInput)
@@ -64,7 +65,7 @@ func ReadScenario(path string) (Input, error) {
 	for i, step := range steps {
 		for k := range step {
 			switch k {
-			case "sql", "sql_file", "name", "check", "expected":
+			case "sql", "sql_file", "name", "check", "expected", "expected_rows":
 			default:
 				return Input{}, fmt.Errorf("step %d: unknown key %q", i+1, k)
 			}
@@ -77,7 +78,7 @@ func ReadScenario(path string) (Input, error) {
 	cache := map[string]string{}
 	var root *os.File
 	for i, s := range doc.Steps {
-		step := Step{Name: s.Name, Check: s.Check, Expected: s.Expected}
+		step := Step{Name: s.Name, Check: s.Check, Expected: s.Expected, ExpectedRows: s.ExpectedRows}
 		if (s.SQL == nil) == (s.File == nil) {
 			return Input{}, fmt.Errorf("step %d: specify exactly one of sql or sql_file", i+1)
 		}
