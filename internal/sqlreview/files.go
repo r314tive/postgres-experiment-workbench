@@ -26,6 +26,15 @@ func validSource(name string) bool {
 // ReadScenario accepts author input only. Stored source metadata is never
 // accepted as an instruction to read a file, even during offline comparison.
 func ReadScenario(path string) (Input, error) {
+	data, err := strictjson.ReadFile(path, MaxInput)
+	if err != nil {
+		return Input{}, err
+	}
+	return ParseScenario(data, filepath.Dir(path))
+}
+
+// ParseScenario resolves sql_file relative to the declaring document.
+func ParseScenario(data []byte, base string) (Input, error) {
 	var doc struct {
 		Question string `json:"question"`
 		Limits   string `json:"limits"`
@@ -42,9 +51,8 @@ func ReadScenario(path string) (Input, error) {
 			MeasureCost bool   `json:"measure_cost,omitempty"`
 		} `json:"steps"`
 	}
-	data, err := strictjson.ReadFile(path, MaxInput)
-	if err != nil {
-		return Input{}, err
+	if len(data) > MaxInput {
+		return Input{}, fmt.Errorf("scenario exceeds %d bytes", MaxInput)
 	}
 	if err := strictjson.Parse(data, &doc); err != nil {
 		return Input{}, err
@@ -101,7 +109,7 @@ func ReadScenario(path string) (Input, error) {
 			}
 			if root == nil {
 				var err error
-				root, err = os.Open(filepath.Dir(path))
+				root, err = os.Open(base)
 				if err != nil {
 					return Input{}, err
 				}

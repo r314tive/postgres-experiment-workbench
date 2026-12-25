@@ -5,8 +5,9 @@ on disposable data, check what survived a retry and share a verified archive
 with the reviewer. Start with [SQL review](docs/sql-review.md).
 
 Use a [competing writer](docs/sql-review.md#does-another-writer-wait) to
-check for lock conflicts. Local cost observations are next on the
-[v1 roadmap](docs/post-v0.2-roadmap.md#development-queue). The same runner
+check for lock conflicts. [Measure elapsed time and WAL](docs/sql-review.md#measure-the-change-and-its-retry)
+without the deliberate hold, then [hand off all trials](docs/sql-review.md#hand-off-a-change-for-independent-review)
+in one archive for offline verification and replay. The same runner
 also supports plan comparisons, utility tests, replication labs and paired studies.
 
 ## Quick Start

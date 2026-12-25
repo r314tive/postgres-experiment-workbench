@@ -17,22 +17,29 @@ import (
 )
 
 func runReview(root string, args []string) error {
+	if len(args) == 2 && args[0] == "--handoff" {
+		return runHandoff(root, args[1])
+	}
 	if len(args) != 1 {
 		return fmt.Errorf("usage: pgworkbench review <review.json>")
 	}
 	if args[0] == "--help" {
-		fmt.Println("pgworkbench review <review.json>\nOnly run trusted SQL. The archive includes every step, check and result. Never include secrets.")
+		fmt.Println("pgworkbench review <review.json> | --handoff <plan.json>\nOnly run trusted SQL. The archive includes every step, check and result. Never include secrets.")
 		return nil
 	}
 	in, err := sqlreview.ReadScenario(args[0])
 	if err != nil {
 		return err
 	}
+	return runReviewInput(root, in, finishReview)
+}
+
+func runReviewInput(root string, in sqlreview.Input, finish func(string, experimentrun.Result, bool) error) error {
 	data, err := json.Marshal(in)
 	if err != nil {
 		return err
 	}
-	d := isolatedDiagnostic{name: "review", specID: sqlreview.ID, inputFile: sqlreview.InputFile, input: data, spec: in.Spec(), finish: finishReview}
+	d := isolatedDiagnostic{name: "review", specID: sqlreview.ID, inputFile: sqlreview.InputFile, input: data, spec: in.Spec(), finish: finish}
 	return d.run(root, false)
 }
 
@@ -61,6 +68,9 @@ func loadReview(path string) (sqlreview.Result, string, string, error) {
 
 // Export reviewed input, never execute anything directly from an archive.
 func reportReview(args []string) error {
+	if len(args) >= 2 && args[0] == "--handoff" {
+		return reportHandoff(args[1:])
+	}
 	if len(args) < 2 || len(args) > 4 || args[0] != "--archive" || len(args) == 3 && args[2] != "--input" || len(args) == 4 && (args[2] != "--compare" || args[3] == "") {
 		return fmt.Errorf("usage: pgworkbench report review --archive <review.tar.gz> [--input | --compare <review.json>]")
 	}
@@ -76,6 +86,7 @@ func reportReview(args []string) error {
 		return nil
 	}
 	if len(args) == 3 {
+		r.Input.TrialBinding = ""
 		// Replay has no local files. Never attribute it to the old paths.
 		for i := range r.Input.Steps {
 			r.Input.Steps[i].Source = nil

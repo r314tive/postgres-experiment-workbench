@@ -1,0 +1,94 @@
+{
+  "backfill": {
+    "question": "Fill labels once, leaving existing labels intact?",
+    "limits": "Three synthetic rows, no triggers or concurrent writers.",
+    "steps": [
+      {
+        "name": "Seed two missing labels",
+        "sql": "CREATE TABLE contacts(id int PRIMARY KEY, raw text, label text);\nINSERT INTO contacts VALUES (1,'Ada',NULL),(2,'Lin',NULL),(3,'Sam','sam');",
+        "check": "SELECT string_agg(id || '=' || coalesce(label,'-'), ',' ORDER BY id) FROM contacts",
+        "expected": "1=-,2=-,3=sam"
+      },
+      {
+        "name": "Apply",
+        "sql_file": "migrations/backfill.sql",
+        "check": "SELECT string_agg(id || '=' || coalesce(label,'-'), ',' ORDER BY id) FROM contacts",
+        "expected": "1=ada,2=lin,3=sam",
+        "measure_cost": true,
+        "expected_rows": 2
+      },
+      {
+        "name": "Repeat",
+        "sql_file": "migrations/backfill.sql",
+        "check": "SELECT string_agg(id || '=' || coalesce(label,'-'), ',' ORDER BY id) FROM contacts",
+        "expected": "1=ada,2=lin,3=sam",
+        "measure_cost": true,
+        "expected_rows": 0
+      }
+    ]
+  },
+  "contention": {
+    "question": "Does the backfill block writes to a missing label but leave a populated row available?",
+    "limits": "One missing label, one populated row. Deliberate hold, no timing claim.",
+    "steps": [
+      {
+        "name": "Seed contacts",
+        "sql": "CREATE TABLE contacts(id int PRIMARY KEY, raw text, label text); INSERT INTO contacts VALUES (1,'Ada',NULL),(2,'Lin','lin');",
+        "check": "SELECT count(*) FROM contacts",
+        "expected": "2"
+      },
+      {
+        "name": "Same row",
+        "sql_file": "migrations/backfill.sql",
+        "expected_rows": 1,
+        "probe_sql": "UPDATE contacts SET label='competing' WHERE id=1;",
+        "expect_lock": "blocked",
+        "check": "SELECT string_agg(label, ',' ORDER BY id) FROM contacts",
+        "expected": "ada,lin"
+      },
+      {
+        "name": "Restore missing label",
+        "sql": "UPDATE contacts SET label=NULL WHERE id=1;",
+        "check": "SELECT count(*) FROM contacts WHERE label IS NULL",
+        "expected": "1"
+      },
+      {
+        "name": "Different row",
+        "sql_file": "migrations/backfill.sql",
+        "expected_rows": 1,
+        "probe_sql": "UPDATE contacts SET label='competing' WHERE id=2;",
+        "expect_lock": "independent",
+        "check": "SELECT string_agg(label, ',' ORDER BY id) FROM contacts",
+        "expected": "ada,lin"
+      }
+    ]
+  },
+  "retention": {
+    "question": "Keep the cutoff and NULL on first delete and retry?",
+    "limits": "Four synthetic rows. No concurrency claim.",
+    "steps": [
+      {
+        "name": "Seed events",
+        "sql": "CREATE TABLE events(id int PRIMARY KEY, ts date); INSERT INTO events VALUES (1,'2040-01-07'),(2,'2040-01-08'),(3,NULL),(4,'2040-01-09');",
+        "check": "SELECT count(*) FROM events",
+        "expected": "4"
+      },
+      {
+        "name": "Apply",
+        "sql_file": "migrations/retention.sql",
+        "measure_cost": true,
+        "expected_rows": 1,
+        "check": "SELECT array_agg(id ORDER BY id) FROM events",
+        "expected": "{2,3,4}"
+      },
+      {
+        "name": "Repeat",
+        "sql_file": "migrations/retention.sql",
+        "measure_cost": true,
+        "expected_rows": 0,
+        "check": "SELECT array_agg(id ORDER BY id) FROM events",
+        "expected": "{2,3,4}"
+      }
+    ]
+  }
+}

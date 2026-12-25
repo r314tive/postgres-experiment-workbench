@@ -25,9 +25,10 @@ const (
 )
 
 type Input struct {
-	Question string `json:"question"`
-	Limits   string `json:"limits"`
-	Steps    []Step `json:"steps"`
+	Question     string `json:"question"`
+	Limits       string `json:"limits"`
+	Steps        []Step `json:"steps"`
+	TrialBinding string `json:"trial_binding,omitempty"`
 }
 
 // Each SQL session ends before the check. Expected is literal text, never
@@ -65,6 +66,9 @@ func validSQL(s string) bool {
 }
 
 func (in Input) Validate() error {
+	if in.TrialBinding != "" && !evidence.IsDigest(in.TrialBinding) {
+		return fmt.Errorf("invalid trial binding")
+	}
 	if !printable(in.Question, 512) || strings.TrimSpace(in.Question) == "" || !printable(in.Limits, 1024) || strings.TrimSpace(in.Limits) == "" {
 		return fmt.Errorf("provide the review question and limits as single lines")
 	}

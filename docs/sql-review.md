@@ -24,6 +24,75 @@ Include only synthetic, shareable inputs. The archive includes checks, SQL,
 results, logs, local paths and run metadata. Inspect it before sharing.
 No directory of application files or connection settings is needed as input.
 
+## Hand off a change for independent review
+
+    generated/bin/pgworkbench review --handoff examples/review/handoff.json
+
+The [plan](../examples/review/handoff.json) maps trial IDs to ordinary review
+scenarios. Use 1–8 lowercase IDs (start with a letter, then letters, digits,
+hyphens or underscores; 48 characters maximum). SQL paths are relative to
+the plan. All inputs are read before any SQL runs. Trials run alphabetically,
+each on a fresh native cluster. The example uses three:
+
+| Trial | What to check |
+| --- | --- |
+| backfill | Two labels filled, manual value intact, zero affected rows on retry. Inspect both WAL windows. |
+| contention | Same backfill file, different fixture. The same row blocks; the populated row remains writable. No timing claim. |
+| retention | DELETE removes only ID 1. ID 2 at the cutoff and ID 3 with NULL survive. Retry affects zero rows. No lock claim. |
+
+Send just **handoff.json** from the final Archive line. It lives in the first
+workspace, alongside handoff.md. Keep the file byte-for-byte; it contains the
+complete compressed run bundles (4 MiB each maximum) encoded in JSON.
+Each run binds the trial ID, fresh batch identity and full plan to its
+experiment spec. This detects substitutions, not a dishonest producer
+rebuilding all evidence. Authenticate the sender separately.
+
+A mismatch yields a failed archive and nonzero exit; remaining trials still
+run. If a trial is unavailable (for example setup failed or a lock was not
+observed), no complete handoff is reported. Inspect that workspace's log.
+Do not treat an individual review.tar.gz as proof of the whole plan.
+
+**Reviewer, without the author's checkout:** use a trusted binary of the
+same build in a new directory. No PostgreSQL or scenario pack is needed
+to verify and read the report. The optional comparison uses your own copy
+of the plan and referenced SQL from the proposed change.
+
+For a local rehearsal, copy the binary as `pgworkbench`, the archive as
+`handoff.json`, the example plan as **plan.json** and the accompanying
+`migrations/` folder to a new directory outside the checkout. The plan
+and the archive must not overwrite each other. Prepare the trusted pack
+from the original checkout with `generated/bin/pgworkbench pack init`
+followed by the absolute path to the new directory's `installed` child.
+Change to the new directory before the following commands.
+
+    ./pgworkbench report review --handoff handoff.json
+    ./pgworkbench report review --handoff handoff.json --compare plan.json
+    ./pgworkbench report review --handoff handoff.json --input > replay.json
+
+Use a new output file. Reporting verifies all bundles and recomputes the
+summary; a zero exit means valid evidence, **not** that the SQL passed.
+Comparison also requires identical declarations and SQL. Read the recorded
+verdict. Inspect replay.json (including setup, probes and checks) before
+running it. The export replaces file references with inline SQL; it cannot
+prove local file provenance. With native tools and a trusted installed
+scenario pack, repeat explicitly:
+
+    PGWORKBENCH_ROOT="$PWD/installed" ./pgworkbench review --handoff replay.json
+
+Compare outcomes, not PIDs, timing or exact WAL values. Each replay has a
+new batch ID. A passing fixture is not deployment approval.
+
+### Independent author exercise
+
+Copy the plan and its migrations directory. Keep only the retention trial,
+adapt the cutoff, fixture, SQL and expected IDs to a new synthetic case.
+Try an inclusive boundary as a negative control, then restore strict
+comparison. Can a reviewer identify the missing row from the report alone?
+For backfill, try updating IDs 1 and 2 even when populated; unchanged final
+labels must not mask a nonzero retry. Record setup minutes, steps requiring
+help, questions for the author, mistaken conclusions and the two verdicts.
+Keep that feedback separate from automated replay results.
+
 ## Check the migration in a PR (macOS)
 
 Put a review JSON at the root of the files you want to test. In each step
