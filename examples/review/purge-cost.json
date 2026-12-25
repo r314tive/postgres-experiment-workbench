@@ -1,0 +1,28 @@
+{
+  "question": "Delete IDs below 3 once?",
+  "limits": "Three synthetic rows, no triggers or concurrent writers.",
+  "steps": [
+    {
+      "name": "Seed two missing labels",
+      "sql": "CREATE TABLE contacts(id int PRIMARY KEY, raw text, label text);\nINSERT INTO contacts VALUES (1,'Ada',NULL),(2,'Lin',NULL),(3,'Sam','sam');",
+      "check": "SELECT string_agg(id || '=' || coalesce(label,'-'), ',' ORDER BY id) FROM contacts",
+      "expected": "1=-,2=-,3=sam"
+    },
+    {
+      "name": "Apply",
+      "sql_file": "migrations/purge.sql",
+      "check": "SELECT string_agg(id || '=' || coalesce(label,'-'), ',' ORDER BY id) FROM contacts",
+      "expected": "3=sam",
+      "measure_cost": true,
+      "expected_rows": 2
+    },
+    {
+      "name": "Repeat",
+      "sql_file": "migrations/purge.sql",
+      "check": "SELECT string_agg(id || '=' || coalesce(label,'-'), ',' ORDER BY id) FROM contacts",
+      "expected": "3=sam",
+      "measure_cost": true,
+      "expected_rows": 0
+    }
+  ]
+}

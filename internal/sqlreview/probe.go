@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
 	"github.com/r314tive/postgres-experiment-workbench/internal/strictjson"
@@ -91,6 +92,7 @@ SET temp_file_limit = '128MB';
 	}
 	const start = "SET SESSION AUTHORIZATION reviewer; SET search_path = review, pg_catalog;\n"
 	r := Result{Input: in, CommandTags: make(map[string]string)}
+	origin := time.Now()
 	for i, s := range in.Steps {
 		sqlText := start + s.SQL
 		var completion boundedOutput
@@ -100,7 +102,17 @@ SET temp_file_limit = '128MB';
 			sqlText = start + "\\unset QUIET\n" + s.SQL
 			output = &completion
 		}
-		if s.ExpectLock != "" {
+		if s.MeasureCost {
+			cost, err := runCost(root, guard, start, s, i, origin)
+			if err != nil {
+				return Result{}, fmt.Errorf("step %d: cost unavailable: %w", i+1, err)
+			}
+			if r.Costs == nil {
+				r.Costs = make(map[string]CostEvidence)
+			}
+			r.Costs[s.Name] = cost
+			completion.buf.WriteString(cost.Tag + "\n")
+		} else if s.ExpectLock != "" {
 			lock, err := runLock(root, guard, start, s)
 			if err != nil {
 				return Result{}, fmt.Errorf("step %d: lock observation unavailable: %w", i+1, err)

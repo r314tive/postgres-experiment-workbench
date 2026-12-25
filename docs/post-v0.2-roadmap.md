@@ -611,7 +611,7 @@ locally on macOS first. The following order is intentional:
    in a new session and affected rows. Keep the boundary DELETE and the
    backfill that produces the right values but updates rows again. A matching
    source digest is not a passing SQL verdict.
-2. **Concurrency — next.** Exercise one UPDATE against a competing writer.
+2. **Concurrency — retain both controls.** Exercise one UPDATE against a competing writer.
    Hold the migration transaction open deliberately, start a second session
    and observe the actual blocker from a separate connection. Contrast the
    same row with a different row. Record which session waited, under what
@@ -619,13 +619,13 @@ locally on macOS first. The following order is intentional:
    Use observed events, not sleeps. Bound every wait and clean up on error.
    Report a missed observation as unknown, never as absence of blocking.
    The deliberate hold demonstrates a conflict, not its production duration.
-3. **Cost — after the session boundaries are observable.** Record elapsed
+3. **Cost — retain the [two measured examples](sql-review.md#measure-the-change-and-its-retry).** Record elapsed
    time and WAL bytes over a declared window for the migration and its retry
    in an isolated run without the artificial hold. Distinguish statement
    timing, lock wait and cluster-wide WAL scope. Identify background activity,
    units, resets and unsupported values. Do not silently run DML again,
    invent per-statement attribution or extrapolate to production.
-4. **Finish the handoff.** Give a reviewer a single archive covering the
+4. **Finish the handoff — next.** Give a reviewer a single archive covering the
    declared trials. Lead with the violated expectation, observed evidence,
    limitations and next check. Keep trial identities distinct. Rehearse a
    backfill and a retention cleanup from the guide, then have an external
