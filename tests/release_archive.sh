@@ -44,6 +44,10 @@ test -f "$ROOT/third_party/licenses/golang.org/x/text/v0.14.0/PATENTS"
 test -f "$ROOT/cmd/pgworkbench/main.go"
 test -f "$ROOT/internal/scenariopack/pack.go"
 test -f "$ROOT/Makefile"
+test -f "$ROOT/examples/review/handoff.json"
+for migration in backfill credit delete fill purge retention; do
+  test -s "$ROOT/examples/review/migrations/$migration.sql"
+done
 test -x "$ROOT/scripts/run_experiment.sh"
 test -x "$ROOT/scripts/try_workbench.sh"
 

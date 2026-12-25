@@ -30,7 +30,10 @@ type handoff struct {
 	Archives map[string]archivedTrial `json:"archives"`
 }
 
-const handoffFormat = "pgworkbench-review-handoff-v1"
+const (
+	legacyHandoffFormat = "pgworkbench-review-handoff-v1"
+	handoffFormat       = "pgworkbench-review-handoff-v2"
+)
 
 func runHandoff(root, path string) error {
 	p, err := sqlreview.ReadPlan(path)
@@ -59,12 +62,7 @@ func runHandoff(root, path string) error {
 			if err := finishReview(ws, run, asJSON); err != nil {
 				return err
 			}
-			file := filepath.Join(ws, "review.tar.gz")
-			_, status, _, err := loadReview(file)
-			if err != nil {
-				return err
-			}
-			data, err := strictjson.ReadFile(file, maxTrialBytes)
+			data, status, err := portableReview(filepath.Join(ws, "review.tar.gz"))
 			if err != nil {
 				return err
 			}
@@ -116,7 +114,7 @@ func loadHandoff(path string, h *handoff) (sqlreview.Trials, error) {
 		return nil, err
 	}
 	canonical, err := json.Marshal(h)
-	if err != nil || !bytes.Equal(data, canonical) || h.Format != handoffFormat || len(h.Archives) < 1 || len(h.Archives) > sqlreview.MaxTrials {
+	if err != nil || !bytes.Equal(data, canonical) || (h.Format != handoffFormat && h.Format != legacyHandoffFormat) || len(h.Archives) < 1 || len(h.Archives) > sqlreview.MaxTrials {
 		return nil, fmt.Errorf("invalid handoff envelope")
 	}
 	dir, err := os.MkdirTemp("", "review-verify-")
@@ -135,7 +133,11 @@ func loadHandoff(path string, h *handoff) (sqlreview.Trials, error) {
 		if err := os.WriteFile(file, raw, 0600); err != nil {
 			return nil, err
 		}
-		r, status, version, err := loadReview(file)
+		var portable []byte
+		if h.Format == handoffFormat {
+			portable = raw
+		}
+		r, status, version, err := readReview(file, portable)
 		if err != nil {
 			return nil, fmt.Errorf("trial %q unavailable or invalid: %w", id, err)
 		}
@@ -158,6 +160,9 @@ func reportHandoff(args []string) error {
 	trials, err := loadHandoff(args[0], &h)
 	if err != nil {
 		return err
+	}
+	if h.Format == legacyHandoffFormat {
+		fmt.Fprintln(os.Stderr, "Legacy v1 handoff may contain local paths and logs. Inspect before sharing.")
 	}
 	p, err := trials.Verify(h.Batch)
 	if err != nil {
