@@ -8,13 +8,13 @@ import (
 )
 
 func TestCostEvidence(t *testing.T) {
-	in, err := ReadScenario("../../examples/review/backfill-cost.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := in.CompareSources("../../examples/review/backfill-rows.json"); err == nil {
-		t.Fatal("removed cost declaration matched")
-	}
+	zero, one, two := int64(0), int64(1), int64(2)
+	apply := Step{Name: "Apply", SQL: "UPDATE t SET x=1 WHERE x IS NULL", Check: "SELECT 1", Expected: "1", ExpectedRows: &two, MeasureCost: true}
+	repeat := apply
+	repeat.Name, repeat.ExpectedRows = "Repeat", &zero
+	in := Input{Question: "Cost?", Limits: "fixture", Steps: []Step{
+		{Name: "Seed", SQL: "CREATE TABLE t(x int)", Check: "SELECT 1", Expected: "1"}, apply, repeat,
+	}}
 	a := walSample{System: "123", Version: "170007", Started: 1500000, Timeline: "00000001", Reset: 1, Observer: 10, Writer: 12, LSN: "A/FFFFFFFE"}
 	b := a
 	b.LSN = "B/2"
@@ -75,11 +75,8 @@ func TestCostEvidence(t *testing.T) {
 	if in.Validate() == nil {
 		t.Fatal("uncounted cost")
 	}
-	locks, err := ReadScenario("../../examples/review/locks.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	locks.Steps = append(locks.Steps, in.Steps[2])
+	lock := Step{Name: "Hold", SQL: "UPDATE t SET x=1", ExpectedRows: &one, Check: "SELECT 1", Expected: "1", ProbeSQL: "UPDATE t SET x=2", ExpectLock: "blocked"}
+	locks := Input{Question: "Mixed?", Limits: "fixture", Steps: []Step{lock, repeat}}
 	if err := locks.Validate(); err == nil || !strings.Contains(err.Error(), "separate reviews") {
 		t.Fatal(err)
 	}

@@ -10,6 +10,19 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
 )
 
+func TestCostSources(t *testing.T) {
+	in, err := ReadScenario("../../examples/review/backfill-cost.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := in.CompareSources("../../examples/review/backfill-rows.json"); err == nil {
+		t.Fatal("removed cost declaration matched")
+	}
+	if _, err := ReadScenario("../../examples/review/locks.json"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestFileSnapshot(t *testing.T) {
 	dir := t.TempDir()
 	scenario := filepath.Join(dir, "case.json")
