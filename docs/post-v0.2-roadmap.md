@@ -625,7 +625,9 @@ locally on macOS first. The following order is intentional:
    timing, lock wait and cluster-wide WAL scope. Identify background activity,
    units, resets and unsupported values. Do not silently run DML again,
    invent per-statement attribution or extrapolate to production.
-4. **Finish the handoff — next.** Give a reviewer a single archive covering the
+4. **Handoff — external author exercise pending.** Follow the
+   [review guide](sql-review.md#hand-off-a-change-for-independent-review).
+   Give a reviewer a single archive covering the
    declared trials. Lead with the violated expectation, observed evidence,
    limitations and next check. Keep trial identities distinct. Rehearse a
    backfill and a retention cleanup from the guide, then have an external
