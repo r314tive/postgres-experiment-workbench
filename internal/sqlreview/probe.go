@@ -100,7 +100,17 @@ SET temp_file_limit = '128MB';
 			sqlText = start + "\\unset QUIET\n" + s.SQL
 			output = &completion
 		}
-		if err := session(sqlText, output); err != nil {
+		if s.ExpectLock != "" {
+			lock, err := runLock(root, guard, start, s)
+			if err != nil {
+				return Result{}, fmt.Errorf("step %d: lock observation unavailable: %w", i+1, err)
+			}
+			if r.Locks == nil {
+				r.Locks = make(map[string]LockEvidence)
+			}
+			r.Locks[s.Name] = lock
+			completion.buf.WriteString(lock.HolderTag + "\n")
+		} else if err := session(sqlText, output); err != nil {
 			return Result{}, fmt.Errorf("step %d SQL failed: %w", i+1, err)
 		}
 		if s.ExpectedRows != nil {

@@ -4,8 +4,9 @@ Rehearse a PostgreSQL change before it reaches production. Run a migration
 on disposable data, check what survived a retry and share a verified archive
 with the reviewer. Start with [SQL review](docs/sql-review.md).
 
-The [v1 roadmap](docs/post-v0.2-roadmap.md#development-queue) adds controlled
-lock conflicts and local cost observations to that review. The same runner
+Use a [competing writer](docs/sql-review.md#does-another-writer-wait) to
+check for lock conflicts. Local cost observations are next on the
+[v1 roadmap](docs/post-v0.2-roadmap.md#development-queue). The same runner
 also supports plan comparisons, utility tests, replication labs and paired studies.
 
 ## Quick Start

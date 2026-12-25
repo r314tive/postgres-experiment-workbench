@@ -33,6 +33,9 @@ func (s Step) rowCount(tag string) (int64, error) {
 // Called only after validating observations and tags.
 func (r Result) stepMatches(i int) bool {
 	s := r.Input.Steps[i]
+	if s.ExpectLock != "" && s.ExpectLock != r.Locks[s.Name].Outcome {
+		return false
+	}
 	if s.Expected != r.Actual[i] {
 		return false
 	}
