@@ -33,16 +33,18 @@ type Input struct {
 // Each SQL session ends before the check. Expected is literal text, never
 // evaluated by PostgreSQL or inferred from the change under test.
 type Step struct {
-	Name     string  `json:"name"`
-	SQL      string  `json:"sql"`
-	Check    string  `json:"check"`
-	Expected string  `json:"expected"`
-	Source   *Source `json:"source,omitempty"`
+	Name         string  `json:"name"`
+	SQL          string  `json:"sql"`
+	Check        string  `json:"check"`
+	Expected     string  `json:"expected"`
+	Source       *Source `json:"source,omitempty"`
+	ExpectedRows *int64  `json:"expected_rows,omitempty"`
 }
 
 type Result struct {
-	Input  Input    `json:"input"`
-	Actual []string `json:"actual"`
+	Input       Input             `json:"input"`
+	Actual      []string          `json:"actual"`
+	CommandTags map[string]string `json:"command_tags,omitempty"`
 }
 
 func printable(s string, max int) bool {
@@ -72,6 +74,9 @@ func (in Input) Validate() error {
 		seen[s.Name] = true
 		if !validSQL(s.SQL) {
 			return fmt.Errorf("step %d needs SQL without psql commands or backslashes", i+1)
+		}
+		if s.ExpectedRows != nil && (*s.ExpectedRows < 0 || operation(s.SQL) == "") {
+			return fmt.Errorf("step %d: expected_rows needs a nonnegative count and one plain UPDATE or DELETE without RETURNING", i+1)
 		}
 		if src := s.Source; src != nil {
 			if !validSource(src.File) || src.Digest != evidence.DigestBytes([]byte(s.SQL)) {
@@ -128,13 +133,24 @@ func (r Result) Matches() (bool, error) {
 		return false, fmt.Errorf("need one observation per step")
 	}
 	match := true
+	counted := 0
 	for i, value := range r.Actual {
 		if !printable(value, maxValue) {
 			return false, fmt.Errorf("invalid observation %d", i+1)
 		}
-		if value != r.Input.Steps[i].Expected {
+		step := r.Input.Steps[i]
+		if step.ExpectedRows != nil {
+			counted++
+			if _, err := step.rowCount(r.CommandTags[step.Name]); err != nil {
+				return false, fmt.Errorf("step %d: %w", i+1, err)
+			}
+		}
+		if !r.stepMatches(i) {
 			match = false
 		}
+	}
+	if counted != len(r.CommandTags) {
+		return false, fmt.Errorf("unexpected command tag evidence")
 	}
 	return match, nil
 }

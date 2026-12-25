@@ -36,6 +36,8 @@ The report compares expected and observed rows after each session. The
 verified archive contains the SQL for inspection and a separate rerun.
 On macOS, use [file-backed steps](docs/sql-review.md#check-the-migration-in-a-pr-macos)
 to check that the migration in a PR still matches the reviewed SQL.
+For UPDATE and DELETE, [check the row count on retry](docs/sql-review.md#did-a-retry-touch-rows)
+even when the final values look right.
 
 For a basic installation check without a plan comparison:
 
