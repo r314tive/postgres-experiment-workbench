@@ -1,8 +1,13 @@
 # Roadmap
 
-The `v0.2.7` candidate and its v1 completion contract are the current release
-track. The ordered post-v0.2 implementation plan is maintained in
-[post-v0.2-roadmap.md](post-v0.2-roadmap.md). Release evidence is bound to one
+The v1 product is a PostgreSQL change rehearsal for a DBA reviewing a
+migration. One scenario should answer three questions: did it change the
+right rows, what waited for it, and what did it cost on this fixture?
+The [development queue](post-v0.2-roadmap.md#development-queue) defines
+the order and acceptance cases. The milestone map below is background,
+not a second backlog.
+
+The `v0.2.7` release track is separate. Release evidence is bound to one
 full commit; changing source or documentation creates a new candidate and
 requires another run of the candidate gates.
 
@@ -63,7 +68,7 @@ The local contracts are now implemented in the candidate:
    cells and required gates without claiming they passed.
 5. The release-first authoring tutorial ends with a relocated verified bundle.
 
-What remains is execution evidence rather than another local feature: exercise
+For this compatibility gate, collect execution evidence: exercise
 all seven declared candidate cells from downloaded draft artifacts before
 publication, repeat the same seven cells from public immutable artifacts after
 publication, and attach both sets of outputs to the candidate. The
@@ -299,8 +304,8 @@ populations even when both execute the same scenario successfully.
 
 ## v1 product gate
 
-v1 is a release and adoption milestone, not a feature-count milestone. It
-requires all of the following on one immutable candidate:
+In addition to the [change rehearsal checks](v1-completion-contract.md#required-change-rehearsal),
+v1 requires all of the following on one immutable candidate:
 
 - two consecutive aggregate candidate-gate passes;
 - signed archives, checksums, SBOM, and provenance for all advertised targets;

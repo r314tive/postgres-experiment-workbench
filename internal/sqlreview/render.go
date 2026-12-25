@@ -23,9 +23,16 @@ func Render(w io.Writer, r Result, status, serverVersion string) error {
 		fmt.Fprintf(&b, "\nPostgreSQL %d.%d · disposable native cluster\n", n/10000, n%10000)
 	}
 	block(r.Input.Question)
+	if len(r.Locks) > 0 {
+		b.WriteString("Controlled transaction hold, not production wait time. Source: artifacts/review.json, locks by step name.\n\n")
+	}
 	detail := func(i int) string {
 		s := r.Input.Steps[i]
 		text := fmt.Sprintf("%s\nExpected: %q\nObserved: %q", s.Name, s.Expected, r.Actual[i])
+		if s.ExpectLock != "" {
+			l := r.Locks[s.Name]
+			text += fmt.Sprintf("\nLock expected: %s; observed: %s\nObserver %d: pg_blocking_pids(%d) = %s; holder PID %d\n%s; probe %s, rolled back", s.ExpectLock, l.Outcome, l.Observer, l.Probe, l.Blockers, l.Holder, l.Order, l.ProbeTag)
+		}
 		if s.ExpectedRows != nil {
 			tag := r.CommandTags[s.Name]
 			rows, _ := s.rowCount(tag)
@@ -60,6 +67,11 @@ func Render(w io.Writer, r Result, status, serverVersion string) error {
 			block(s.Source.File + "\n" + s.Source.Digest)
 		}
 		block(s.SQL)
+		if s.ExpectLock != "" {
+			b.WriteString("Competing session (rolled back):\n")
+			block(s.ProbeSQL)
+			b.WriteString("Postcondition in a new session:\n")
+		}
 		block(s.Check)
 	}
 	_, err = io.WriteString(w, b.String())

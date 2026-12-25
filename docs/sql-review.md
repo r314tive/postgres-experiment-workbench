@@ -84,6 +84,41 @@ errors cannot pass. A valid but unexpected count produces a failed review.
 The report reads command_tags by unique step name from artifacts/review.json.
 The count expectation is included in source comparison and inline replay.
 
+## Does another writer wait?
+
+On macOS run `generated/bin/pgworkbench review examples/review/locks.json`.
+The [scenario](../examples/review/locks.json) applies the same credit twice.
+The first probe tries to update the same account; the second targets another
+account. Only the credits persist. To see an unexpected conflict, change
+the second probe to target account 1 but keep its independent expectation.
+
+Add `probe_sql` and `expect_lock` to an UPDATE step with `expected_rows: 1`.
+Both statements must be trusted, plain single-row UPDATEs subject to the
+counted-statement restrictions above. The holder runs the migration once
+inside an explicit transaction. A second session attempts the probe.
+A third polls PostgreSQL for the two recorded PIDs:
+
+- `blocked`: the probe is actively waiting on a lock and
+  `pg_blocking_pids` identifies the holder as its sole blocker. The runner
+  commits the holder, confirms the probe completed and rolls the probe back.
+- `independent`: the probe has completed its UPDATE while the holder is
+  still open. The runner checks its command tag before releasing the holder.
+  An empty blocker list alone is insufficient. This does not exclude short
+  waits elsewhere or establish independence under other schedules.
+
+The normal postcondition runs in a fresh session after the rollback.
+The report names the observed edge, execution order and source. Inspect
+`artifacts/review.json` → `locks` by step name for session states and tags.
+The deliberate hold is not a latency measurement. Only transactional effects
+roll back; avoid sequence changes and external effects in the probe.
+
+An observed conflict contrary to the expectation produces a failed review
+with an archive. An incomplete observation cannot pass or produce a verified
+review. Writer statements have a 5 s timeout, idle transactions 10 s and
+the schedule 12 s overall. On error the runner disconnects the sessions.
+Check the workspace log for the underlying SQL error. Offline comparison
+includes the probe and expectation. Replay compares outcomes, not PID values.
+
 ## Read and repeat
 
 Give the reviewer one review.tar.gz. With a trusted pgworkbench binary of

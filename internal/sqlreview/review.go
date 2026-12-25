@@ -39,12 +39,16 @@ type Step struct {
 	Expected     string  `json:"expected"`
 	Source       *Source `json:"source,omitempty"`
 	ExpectedRows *int64  `json:"expected_rows,omitempty"`
+
+	ProbeSQL   string `json:"probe_sql,omitempty"`
+	ExpectLock string `json:"expect_lock,omitempty"`
 }
 
 type Result struct {
-	Input       Input             `json:"input"`
-	Actual      []string          `json:"actual"`
-	CommandTags map[string]string `json:"command_tags,omitempty"`
+	Input       Input                   `json:"input"`
+	Actual      []string                `json:"actual"`
+	CommandTags map[string]string       `json:"command_tags,omitempty"`
+	Locks       map[string]LockEvidence `json:"locks,omitempty"`
 }
 
 func printable(s string, max int) bool {
@@ -77,6 +81,11 @@ func (in Input) Validate() error {
 		}
 		if s.ExpectedRows != nil && (*s.ExpectedRows < 0 || operation(s.SQL) == "") {
 			return fmt.Errorf("step %d: expected_rows needs a nonnegative count and one plain UPDATE or DELETE without RETURNING", i+1)
+		}
+		if s.ProbeSQL != "" || s.ExpectLock != "" {
+			if (s.ExpectLock != "blocked" && s.ExpectLock != "independent") || !validSQL(s.ProbeSQL) || operation(s.ProbeSQL) != "UPDATE" || operation(s.SQL) != "UPDATE" || s.ExpectedRows == nil || *s.ExpectedRows != 1 {
+				return fmt.Errorf("step %d: lock probe needs two plain UPDATE statements, expected_rows 1 and expect_lock blocked or independent", i+1)
+			}
 		}
 		if src := s.Source; src != nil {
 			if !validSource(src.File) || src.Digest != evidence.DigestBytes([]byte(s.SQL)) {
@@ -134,11 +143,18 @@ func (r Result) Matches() (bool, error) {
 	}
 	match := true
 	counted := 0
+	probed := 0
 	for i, value := range r.Actual {
 		if !printable(value, maxValue) {
 			return false, fmt.Errorf("invalid observation %d", i+1)
 		}
 		step := r.Input.Steps[i]
+		if step.ExpectLock != "" {
+			probed++
+			if !r.Locks[step.Name].valid() || r.CommandTags[step.Name] != "UPDATE 1" {
+				return false, fmt.Errorf("step %d: missing or inconsistent lock evidence", i+1)
+			}
+		}
 		if step.ExpectedRows != nil {
 			counted++
 			if _, err := step.rowCount(r.CommandTags[step.Name]); err != nil {
@@ -151,6 +167,9 @@ func (r Result) Matches() (bool, error) {
 	}
 	if counted != len(r.CommandTags) {
 		return false, fmt.Errorf("unexpected command tag evidence")
+	}
+	if probed != len(r.Locks) {
+		return false, fmt.Errorf("unexpected lock evidence")
 	}
 	return match, nil
 }
