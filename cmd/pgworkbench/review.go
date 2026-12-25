@@ -44,6 +44,10 @@ func runReviewInput(root string, in sqlreview.Input, finish func(string, experim
 }
 
 func loadReview(path string) (sqlreview.Result, string, string, error) {
+	return readReview(path, nil)
+}
+
+func readReview(path string, portable []byte) (sqlreview.Result, string, string, error) {
 	var r sqlreview.Result
 	var status, serverVersion string
 	err := evidencearchive.Verify(path, func(dir string) error {
@@ -61,6 +65,9 @@ func loadReview(path string) (sqlreview.Result, string, string, error) {
 		}
 		serverVersion = manifest["postgres_server_version_num"]
 		r, err = sqlreview.Load(dir)
+		if err == nil && portable != nil {
+			err = checkPortableReview(portable, manifest, *checked.Verdict, r)
+		}
 		return err
 	})
 	return r, status, serverVersion, err

@@ -20,6 +20,7 @@
     "datasets",
     "docs",
     "evidence",
+    "examples/review",
     "experiments",
     "go.mod",
     "go.sum",

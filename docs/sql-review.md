@@ -26,7 +26,17 @@ No directory of application files or connection settings is needed as input.
 
 ## Hand off a change for independent review
 
+From a checkout after building:
+
     generated/bin/pgworkbench review --handoff examples/review/handoff.json
+
+From the root of an unpacked macOS build (no Git or Go required):
+
+    ./pgworkbench review --handoff examples/review/handoff.json
+
+To edit a copy, run `./pgworkbench pack init` with a new directory outside
+the package. Set PGWORKBENCH_ROOT to that absolute directory and use the
+plan under its examples/review directory. Keep using the original binary.
 
 The [plan](../examples/review/handoff.json) maps trial IDs to ordinary review
 scenarios. Use 1–8 lowercase IDs (start with a letter, then letters, digits,
@@ -40,9 +50,22 @@ each on a fresh native cluster. The example uses three:
 | contention | Same backfill file, different fixture. The same row blocks; the populated row remains writable. No timing claim. |
 | retention | DELETE removes only ID 1. ID 2 at the cutoff and ID 3 with NULL survive. Retry affects zero rows. No lock claim. |
 
-Send just **handoff.json** from the final Archive line. It lives in the first
-workspace, alongside handoff.md. Keep the file byte-for-byte; it contains the
-complete compressed run bundles (4 MiB each maximum) encoded in JSON.
+Inspect **handoff.json** from the final Archive line before sharing it.
+It lives in the first workspace, alongside handoff.md. Keep it byte-for-byte.
+New v2 handoffs contain verified, reduced run bundles (4 MiB each maximum)
+encoded in JSON. The local review.tar.gz and logs are private. The shared
+copy omits stdout, scan logs and arbitrary files. It replaces the absolute
+spec path, local pack name and free-form verdict message with portable
+values. Non-numeric version labels become unverified. It retains the pack
+digest, engine commit, platform, PostgreSQL version, timestamps, session
+and cluster observations. Identity, verdict bindings and inventory are
+recomputed for the portable copy. Use the same build to verify it.
+
+**Not a secret scanner.** SQL, comments, relative filenames, expectations,
+probe statements and observed values are preserved verbatim. Use synthetic
+inputs only. Read both the report and the exported plan. Do not send an
+old v1 handoff: it can contain personal paths and raw logs. It remains
+readable; inspect the inputs and rerun to produce a new v2 archive.
 Each run binds the trial ID, fresh batch identity and full plan to its
 experiment spec. This detects substitutions, not a dishonest producer
 rebuilding all evidence. Authenticate the sender separately.

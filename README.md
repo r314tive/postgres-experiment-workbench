@@ -4,6 +4,18 @@ Rehearse a PostgreSQL change before it reaches production. Run a migration
 on disposable data, check what survived a retry and share a verified archive
 with the reviewer. Start with [SQL review](docs/sql-review.md).
 
+On macOS, with PostgreSQL server tools on PATH and Bash 4+, try the
+unpacked build from its root:
+
+```sh
+./pgworkbench review --handoff examples/review/handoff.json
+```
+
+Look for two updated rows, zero on retry, and a competing writer that
+waits only on the same row. The last Archive line identifies the file
+for [offline review](docs/sql-review.md#hand-off-a-change-for-independent-review).
+Inspect the SQL and results before sharing. A pass covers only the declared checks.
+
 Use a [competing writer](docs/sql-review.md#does-another-writer-wait) to
 check for lock conflicts. [Measure elapsed time and WAL](docs/sql-review.md#measure-the-change-and-its-retry)
 without the deliberate hold, then [hand off all trials](docs/sql-review.md#hand-off-a-change-for-independent-review)
