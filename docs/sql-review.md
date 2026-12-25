@@ -119,6 +119,45 @@ the schedule 12 s overall. On error the runner disconnects the sessions.
 Check the workspace log for the underlying SQL error. Offline comparison
 includes the probe and expectation. Replay compares outcomes, not PID values.
 
+## Measure the change and its retry
+
+    generated/bin/pgworkbench review examples/review/backfill-cost.json
+    generated/bin/pgworkbench review examples/review/purge-cost.json
+
+Set `"measure_cost": true` next to `expected_rows` on a plain UPDATE or
+DELETE. Give the retry its own named step pointing at the same file.
+Each step executes once. No implicit retry, EXPLAIN ANALYZE or warm-up.
+Use a separate review for lock probes: their deliberate hold would change
+the measurement. Setup and the fresh-session check are outside both windows.
+
+- **Elapsed (ns)** is the difference between monotonic client offsets
+  `sent_ns` and `received_ns` around one psql request and completion tag
+  on an already connected, autocommitting writer. It includes client
+  overhead, commit and any lock wait. There is no separate wait measurement.
+- **WAL (bytes)** is the distance between two `pg_current_wal_insert_lsn()`
+  positions on the isolated cluster. A separate observer samples before
+  dispatch and after a read-only synchronization round trip. The window
+  includes WAL from background work and any other sessions. Endpoint counts
+  from pg_stat_activity (active sessions excluding writer and observer)
+  cannot exclude activity between samples. This is neither physical disk
+  traffic nor WAL attributable to one statement. Do not project these small
+  fixture measurements onto production.
+
+Inspect `artifacts/review.json` → `costs` by step name. Verification
+recomputes both differences and checks session IDs, SQL digest, command
+tag, cluster identity, timeline, server version, start and pg_stat_wal
+reset time. The reset timestamp is a continuity check, not the source of
+the byte count. Equal valid LSNs mean zero bytes. Missing or incompatible
+endpoints, backwards movement, a reset, unavailable pg_stat_wal (requires
+PostgreSQL 14+) or timeout (25 s per measurement, 15 s per statement)
+prevent a verified cost. Inspect stdout.log; do not assume the DML failed
+just because the closing sample failed.
+
+No cost threshold is implied. A measured step can still fail its row
+or state expectation. Older reviews without the flag have no cost result.
+`--compare` checks the declaration; `--input` preserves it for a fresh
+measurement, not an expectation that elapsed or WAL will be identical.
+
 ## Read and repeat
 
 Give the reviewer one review.tar.gz. With a trusted pgworkbench binary of

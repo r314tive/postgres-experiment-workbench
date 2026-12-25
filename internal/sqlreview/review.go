@@ -40,8 +40,9 @@ type Step struct {
 	Source       *Source `json:"source,omitempty"`
 	ExpectedRows *int64  `json:"expected_rows,omitempty"`
 
-	ProbeSQL   string `json:"probe_sql,omitempty"`
-	ExpectLock string `json:"expect_lock,omitempty"`
+	ProbeSQL    string `json:"probe_sql,omitempty"`
+	ExpectLock  string `json:"expect_lock,omitempty"`
+	MeasureCost bool   `json:"measure_cost,omitempty"`
 }
 
 type Result struct {
@@ -49,6 +50,7 @@ type Result struct {
 	Actual      []string                `json:"actual"`
 	CommandTags map[string]string       `json:"command_tags,omitempty"`
 	Locks       map[string]LockEvidence `json:"locks,omitempty"`
+	Costs       map[string]CostEvidence `json:"costs,omitempty"`
 }
 
 func printable(s string, max int) bool {
@@ -71,6 +73,7 @@ func (in Input) Validate() error {
 	}
 	seen := map[string]bool{}
 	files := map[string]string{}
+	var cost, hold bool
 	for i, s := range in.Steps {
 		if !printable(s.Name, 120) || strings.TrimSpace(s.Name) == "" || seen[s.Name] {
 			return fmt.Errorf("step %d needs a unique name", i+1)
@@ -82,7 +85,14 @@ func (in Input) Validate() error {
 		if s.ExpectedRows != nil && (*s.ExpectedRows < 0 || operation(s.SQL) == "") {
 			return fmt.Errorf("step %d: expected_rows needs a nonnegative count and one plain UPDATE or DELETE without RETURNING", i+1)
 		}
+		if s.MeasureCost {
+			cost = true
+			if s.ExpectedRows == nil {
+				return fmt.Errorf("step %d: measure_cost requires expected_rows on one UPDATE or DELETE", i+1)
+			}
+		}
 		if s.ProbeSQL != "" || s.ExpectLock != "" {
+			hold = true
 			if (s.ExpectLock != "blocked" && s.ExpectLock != "independent") || !validSQL(s.ProbeSQL) || operation(s.ProbeSQL) != "UPDATE" || operation(s.SQL) != "UPDATE" || s.ExpectedRows == nil || *s.ExpectedRows != 1 {
 				return fmt.Errorf("step %d: lock probe needs two plain UPDATE statements, expected_rows 1 and expect_lock blocked or independent", i+1)
 			}
@@ -102,6 +112,9 @@ func (in Input) Validate() error {
 		if !printable(s.Expected, maxValue) || s.Expected == "" {
 			return fmt.Errorf("step %d needs explicit nonempty expected text", i+1)
 		}
+	}
+	if cost && hold {
+		return fmt.Errorf("measure_cost and controlled lock holds require separate reviews")
 	}
 	data, err := json.Marshal(in)
 	if err != nil || len(data) > MaxInput {
@@ -170,6 +183,9 @@ func (r Result) Matches() (bool, error) {
 	}
 	if probed != len(r.Locks) {
 		return false, fmt.Errorf("unexpected lock evidence")
+	}
+	if err := r.validateCosts(); err != nil {
+		return false, err
 	}
 	return match, nil
 }

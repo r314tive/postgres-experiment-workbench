@@ -218,6 +218,8 @@ func VerifyWithOptions(root string, input string, options Options) (Result, erro
 			review, err := sqlreview.Load(dir)
 			if err != nil {
 				addIssue(&result, "review evidence: %v", err)
+			} else if err := review.CheckCostRun(manifest["postgres_server_version_num"], manifest["started_at"], verdictJSON.FinishedAt); err != nil {
+				addIssue(&result, "review cost: %v", err)
 			} else if manifest["experiment_spec_digest"] != evidence.DigestBytes(review.Input.Spec()) {
 				addIssue(&result, "review input differs from recorded experiment")
 			} else if match, err := review.Matches(); err != nil || match != (verdictJSON.AssertExit == 0) {
