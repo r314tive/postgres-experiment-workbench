@@ -14,6 +14,25 @@ index described in [release-evidence.md](release-evidence.md) is the authority
 that joins those gate outputs; a workflow run number alone is not candidate
 identity.
 
+## Required change rehearsal
+
+These are acceptance criteria, not claims about the current build. On a
+single candidate, retain the inputs, reports, archives and independent
+verification results for the following [review workflow](post-v0.2-roadmap.md#development-queue).
+
+| Question | Required evidence | Negative control |
+| --- | --- | --- |
+| Correctness | Boundary and NULL survive retention cleanup; a backfill retry affects zero rows. | Reject inclusive deletion and a redundant UPDATE even when final values match. |
+| Concurrency | Identify both sessions and the observed blocking edge; show completion after release and an independent-row control completing before release. | An observed dependency on the holder fails the independent-row expectation. Missing observations, timeouts and setup errors cannot satisfy it. |
+| Cost | Show elapsed time and WAL delta for a named isolated window, with units, scope and a separate retry. | Missing endpoints, reset or incompatible samples cannot become zero or a verified cost. |
+| Handoff | Verify a relocated archive, compare local SQL and replay after inspection without the author’s checkout. | Changed SQL, damaged evidence or a verdict inconsistent with observations must not be accepted as a matching successful review. |
+
+Each declared check needs evidence. Distinguish not requested, unavailable,
+mismatch and observed success. Never infer a cost or lock result from an
+older correctness-only archive. Replay must reproduce the check semantics,
+not identical timing or WAL values. The report must separate author-defined
+expectations from observations. It cannot grant deployment approval.
+
 ## Required local and CI gates
 
 1. `make check` passes from a clean checkout.
@@ -160,6 +179,10 @@ completes the entire contract; the workflow does not silently rewrite assets.
 
 ## Required adoption gates
 
+- Across the two external pilots, cover both author and reviewer roles in
+  the change rehearsal above. Record whether the reviewer found the seeded
+  defect and its limits without private logs or author intervention. Local
+  or automated rehearsals do not count as external users.
 - Two external users execute a bounded starter scenario from the released
   authoring guide.
 - At least one user authors or modifies a scenario without maintainer shell
@@ -205,7 +228,7 @@ The candidate is not v1-ready if any of these remain:
 
 ## Release decision
 
-The maintainer records `GO` only when every required local, publication, and
-adoption gate is complete for the same candidate. Otherwise the decision is
+The maintainer records `GO` only when every required change rehearsal, local,
+CI, publication and adoption gate is complete for the same candidate. Otherwise the decision is
 `NO-GO`, with the exact unclosed gates listed. Deferred product ideas are not
 release blockers unless they are advertised as supported.

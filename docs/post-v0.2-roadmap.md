@@ -4,8 +4,10 @@ This roadmap tracks the `v0.2.7` candidate through the v1 product gate. A
 milestone closes only when its artifact, verifier, failure paths, portability
 checks, and supported claim all exist for one candidate.
 
-The product remains a reproducible PostgreSQL experiment and performance
-regression laboratory:
+The v1 workflow starts with a migration under review. The author supplies
+trusted SQL, a small synthetic fixture and explicit expectations. A reviewer
+should be able to explain a failure and repeat it without the author.
+The [development queue](#development-queue) defines the remaining product work.
 
 ```text
 question -> immutable protocol -> disposable test runtime -> execution
@@ -19,7 +21,8 @@ Provider-backed restore and recovery evidence belongs to `pgdrill`.
 ## Work streams and dependencies
 
 ```text
-M0 publication + M1 verified evidence + external adoption -> M9 v1 gate
+Correctness -> Concurrency -> Cost -> independent rehearsal
+    + M0 publication + M1 verified evidence + external adoption -> M9 v1 gate
 
 M2 method + M3 metric/noise contract + M4 collector contracts
                               -> qualified performance claims
@@ -29,8 +32,8 @@ M5 build subjects     M6 correctness/descriptive packs     M7 pgdrill lineage
                       independently bounded development
 ```
 
-Milestone numbering is a priority map, not a requirement to finish every lower
-number before writing later code. A consumer must have the specific artifact,
+Milestone numbers identify technical work streams, not delivery order.
+A consumer must have the specific artifact,
 verifier, and safety contracts it uses. For example, design consumption requires
 the M2.2 design contract, and a measurement-grade collector needs its overhead
 evidence; neither dependency makes pending Linux acceptance a stop on offline
@@ -57,7 +60,7 @@ candidate.
 | M6 | Workload and topology depth | New packs close correctness, lifecycle, applicability, and evidence gates before performance claims |
 | M7 | pgdrill end-to-end lineage | A workbench baseline is consumed and revalidated only inside an isolated recovered target |
 | M8 | Portable trusted execution | Signed job/result capsules run on a single-use worker before any scheduler or Kubernetes control plane |
-| M9 | v1 product gate | Published immutable candidate plus independent adoption and zero open critical integrity findings |
+| M9 | v1 product gate | Verified change rehearsal, published immutable candidate, independent adoption and zero open critical integrity findings |
 
 Current state:
 
@@ -565,9 +568,10 @@ No remote option may attach to an arbitrary production database.
 
 ## M9 — v1 product gate
 
-v1 is an evidence and adoption milestone, not the sum of M2–M8 features. It
-requires one immutable candidate with:
+v1 requires one immutable candidate with:
 
+- the [change rehearsal acceptance cases](v1-completion-contract.md#required-change-rehearsal)
+  below, including independent repeat and negative controls;
 - all local, publication, draft/public artifact, compatibility, signature,
   provenance, and durable-evidence gates complete;
 - two external pilot users;
@@ -597,10 +601,46 @@ them as supported.
 
 ## Development queue
 
-For local measurement work, calibrate the macOS host sampler's observer
-effect before choosing host-noise thresholds. Keep unsupported counters
-and host-qualified paired trials separate from the local diagnostic.
-Leave real-host Linux acceptance in the external queue.
+One CLI workflow: [review](sql-review.md) → one report and archive →
+offline source comparison → inspected replay in a fresh database. Use the
+same step identity, runner and verifier throughout. Implement and test
+locally on macOS first. The following order is intentional:
+
+1. **Correctness — working baseline, retain as regression tests.** At
+   `89e2689`, a reviewer can check exact file bytes, committed state visible
+   in a new session and affected rows. Keep the boundary DELETE and the
+   backfill that produces the right values but updates rows again. A matching
+   source digest is not a passing SQL verdict.
+2. **Concurrency — next.** Exercise one UPDATE against a competing writer.
+   Hold the migration transaction open deliberately, start a second session
+   and observe the actual blocker from a separate connection. Contrast the
+   same row with a different row. Record which session waited, under what
+   schedule and how it ended. Release the holder and roll back the probe.
+   Use observed events, not sleeps. Bound every wait and clean up on error.
+   Report a missed observation as unknown, never as absence of blocking.
+   The deliberate hold demonstrates a conflict, not its production duration.
+3. **Cost — after the session boundaries are observable.** Record elapsed
+   time and WAL bytes over a declared window for the migration and its retry
+   in an isolated run without the artificial hold. Distinguish statement
+   timing, lock wait and cluster-wide WAL scope. Identify background activity,
+   units, resets and unsupported values. Do not silently run DML again,
+   invent per-statement attribution or extrapolate to production.
+4. **Finish the handoff.** Give a reviewer a single archive covering the
+   declared trials. Lead with the violated expectation, observed evidence,
+   limitations and next check. Keep trial identities distinct. Rehearse a
+   backfill and a retention cleanup from the guide, then have an external
+   author adapt one. Record questions for the author, setup effort and any
+   incorrect conclusions. Fix blockers to independent use before adding scope.
+
+**Scope freeze:** no general scheduler, LLM verdict, automatic tuning,
+fleet benchmark, replication-lag prediction or additional platform work in
+this queue. Preserve existing benchmark and release contracts. Host sampler
+calibration, M2–M8 expansion and Linux method qualification are separate
+from the three review questions. No performance qualification is implied.
+After the handoff, only unmet [candidate gates](v1-completion-contract.md)
+and defects in this workflow are on the v1 path.
+
+### Separate technical work
 
 M2.3a offline preparation, M2.3b execution/verification and full study archive
 transport now have local repository contracts. [`make try`](try-workbench.md)
