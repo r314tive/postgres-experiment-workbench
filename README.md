@@ -1,46 +1,86 @@
 # PostgreSQL Experiment Workbench
 
-A backfill can leave the right values in every row and still update
-every row again on retry. Workbench runs your SQL on disposable PostgreSQL
-clusters and checks both the committed values and the affected row counts.
-A reviewer can inspect the results and compare the recorded SQL with the
-migration in a pull request, without starting PostgreSQL.
+I ran a backfill twice. Did anything change the second time?
+
+I looked at the labels. They were exactly the same.
+Then I looked at the row counts:
+
+```text
+2. Apply: UPDATE 3 (expected 2)
+3. Repeat: UPDATE 1 (expected 0)
+```
+
+So what did I update the second time?
+
+In this example I tried to fill in missing labels with `lower(raw)`.
+One contact had neither a label nor a source value. With
+`WHERE label IS NULL` I can keep updating that row from NULL to NULL
+for as long as I like.
+
+I could have figured this out in `psql`. What I wanted was a way to hand
+you the experiment at the point where I thought I was done with it.
+
+I tried another predicate. It passed every check on the four contacts
+I'd put in the table. Now suppose you ask me what happens if the source
+is missing but somebody has already typed in a label.
+
+I can run my experiment a thousand times and never find out.
+You just gave me [the fifth row](docs/sql-review.md#the-fifth-row).
+
+With that row in the table, the new predicate erased a manual label
+on the first pass. The second pass reported `UPDATE 0`.
+
+Workbench runs SQL on disposable PostgreSQL clusters. You can read the
+queries, the checks and the results together, compare them with a pull
+request, or change one thing and run the experiment again.
 
 ## Quick Start
 
-Use a **source checkout** for this example. The published `v0.1.37` binary
-does not have the `review` command.
+This example runs on macOS from a **Git checkout**. The published
+`v0.1.37` binary predates `review`. For other platforms, see the
+[smoke test](docs/try-workbench.md).
 
-This example requires macOS and PostgreSQL 14 or newer. Put the server
-tools (including `pg_config`), Bash 4+, Python 3 and the Go version pinned
-in [`.go-version`](.go-version) on `PATH`. From the repository root:
+You'll need the [pinned Go version](.go-version), Make, Python 3,
+PostgreSQL 14+ server tools (including `pg_config`), `realpath` and
+either `shasum` or `sha256sum`. Put Bash 5 ahead of the system Bash on
+`PATH`. Run only trusted SQL on synthetic data.
+
+From the checkout root:
 
 ```sh
-go build -o generated/bin/pgworkbench ./cmd/pgworkbench
+make pgworkbench
 generated/bin/pgworkbench review --handoff examples/review/handoff.json
 ```
 
-Open the file printed after `Summary:`. The [example plan](examples/review/handoff.json)
-runs three trials, each on a fresh cluster:
+The [checked-in SQL](examples/review/migrations/backfill.sql) includes
+`raw IS NOT NULL`. Open the file printed after `Summary:`. You should see
+`UPDATE 2` and `UPDATE 0`, with both manual labels intact. To reproduce the
+failure above, remove the source check in a copy of the example and rerun it.
 
-| Trial | Expected result |
-| --- | --- |
-| Backfill | Two rows updated, both manual labels preserved, zero rows updated on retry. |
-| Competing writer | Waits on the same row, proceeds on a different row. |
-| Retention | Deletes one row. The cutoff date and NULL survive both attempts. |
+The [plan](examples/review/handoff.json) also tests a competing writer and
+a deletion at a date boundary, each on a fresh cluster. Backfill and delete
+steps record client time and cluster-wide WAL. The lock test deliberately
+holds a transaction open, so it doesn't measure cost. Row counts require
+a [plain UPDATE or DELETE](docs/sql-review.md#did-a-retry-touch-rows), without
+`WITH` or `RETURNING`.
 
-The report includes elapsed time and the cluster-wide WAL delta for each write.
-These observations describe this fixture, not the cost on a production table.
+## Reviewing someone else's run
 
-Try changing the [backfill](examples/review/migrations/backfill.sql) predicate
-in a copy of the example to `WHERE label IS NULL`. Row 4 has no
-source value, so the retry writes NULL over NULL. The values still match,
-but the command tags are `UPDATE 3` and `UPDATE 1`. Look for `Handoff: failed`.
+Inspect the file printed after `Handoff archive:` before sharing it.
+It contains SQL, checks and results. Keep `Private trial archive:` files local.
 
-Use only trusted SQL and synthetic data. Inspect the `Handoff archive:`
-file before sharing it: it contains SQL, checks and results. Keep
-`Private trial archive:` files local. See [SQL review](docs/sql-review.md)
-for offline comparison, replay and how to interpret a missing result.
+Save the archive as `generated/received.json`, separate from the input plan.
+With a trusted binary of the same build, read the report without PostgreSQL.
+On macOS you can also compare it with the proposed files in your checkout:
+
+```sh
+generated/bin/pgworkbench report review --handoff generated/received.json
+generated/bin/pgworkbench report review --handoff generated/received.json --compare examples/review/handoff.json
+```
+
+A match means the files agree with the archive. Check the verdict separately.
+If the author changed the SQL **and** the expected answer, [try the new SQL
+with the old question](docs/sql-review.md#the-fifth-row).
 
 ## Install without Docker
 
@@ -73,8 +113,4 @@ and [platform matrix](docs/compatibility-matrix.md) for runtime requirements.
 ## License
 
 Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) and
-[NOTICE](NOTICE). Exact Go module checksums and retained upstream license and
-attribution texts are recorded in [third_party/go-modules.json](third_party/go-modules.json).
-Those modules support the source-pack schema test gate and are not linked into
-the `pgworkbench` release binary; each release SBOM keeps test and runtime
-dependency scopes separate.
+[NOTICE](NOTICE). [Third-party license details](third_party/go-modules.json).

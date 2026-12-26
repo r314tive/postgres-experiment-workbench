@@ -4,33 +4,24 @@ Does a cleanup keep rows on the cutoff after reconnecting? Does a backfill
 preserve a manual edit on the second pass? Use a synthetic fixture and a
 specific expected answer. This checks correctness, not throughput.
 
-## Author
+Start with a [handoff](#hand-off-a-change-for-independent-review) if
+someone else will review the run. For a single local scenario, see
+[standalone reviews](#standalone-reviews).
 
-Tested on macOS arm64 with PostgreSQL 17.7. Use Bash 4+, Python 3, PostgreSQL
-server tools on PATH (or set PGWORKBENCH_NATIVE_BINDIR to their absolute
-directory) and the Go version in .go-version. From the repository:
-
-    go build -o generated/bin/pgworkbench ./cmd/pgworkbench
-    generated/bin/pgworkbench review examples/review/retention.json
-    generated/bin/pgworkbench review examples/review/backfill.json
-
-Run sequentially. Each invocation uses the native single-server runner,
-a private workspace and a new cluster, then stops it. A stopped workspace
-still consumes disk. Keep review.tar.gz and report.md before removing
-disposable workspaces. Do not remove a cluster that failed to stop.
-
-Only run trusted SQL. The role and statement timeout are not a sandbox.
-Include only synthetic, shareable inputs. The archive includes checks, SQL,
-results, logs, local paths and run metadata. Inspect it before sharing.
-No directory of application files or connection settings is needed as input.
+Run trusted SQL on synthetic data only. The role and statement timeout
+are not a sandbox. Each trial starts a fresh local cluster and stops it.
+A stopped workspace still takes up disk space. Do not remove a cluster
+that failed to stop.
 
 ## Hand off a change for independent review
 
 Creating or replaying a handoff requires macOS, even for inline SQL.
 File-backed comparisons also require macOS. The example uses PostgreSQL
 14+ for WAL measurements. Use a source checkout; published v0.1.37
-predates SQL review. From the checkout after building:
+predates SQL review. See the [build requirements](../README.md#quick-start).
+Tested locally on macOS arm64 with PostgreSQL 17.7. From a Git checkout:
 
+    make pgworkbench
     generated/bin/pgworkbench review --handoff examples/review/handoff.json
 
 From the root of an unpacked macOS build (no Git or Go required):
@@ -53,10 +44,11 @@ each on a fresh native cluster. The example uses three:
 | contention | Same backfill file, different fixture. The same row blocks; the populated row remains writable. No timing claim. |
 | retention | DELETE removes only ID 1. ID 2 at the cutoff and ID 3 with NULL survive. Retry affects zero rows. No lock claim. |
 
-Only `Handoff archive:` identifies the complete **handoff.json**. Inspect it
-before sharing. Never send a `Private trial archive:` file, even if the run
-stopped before printing the final summary.
-It lives in the first workspace, alongside handoff.md. Keep it byte-for-byte.
+Only `Handoff archive:` identifies the complete **handoff.json**. It lives
+in the first workspace alongside handoff.md. Inspect it before sharing.
+Keep it byte-for-byte. Never send a `Private trial archive:` file, even if
+the run stopped before printing the final summary.
+
 New v2 handoffs contain verified, reduced run bundles (4 MiB each maximum)
 encoded in JSON. The local review.tar.gz and logs are private. The shared
 copy omits stdout, scan logs and arbitrary files. It replaces the absolute
@@ -80,25 +72,21 @@ run. If a trial is unavailable (for example setup failed or a lock was not
 observed), no complete handoff is reported. Inspect that workspace's log.
 Do not treat an individual review.tar.gz as proof of the whole plan.
 
-**Reviewer, without the author's checkout:** use a trusted binary of the
-same build in a new directory. No PostgreSQL or scenario pack is needed
-to verify and read the report. The optional comparison uses your own copy
-of the plan and referenced SQL from the proposed change.
+### Read a handoff without PostgreSQL
 
-For a local rehearsal, copy the binary as `pgworkbench`, the archive as
-`handoff.json`, the example plan as **plan.json** and the accompanying
-`migrations/` folder to a new directory outside the checkout. The plan
-and the archive must not overwrite each other. Prepare the trusted pack
-from the original checkout with `generated/bin/pgworkbench pack init`
-followed by the absolute path to the new directory's `installed` child.
-Change to the new directory before the following commands.
+In a new directory, put a trusted binary of the same build and the received
+archive, named `received.json`. You don't need a checkout or a scenario pack.
 
-    ./pgworkbench report review --handoff handoff.json
-    ./pgworkbench report review --handoff handoff.json --compare plan.json
-    ./pgworkbench report review --handoff handoff.json --input > replay.json
+    ./pgworkbench report review --handoff received.json
 
-Use a new output file. Reporting verifies all bundles and recomputes the
-summary; a zero exit means valid evidence, **not** that the SQL passed.
+For a comparison on macOS, add your own copy of the proposed plan (named
+`plan.json`) and its `migrations/` directory. Keep both files separate:
+the example input and the author's output are both called `handoff.json`.
+
+    ./pgworkbench report review --handoff received.json --compare plan.json
+
+Reporting verifies all bundles and recomputes the summary. A zero exit
+means valid evidence, **not** that the SQL passed.
 Read values and affected rows separately. The summary shows every counted
 statement in order, even after a mismatch. A repeat can touch rows while
 leaving values intact, or touch none after the first pass lost data.
@@ -108,15 +96,112 @@ for fixture SQL, predicates and checks. The underlying record is
 
 Comparison requires identical declarations and SQL. It cannot tell whether
 the plan covers every case. Review changes to the fixture and expectations
-alongside the migration. Inspect replay.json (including setup, probes and
-checks) before running it. The export replaces file references with inline
-SQL; it cannot prove local file provenance. With native tools and a trusted
-installed scenario pack, repeat explicitly:
+alongside the migration. See [the fifth row](#the-fifth-row) below.
+
+### Replay on macOS
+
+Use a new output file. Inspect setup, probes, checks and all other SQL
+before running anything. This export embeds the author's SQL, not your
+local files:
+
+    ./pgworkbench report review --handoff received.json --input > replay.json
+
+From a trusted checkout, run `generated/bin/pgworkbench pack init` with
+the absolute path to a new `installed` directory under the review directory.
+Return to the review directory. With native tools on PATH, run:
 
     PGWORKBENCH_ROOT="$PWD/installed" ./pgworkbench review --handoff replay.json
 
 Compare outcomes, not PIDs, timing or exact WAL values. Each replay has a
 new batch ID. A passing fixture is not deployment approval.
+
+### The fifth row
+
+Suppose I give you this backfill and tell you I ran it twice.
+It filled two labels and the retry returned `UPDATE 0`.
+
+```sql
+UPDATE contacts SET label=lower(raw) WHERE (raw IS NULL) <> (label IS NULL);
+```
+
+That was true of the first four rows in the [example](../examples/review/handoff.json).
+I had a contact with no source and no label, and one with a source and a
+manual label. I hadn't asked what happens to a manual label without a source.
+
+The example now includes `(5, NULL, 'Manual')`. On that row the two sides
+of `<>` are true and false. The first pass erases the label. The retry
+still returns `UPDATE 0`.
+
+Now leave the question in the plan alone: *Fill labels once, leaving existing
+labels intact?* What happens if I change the expected answer?
+
+In a fresh review directory with the binary and trusted pack from
+[Replay on macOS](#replay-on-macos):
+
+1. Copy the [example plan](../examples/review/handoff.json) to `approved.json`.
+   Keep **only the backfill trial**, including all five rows. Put the SQL
+   above in `migrations/backfill.sql` relative to the plan.
+2. Copy `approved.json` to `author.json`. In this copy only, change
+   `expected_rows` from 2 to 3 on Apply. In the expected values for Apply
+   and Repeat, change `5=Manual` to `5=-` (the check displays NULL as a dash).
+   Leave the seed and the retry count alone.
+3. Run the author's plan:
+
+```sh
+PGWORKBENCH_ROOT="$PWD/installed" ./pgworkbench review --handoff author.json
+```
+
+Copy the file printed after `Handoff archive:` to `received.json`. Don't
+use the archive from Quick Start. Compare it with the author's files:
+
+```sh
+./pgworkbench report review --handoff received.json --compare author.json
+```
+
+```text
+Declarations and SQL: match
+Recorded verdict: passed
+```
+
+Did we leave existing labels intact? Open the report and look at ID 5.
+
+Both plans read the same SQL. Change only the plan you compare against:
+
+```sh
+./pgworkbench report review --handoff received.json --compare approved.json
+```
+
+This comparison exits with status 1 at backfill step 2. It reports a change
+to SQL **or** the declaration; it doesn't tell you which field changed.
+Use `diff -u approved.json author.json` to see the three changed expectations.
+
+Why give both plans the **new** SQL? Even swapping the order of
+`raw IS NOT NULL` and `label IS NULL` in the original migration produces the
+same comparison error against the old file. The result is still two rows,
+then zero. Comparing with the whole old checkout would conflate a change
+to the migration with a change to the test.
+
+After inspecting the SQL, use a trusted pack and a fresh cluster to test the
+previous expectations:
+
+    PGWORKBENCH_ROOT="$PWD/installed" ./pgworkbench review --handoff approved.json
+
+On these five rows the result is `failed`: the same `UPDATE 3` and `UPDATE 0`,
+but now the report shows where `Manual` disappeared. If you only replay the
+author's input, you repeat the author's expectations too.
+
+One more question. How do you know that `5=-` means NULL?
+
+I chose the dash when I wrote the check. If somebody actually typed a
+dash as a label, my check would give you exactly the same answer. For
+arbitrary text, keep the distinction in the result. For example:
+
+```sql
+SELECT json_agg(json_build_array(id, label) ORDER BY id)::text FROM contacts
+```
+
+Now `[5, null]` and `[5, "-"]` are different. If you switch to this check,
+write the expected arrays for the seed, the change and the retry.
 
 ### Independent author exercise
 
@@ -124,14 +209,28 @@ Copy the plan and its migrations directory. Keep only the retention trial,
 adapt the cutoff, fixture, SQL and expected IDs to a new synthetic case.
 Try an inclusive boundary as a negative control, then restore strict
 comparison. Can a reviewer identify the missing row from the report alone?
-For backfill, change the predicate to `WHERE label IS NULL`. ID 4 has no
-source, so PostgreSQL writes a NULL over a NULL. The values still match,
+
+In a separate copy of the full plan, change the backfill predicate to
+`WHERE label IS NULL`. ID 4 has no source, so PostgreSQL writes a NULL
+over a NULL. The values still match,
 but the command tags are `UPDATE 3` and `UPDATE 1`. Try
 `WHERE label IS DISTINCT FROM lower(raw)` instead: the retry affects zero
 rows, but the first pass overwrites Custom and erases Manual on ID 5.
 Both should yield a complete failed handoff. Record setup minutes, steps
 requiring help, questions for the author and mistaken conclusions.
 Keep that feedback separate from automated replay results.
+
+## Standalone reviews
+
+For one local scenario without a handoff, run either command from the
+checkout after `make pgworkbench`:
+
+    generated/bin/pgworkbench review examples/review/retention.json
+    generated/bin/pgworkbench review examples/review/backfill.json
+
+Keep review.tar.gz and report.md before removing disposable workspaces.
+A standalone archive includes logs, local paths and run metadata. Inspect
+it before sharing. Prefer a handoff for a pull request.
 
 ## Check the migration in a PR (macOS)
 
@@ -272,10 +371,11 @@ or state expectation. Older reviews without the flag have no cost result.
 `--compare` checks the declaration; `--input` preserves it for a fresh
 measurement, not an expectation that elapsed or WAL will be identical.
 
-## Read and repeat
+## Read and repeat a standalone review
 
-Give the reviewer one review.tar.gz. With a trusted pgworkbench binary of
-the same build, from a new directory containing that archive:
+This applies only to a standalone `review.tar.gz`, not a private trial
+from a handoff. With a trusted binary of the same build, from a new
+directory containing that archive:
 
     ./pgworkbench report review --archive review.tar.gz
     ./pgworkbench report review --archive review.tar.gz --input
