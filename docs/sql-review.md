@@ -190,6 +190,19 @@ On these five rows the result is `failed`: the same `UPDATE 3` and `UPDATE 0`,
 but now the report shows where `Manual` disappeared. If you only replay the
 author's input, you repeat the author's expectations too.
 
+One more question. How do you know that `5=-` means NULL?
+
+I chose the dash when I wrote the check. If somebody actually typed a
+dash as a label, my check would give you exactly the same answer. For
+arbitrary text, keep the distinction in the result. For example:
+
+```sql
+SELECT json_agg(json_build_array(id, label) ORDER BY id)::text FROM contacts
+```
+
+Now `[5, null]` and `[5, "-"]` are different. If you switch to this check,
+write the expected arrays for the seed, the change and the retry.
+
 ### Independent author exercise
 
 Copy the plan and its migrations directory. Keep only the retention trial,
