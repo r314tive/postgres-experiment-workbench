@@ -84,3 +84,52 @@ func TestHandoffBinding(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestHandoffSummary(t *testing.T) {
+	batch := evidence.DigestBytes([]byte("batch"))
+	two, zero := int64(2), int64(0)
+	in := Input{Question: "Fill once?", Limits: "fixture", Steps: []Step{
+		{Name: "Seed", SQL: "SELECT 1", Check: "SELECT 1", Expected: "1"},
+		{Name: "Apply", SQL: "UPDATE t SET x=1", Check: "SELECT x FROM t", Expected: "1", ExpectedRows: &two},
+		{Name: "Retry", SQL: "UPDATE t SET x=1", Check: "SELECT x FROM t", Expected: "1", ExpectedRows: &zero},
+	}}
+	in.TrialBinding = Plan{"fill": in}.Binding(batch, "fill")
+	for _, tc := range []struct {
+		name, status, apply, retry, value, want string
+	}{
+		{"pass", "passed", "UPDATE 2", "UPDATE 0", "1", "values match; rows match"},
+		{"redundant write", "failed", "UPDATE 3", "UPDATE 1", "1", "values match; rows mismatch"},
+		{"wrong value", "failed", "UPDATE 2", "UPDATE 0", "2", "values mismatch; rows match"},
+		{"both", "failed", "UPDATE 3", "UPDATE 0", "2", "values mismatch; rows mismatch"},
+		{"other failure", "failed", "UPDATE 2", "UPDATE 0", "1", "run failed elsewhere"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := Result{Input: in, Actual: []string{"1", tc.value, tc.value},
+				CommandTags: map[string]string{"Apply": tc.apply, "Retry": tc.retry}}
+			trials := Trials{"fill": {Result: r, Status: tc.status, Version: "170007"}}
+			var b strings.Builder
+			if err := trials.RenderHandoff(&b, batch); err != nil {
+				t.Fatal(err)
+			}
+			top, _, ok := strings.Cut(b.String(), "## Trial:")
+			if !ok || !strings.Contains(top, tc.want) || !strings.Contains(top, "review/artifacts/review.json") ||
+				!strings.Contains(top, "probes not requested; cost not requested") {
+				t.Fatal(top)
+			}
+			apply := strings.Index(top, "2. Apply: "+tc.apply+" (expected 2)")
+			retry := strings.Index(top, "3. Retry: "+tc.retry+" (expected 0)")
+			if apply < 0 || retry <= apply || strings.Contains(top, "1. Seed:") {
+				t.Fatal(top)
+			}
+			if tc.value == "2" && (strings.Count(top, "value mismatch") != 2 ||
+				strings.Count(top, "Expected \"1\"; observed \"2\"") != 1) {
+				t.Fatal(top)
+			}
+			b.Reset()
+			delete(r.CommandTags, "Retry")
+			if err := trials.RenderHandoff(&b, batch); err == nil || b.Len() > 0 {
+				t.Fatal("partial report for missing retry tag")
+			}
+		})
+	}
+}

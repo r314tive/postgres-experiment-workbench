@@ -60,6 +60,12 @@ func TestLockEvidence(t *testing.T) {
 	if err := Render(&report, r, "failed", "170007"); err != nil || !strings.Contains(report.String(), "pg_blocking_pids(2) = {1}") {
 		t.Fatal(err, report.String())
 	}
+	report.Reset()
+	Trial{Result: r, Status: "failed"}.writeSummary(&report, "contention")
+	if !strings.Contains(report.String(), "probes mismatch") ||
+		!strings.Contains(report.String(), "probe blocked (expected independent) (rolled back)") {
+		t.Fatal(report.String())
+	}
 	control := edge
 	control.Blockers = "{}"
 	control.Outcome = "independent"

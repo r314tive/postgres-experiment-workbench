@@ -99,11 +99,19 @@ Change to the new directory before the following commands.
 
 Use a new output file. Reporting verifies all bundles and recomputes the
 summary; a zero exit means valid evidence, **not** that the SQL passed.
-Comparison also requires identical declarations and SQL. Read the recorded
-verdict. Inspect replay.json (including setup, probes and checks) before
-running it. The export replaces file references with inline SQL; it cannot
-prove local file provenance. With native tools and a trusted installed
-scenario pack, repeat explicitly:
+Read values and affected rows separately. The summary shows every counted
+statement in order, even after a mismatch. A repeat can touch rows while
+leaving values intact, or touch none after the first pass lost data.
+The tags do not identify which rows. Use the trial steps below the summary
+for fixture SQL, predicates and checks. The underlying record is
+`review/artifacts/review.json` inside each embedded trial archive.
+
+Comparison requires identical declarations and SQL. It cannot tell whether
+the plan covers every case. Review changes to the fixture and expectations
+alongside the migration. Inspect replay.json (including setup, probes and
+checks) before running it. The export replaces file references with inline
+SQL; it cannot prove local file provenance. With native tools and a trusted
+installed scenario pack, repeat explicitly:
 
     PGWORKBENCH_ROOT="$PWD/installed" ./pgworkbench review --handoff replay.json
 
