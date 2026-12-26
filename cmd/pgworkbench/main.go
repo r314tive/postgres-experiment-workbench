@@ -3158,31 +3158,21 @@ func runBenchmark(root string, catalog speccatalog.Catalog, args []string) error
 		if err != nil {
 			return fmt.Errorf("resolve pgworkbench executable: %w", err)
 		}
-		dimension := options.Run.SubjectDimension
-		if dimension == "" {
-			dimension = benchmarkab.SubjectPGConfig
-		}
-		nativeBindir := ""
-		if dimension != benchmarkab.SubjectNativeToolchain {
-			nativeBindir, err = resolveCLINativeBindir(options.Run.Runtime, options.Run.SeriesOptions.NativeBindir)
-			if err != nil {
-				return err
-			}
-		}
 		commandStdout := io.Writer(os.Stdout)
 		if options.JSON {
 			commandStdout = os.Stderr
 		}
-		options.Run.SeriesOptions = benchmarkrun.Options{
+		if err := configureBenchmarkABRunRuntime(&options.Run, benchmarkrun.Options{
 			EngineVersion: version,
 			EngineCommit:  commit,
 			PackID:        pack.ID,
 			PackVersion:   pack.Version,
 			PackDigest:    pack.Digest,
 			BinaryPath:    binaryPath,
-			NativeBindir:  nativeBindir,
 			Stdout:        commandStdout,
 			Stderr:        os.Stderr,
+		}); err != nil {
+			return err
 		}
 		options.Run.Stdout = commandStdout
 		options.Run.Stderr = os.Stderr
@@ -4339,6 +4329,24 @@ func configureBenchmarkAARunRuntime(options *benchmarkaa.Options, series benchma
 	options.Runtime = runtimeName
 	series.Runtime = runtimeName
 	series.NativeBindir = nativeBindir
+	options.SeriesOptions = series
+	return nil
+}
+
+func configureBenchmarkABRunRuntime(options *benchmarkab.Options, series benchmarkrun.Options) error {
+	// native_toolchain already requires explicit native mode and one bindir
+	// per arm. Never look up a shared installation for those comparisons.
+	if options.SubjectDimension != benchmarkab.SubjectNativeToolchain {
+		var err error
+		series.Runtime, series.NativeBindir, err = resolveCLIRuntimeAndNativeBindir(options.Runtime, options.SeriesOptions.NativeBindir)
+		if err != nil {
+			return err
+		}
+	} else {
+		series.Runtime = options.Runtime
+		series.NativeBindir = ""
+	}
+	options.Runtime = series.Runtime
 	options.SeriesOptions = series
 	return nil
 }

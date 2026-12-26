@@ -49,7 +49,7 @@ each on a fresh native cluster. The example uses three:
 
 | Trial | What to check |
 | --- | --- |
-| backfill | Two labels filled, ID 3 keeps Custom, ID 4 has no source and stays NULL. Retry affects zero rows. Inspect both WAL windows. |
+| backfill | Two labels filled, IDs 3 and 5 keep their manual labels. ID 4 stays NULL. Retry affects zero rows. Inspect both WAL windows. |
 | contention | Same backfill file, different fixture. The same row blocks; the populated row remains writable. No timing claim. |
 | retention | DELETE removes only ID 1. ID 2 at the cutoff and ID 3 with NULL survive. Retry affects zero rows. No lock claim. |
 
@@ -99,11 +99,19 @@ Change to the new directory before the following commands.
 
 Use a new output file. Reporting verifies all bundles and recomputes the
 summary; a zero exit means valid evidence, **not** that the SQL passed.
-Comparison also requires identical declarations and SQL. Read the recorded
-verdict. Inspect replay.json (including setup, probes and checks) before
-running it. The export replaces file references with inline SQL; it cannot
-prove local file provenance. With native tools and a trusted installed
-scenario pack, repeat explicitly:
+Read values and affected rows separately. The summary shows every counted
+statement in order, even after a mismatch. A repeat can touch rows while
+leaving values intact, or touch none after the first pass lost data.
+The tags do not identify which rows. Use the trial steps below the summary
+for fixture SQL, predicates and checks. The underlying record is
+`review/artifacts/review.json` inside each embedded trial archive.
+
+Comparison requires identical declarations and SQL. It cannot tell whether
+the plan covers every case. Review changes to the fixture and expectations
+alongside the migration. Inspect replay.json (including setup, probes and
+checks) before running it. The export replaces file references with inline
+SQL; it cannot prove local file provenance. With native tools and a trusted
+installed scenario pack, repeat explicitly:
 
     PGWORKBENCH_ROOT="$PWD/installed" ./pgworkbench review --handoff replay.json
 
@@ -120,9 +128,9 @@ For backfill, change the predicate to `WHERE label IS NULL`. ID 4 has no
 source, so PostgreSQL writes a NULL over a NULL. The values still match,
 but the command tags are `UPDATE 3` and `UPDATE 1`. Try
 `WHERE label IS DISTINCT FROM lower(raw)` instead: the retry affects zero
-rows, but the first pass overwrites Custom. Both should yield a complete
-failed handoff. Record setup minutes, steps requiring
-help, questions for the author, mistaken conclusions and the two verdicts.
+rows, but the first pass overwrites Custom and erases Manual on ID 5.
+Both should yield a complete failed handoff. Record setup minutes, steps
+requiring help, questions for the author and mistaken conclusions.
 Keep that feedback separate from automated replay results.
 
 ## Check the migration in a PR (macOS)

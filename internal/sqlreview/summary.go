@@ -15,6 +15,85 @@ func (t Trials) Status() string {
 	return "passed"
 }
 
+func checkLabel(requested, mismatch bool) string {
+	switch {
+	case !requested:
+		return "not requested"
+	case mismatch:
+		return "mismatch"
+	default:
+		return "match"
+	}
+}
+
+// Show counted statements in execution order, even after the first mismatch.
+// Step names belong to the plan; a second statement need not be a retry.
+func (v Trial) writeSummary(b *strings.Builder, id string) {
+	r := v.Result
+	var rowsDiffer, locksDiffer bool
+	var steps strings.Builder
+	firstValue := -1
+	for i, s := range r.Input.Steps {
+		diff := s.Expected != r.Actual[i]
+		if s.ExpectedRows == nil && !diff {
+			continue
+		}
+		fmt.Fprintf(&steps, "    %d. %s:", i+1, s.Name)
+		if s.ExpectedRows != nil {
+			tag := r.CommandTags[s.Name]
+			n, _ := s.rowCount(tag) // Verify checked the tag.
+			fmt.Fprintf(&steps, " %s (expected %d)", tag, *s.ExpectedRows)
+			if n != *s.ExpectedRows {
+				rowsDiffer = true
+			}
+		}
+		if s.ExpectLock != "" {
+			outcome := r.Locks[s.Name].Outcome
+			fmt.Fprintf(&steps, "; probe %s", outcome)
+			if outcome != s.ExpectLock {
+				fmt.Fprintf(&steps, " (expected %s)", s.ExpectLock)
+				locksDiffer = true
+			}
+			steps.WriteString(" (rolled back)")
+		}
+		if diff {
+			if firstValue < 0 {
+				firstValue = i
+			}
+			if s.ExpectedRows != nil {
+				steps.WriteByte(';')
+			}
+			steps.WriteString(" value mismatch")
+		}
+		steps.WriteByte('\n')
+	}
+	cost := "not requested"
+	if len(r.Costs) > 0 {
+		cost = "observed (client time, cluster WAL)"
+	}
+	fmt.Fprintf(b, "**%s (%s)**: values %s; rows %s; probes %s; cost %s\n\n", id, v.Status,
+		checkLabel(true, firstValue >= 0), checkLabel(len(r.CommandTags) > 0, rowsDiffer),
+		checkLabel(len(r.Locks) > 0, locksDiffer), cost)
+	fmt.Fprintf(b, "    %s\n", r.Input.Question)
+	b.WriteString(steps.String())
+	if firstValue >= 0 {
+		fmt.Fprintf(b, "    Step %d: Expected %q; observed %q.\n", firstValue+1, r.Input.Steps[firstValue].Expected, r.Actual[firstValue])
+	}
+	fmt.Fprintf(b, "    Limits: %s\n\n", r.Input.Limits)
+	if v.Status == "failed" {
+		switch {
+		case firstValue >= 0:
+			b.WriteString("Next: compare the first differing value with the fixture and SQL predicate.\n\n")
+		case rowsDiffer:
+			b.WriteString("Next: check which rows match the write predicate at each step.\n\n")
+		case locksDiffer:
+			b.WriteString("Next: check both predicates and the recorded blocking edge.\n\n")
+		default:
+			b.WriteString("Checks matched but the run failed elsewhere. Next: inspect the run verdict and log.\n\n")
+		}
+	}
+}
+
 // RenderHandoff only reports verified runs. Missing evidence is an error,
 // not a trial with an inferred negative observation.
 func (t Trials) RenderHandoff(w io.Writer, batch string) error {
@@ -24,74 +103,22 @@ func (t Trials) RenderHandoff(w io.Writer, batch string) error {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# SQL change review: %s\n\n", t.Status())
-	for _, id := range p.IDs() {
-		v := t[id]
-		if v.Status != "failed" {
-			continue
-		}
-		r := v.Result
-		fmt.Fprintf(&b, "## %s failed\n\n", id)
-		found := false
-		for i, s := range r.Input.Steps {
-			if r.stepMatches(i) {
-				continue
+	b.WriteString("Only declared checks on separate disposable clusters. No deployment approval.\n")
+	b.WriteString("Source: `review/artifacts/review.json` inside each trial archive in `handoff.json`.\n")
+	b.WriteString("See trial steps below for setup, SQL and any file digests.\n\n")
+	ids := p.IDs()
+	for _, status := range []string{"failed", "passed"} {
+		for _, id := range ids {
+			if t[id].Status == status {
+				t[id].writeSummary(&b, id)
 			}
-			found = true
-			fmt.Fprintf(&b, "    Step %d: %s\n", i+1, s.Name)
-			next := "Check the fixture and the SQL predicate against the expected result."
-			if s.Expected != r.Actual[i] {
-				fmt.Fprintf(&b, "    Expected %q; observed %q.\n", s.Expected, r.Actual[i])
-			}
-			if s.ExpectedRows != nil {
-				rows, _ := s.rowCount(r.CommandTags[s.Name])
-				if rows != *s.ExpectedRows {
-					fmt.Fprintf(&b, "    Expected %d affected rows; observed %s.\n", *s.ExpectedRows, r.CommandTags[s.Name])
-					next = "Check which rows still match the write predicate, including on retry."
-				}
-			}
-			if s.ExpectLock != "" && s.ExpectLock != r.Locks[s.Name].Outcome {
-				l := r.Locks[s.Name]
-				fmt.Fprintf(&b, "    Expected %s; observed %s (probe %d, blockers %s).\n", s.ExpectLock, l.Outcome, l.Probe, l.Blockers)
-				next = "Check both predicates and the recorded blocking edge before changing the schedule."
-			}
-			fmt.Fprintf(&b, "    Limits: %s\n    Next: %s\n\n", r.Input.Limits, next)
-			break
-		}
-		if !found {
-			b.WriteString("Checks matched but the run failed elsewhere. Inspect the run verdict and log.\n\n")
 		}
 	}
-	b.WriteString("Each trial used a separate disposable cluster. No deployment approval.\n\n")
 	if t.Status() == "passed" {
 		b.WriteString("Next: compare the local plan and SQL, then inspect the exported input before replay.\n\n")
 	}
-	for _, id := range p.IDs() {
-		r := t[id].Result
-		state, lock, cost := "match", "not requested", "not requested"
-		for i, s := range r.Input.Steps {
-			if s.Expected != r.Actual[i] {
-				state = "mismatch"
-			}
-			if s.ExpectedRows != nil {
-				rows, _ := s.rowCount(r.CommandTags[s.Name])
-				if rows != *s.ExpectedRows {
-					state = "mismatch"
-				}
-			}
-			if s.ExpectLock != "" && lock != "mismatch" {
-				lock = "match"
-				if s.ExpectLock != r.Locks[s.Name].Outcome {
-					lock = "mismatch"
-				}
-			}
-			if s.MeasureCost {
-				cost = "observed"
-			}
-		}
-		fmt.Fprintf(&b, "- %s (%s): correctness %s; concurrency %s; cost %s.\n", id, t[id].Status, state, lock, cost)
-	}
-	fmt.Fprintf(&b, "\nBatch: %s\n", batch)
-	for _, id := range p.IDs() {
+	fmt.Fprintf(&b, "Batch: %s\n", batch)
+	for _, id := range ids {
 		fmt.Fprintf(&b, "\n## Trial: %s\n\n", id)
 		v := t[id]
 		if err := Render(&b, v.Result, v.Status, v.Version); err != nil {
