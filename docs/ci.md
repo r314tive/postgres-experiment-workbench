@@ -76,8 +76,8 @@ This also tests tampered archives with Go. From the root of an unpacked
 macOS build, run `bash tests/handoff_live.sh --archive`. This uses the
 packaged binary with Go and Git absent from PATH. Both modes run fifteen
 disposable clusters sequentially and retain their work under `generated/`.
-Rechecking a published 0.1.x or 0.2.0–0.2.6 archive exercises the earlier
-runtime checks only. These versions predate handoff.
+Published archives through 0.2.6 predate SQL handoff. Rechecking them
+runs only the earlier runtime checks.
 
 PR compatibility artifacts expire after three days. Main, manual and release
 compatibility runs and release aggregate evidence retain the 90-day window.
