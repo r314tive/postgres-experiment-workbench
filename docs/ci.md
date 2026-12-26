@@ -64,6 +64,14 @@ major-pinned PostgreSQL 16 package and assert both host architecture and the
 observed run-manifest fingerprint. Every job uploads its identity, pack,
 image/version, diagnostics, manifest, and verdict evidence.
 
+On macOS, the source job also runs `bash tests/handoff_live.sh` with the
+candidate binary. It compares the SQL with the plan, replays the verified
+input, rejects modified archives and checks that a redundant backfill fails
+with the expected row counts. The trial workspaces stay on the runner.
+To repeat locally, build `generated/bin/pgworkbench` as in the
+[quick start](../README.md#quick-start) and run the script from the checkout
+root. Allow space for nine disposable clusters under `generated/`.
+
 PR compatibility artifacts expire after three days. Main, manual and release
 compatibility runs and release aggregate evidence retain the 90-day window.
 Before a v1 decision, copy the green candidate run's artifacts into the

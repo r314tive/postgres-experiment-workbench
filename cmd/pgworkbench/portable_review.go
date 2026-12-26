@@ -62,9 +62,13 @@ func portableReview(path string) ([]byte, string, error) {
 var numericVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 var serverNumber = regexp.MustCompile(`^[0-9]{6}$`)
 
+func handoffPlatform(osName, arch string) bool {
+	return osName == "darwin" && (arch == "arm64" || arch == "amd64")
+}
+
 func writeProjection(dir string, m runartifact.Env, v runstate.Verdict, r sqlreview.Result) error {
-	if v.RunID != "review" || v.ExperimentSpecID != sqlreview.ID || r.Input.TrialBinding == "" || m["runtime"] != "native" || m["runtime_os"] != "darwin" ||
-		(m["runtime_arch"] != "arm64" && m["runtime_arch"] != "amd64") || !serverNumber.MatchString(m["postgres_server_version_num"]) ||
+	if v.RunID != "review" || v.ExperimentSpecID != sqlreview.ID || r.Input.TrialBinding == "" || m["runtime"] != "native" ||
+		!handoffPlatform(m["runtime_os"], m["runtime_arch"]) || !serverNumber.MatchString(m["postgres_server_version_num"]) ||
 		m["postgres_server_major"] != m["postgres_server_version_num"][:2] || !evidence.IsDigest(m["pack_digest"]) || !evidence.IsDigest(m["execution_parameters_digest"]) {
 		return fmt.Errorf("unsupported review provenance")
 	}

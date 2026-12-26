@@ -23,6 +23,57 @@ func TestCostSources(t *testing.T) {
 	}
 }
 
+func TestBackfillPreservesManualLabel(t *testing.T) {
+	const dir = "../../examples/review/"
+	plan, err := ReadPlan(dir + "handoff.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]Input{"handoff": plan["backfill"]}
+	for _, file := range []string{"backfill-rows.json", "backfill-cost.json"} {
+		in, err := ReadScenario(dir + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cases[file] = in
+	}
+	for name, in := range cases {
+		t.Run(name, func(t *testing.T) {
+			// A seed of ('Sam','sam') cannot distinguish WHERE label IS NULL
+			// from WHERE label IS DISTINCT FROM lower(raw).
+			if len(in.Steps) != 3 || !strings.Contains(in.Steps[0].SQL, "'Sam','Custom'") || !strings.Contains(in.Steps[0].SQL, "(4,NULL,NULL)") {
+				t.Fatal("need both a manual label and a missing source")
+			}
+			r := Result{
+				Input:       in,
+				Actual:      []string{"1=-,2=-,3=Custom,4=-", "1=ada,2=lin,3=Custom,4=-", "1=ada,2=lin,3=Custom,4=-"},
+				CommandTags: map[string]string{"Apply": "UPDATE 2", "Repeat": "UPDATE 0"},
+			}
+			for i := range in.Steps {
+				if !r.stepMatches(i) {
+					t.Fatalf("rejected expected state at step %d", i+1)
+				}
+			}
+			// WHERE label IS NULL also rewrites the row with no source on retry.
+			r.CommandTags["Repeat"] = "UPDATE 1"
+			if r.stepMatches(2) {
+				t.Fatal("accepted a redundant retry")
+			}
+			r.CommandTags["Repeat"] = "UPDATE 0"
+			// IS DISTINCT FROM lower(raw) writes three rows, then zero.
+			// The retry must still expose the overwritten label.
+			r.CommandTags["Apply"] = "UPDATE 3"
+			if r.stepMatches(1) {
+				t.Fatal("accepted an extra write")
+			}
+			r.Actual[1], r.Actual[2] = "1=ada,2=lin,3=sam,4=-", "1=ada,2=lin,3=sam,4=-"
+			if r.stepMatches(1) || r.stepMatches(2) {
+				t.Fatal("accepted overwritten manual label")
+			}
+		})
+	}
+}
+
 func TestFileSnapshot(t *testing.T) {
 	dir := t.TempDir()
 	scenario := filepath.Join(dir, "case.json")

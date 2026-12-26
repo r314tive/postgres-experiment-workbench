@@ -1,18 +1,18 @@
 {
   "question": "Fill labels once, leaving existing labels intact?",
-  "limits": "Three synthetic rows, no triggers or concurrent writers.",
+  "limits": "Four synthetic rows, no triggers or concurrent writers.",
   "steps": [
     {
-      "name": "Seed two missing labels",
-      "sql": "CREATE TABLE contacts(id int PRIMARY KEY, raw text, label text);\nINSERT INTO contacts VALUES (1,'Ada',NULL),(2,'Lin',NULL),(3,'Sam','sam');",
+      "name": "Seed two fillable labels and one missing source",
+      "sql": "CREATE TABLE contacts(id int PRIMARY KEY, raw text, label text);\nINSERT INTO contacts VALUES (1,'Ada',NULL),(2,'Lin',NULL),(3,'Sam','Custom'),(4,NULL,NULL);",
       "check": "SELECT string_agg(id || '=' || coalesce(label,'-'), ',' ORDER BY id) FROM contacts",
-      "expected": "1=-,2=-,3=sam"
+      "expected": "1=-,2=-,3=Custom,4=-"
     },
     {
       "name": "Apply",
       "sql_file": "migrations/backfill.sql",
       "check": "SELECT string_agg(id || '=' || coalesce(label,'-'), ',' ORDER BY id) FROM contacts",
-      "expected": "1=ada,2=lin,3=sam",
+      "expected": "1=ada,2=lin,3=Custom,4=-",
       "measure_cost": true,
       "expected_rows": 2
     },
@@ -20,7 +20,7 @@
       "name": "Repeat",
       "sql_file": "migrations/backfill.sql",
       "check": "SELECT string_agg(id || '=' || coalesce(label,'-'), ',' ORDER BY id) FROM contacts",
-      "expected": "1=ada,2=lin,3=sam",
+      "expected": "1=ada,2=lin,3=Custom,4=-",
       "measure_cost": true,
       "expected_rows": 0
     }

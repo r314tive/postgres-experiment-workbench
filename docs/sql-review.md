@@ -26,7 +26,10 @@ No directory of application files or connection settings is needed as input.
 
 ## Hand off a change for independent review
 
-From a checkout after building:
+Creating or replaying a handoff requires macOS, even for inline SQL.
+File-backed comparisons also require macOS. The example uses PostgreSQL
+14+ for WAL measurements. Use a source checkout; published v0.1.37
+predates SQL review. From the checkout after building:
 
     generated/bin/pgworkbench review --handoff examples/review/handoff.json
 
@@ -46,11 +49,13 @@ each on a fresh native cluster. The example uses three:
 
 | Trial | What to check |
 | --- | --- |
-| backfill | Two labels filled, manual value intact, zero affected rows on retry. Inspect both WAL windows. |
+| backfill | Two labels filled, ID 3 keeps Custom, ID 4 has no source and stays NULL. Retry affects zero rows. Inspect both WAL windows. |
 | contention | Same backfill file, different fixture. The same row blocks; the populated row remains writable. No timing claim. |
 | retention | DELETE removes only ID 1. ID 2 at the cutoff and ID 3 with NULL survive. Retry affects zero rows. No lock claim. |
 
-Inspect **handoff.json** from the final Archive line before sharing it.
+Only `Handoff archive:` identifies the complete **handoff.json**. Inspect it
+before sharing. Never send a `Private trial archive:` file, even if the run
+stopped before printing the final summary.
 It lives in the first workspace, alongside handoff.md. Keep it byte-for-byte.
 New v2 handoffs contain verified, reduced run bundles (4 MiB each maximum)
 encoded in JSON. The local review.tar.gz and logs are private. The shared
@@ -111,8 +116,12 @@ Copy the plan and its migrations directory. Keep only the retention trial,
 adapt the cutoff, fixture, SQL and expected IDs to a new synthetic case.
 Try an inclusive boundary as a negative control, then restore strict
 comparison. Can a reviewer identify the missing row from the report alone?
-For backfill, try updating IDs 1 and 2 even when populated; unchanged final
-labels must not mask a nonzero retry. Record setup minutes, steps requiring
+For backfill, change the predicate to `WHERE label IS NULL`. ID 4 has no
+source, so PostgreSQL writes a NULL over a NULL. The values still match,
+but the command tags are `UPDATE 3` and `UPDATE 1`. Try
+`WHERE label IS DISTINCT FROM lower(raw)` instead: the retry affects zero
+rows, but the first pass overwrites Custom. Both should yield a complete
+failed handoff. Record setup minutes, steps requiring
 help, questions for the author, mistaken conclusions and the two verdicts.
 Keep that feedback separate from automated replay results.
 
@@ -155,7 +164,9 @@ alone cannot distinguish that from a no-op. Run these examples on macOS:
 
 The [backfill](../examples/review/backfill-rows.json) expects two rows on
 the first UPDATE and zero on retry. In a copy of the example, change
-`WHERE label IS NULL` to `WHERE id < 3` in migrations/backfill.sql.
+`WHERE raw IS NOT NULL AND label IS NULL` to `WHERE id < 3` in migrations/backfill.sql.
+Use this mutation only with backfill-rows.json. The contention trial in the
+full plan needs a single-row UPDATE and would stop before observing a lock.
 The labels still match, but the retry fails with `UPDATE 2` instead of
 `UPDATE 0`. The [DELETE](../examples/review/purge-rows.json) expects
 `DELETE 2`, then `DELETE 0`.
@@ -186,7 +197,10 @@ the second probe to target account 1 but keep its independent expectation.
 
 Add `probe_sql` and `expect_lock` to an UPDATE step with `expected_rows: 1`.
 Both statements must be trusted, plain single-row UPDATEs subject to the
-counted-statement restrictions above. The holder runs the migration once
+counted-statement restrictions above. Both must finish with `UPDATE 1`.
+A conditional probe that waits and then updates zero rows after rechecking
+its predicate is outside this protocol; the observation is unavailable.
+The holder runs the migration once
 inside an explicit transaction. A second session attempts the probe.
 A third polls PostgreSQL for the two recorded PIDs:
 
