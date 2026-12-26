@@ -41,12 +41,17 @@ func TestBackfillPreservesManualLabel(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			// A seed of ('Sam','sam') cannot distinguish WHERE label IS NULL
 			// from WHERE label IS DISTINCT FROM lower(raw).
-			if len(in.Steps) != 3 || !strings.Contains(in.Steps[0].SQL, "'Sam','Custom'") || !strings.Contains(in.Steps[0].SQL, "(4,NULL,NULL)") {
-				t.Fatal("need both a manual label and a missing source")
+			if len(in.Steps) != 3 {
+				t.Fatal("expected seed, apply and repeat")
+			}
+			for _, row := range []string{"'Sam','Custom'", "(4,NULL,NULL)", "(5,NULL,'Manual')"} {
+				if !strings.Contains(in.Steps[0].SQL, row) {
+					t.Fatalf("missing seed case %s", row)
+				}
 			}
 			r := Result{
 				Input:       in,
-				Actual:      []string{"1=-,2=-,3=Custom,4=-", "1=ada,2=lin,3=Custom,4=-", "1=ada,2=lin,3=Custom,4=-"},
+				Actual:      []string{"1=-,2=-,3=Custom,4=-,5=Manual", "1=ada,2=lin,3=Custom,4=-,5=Manual", "1=ada,2=lin,3=Custom,4=-,5=Manual"},
 				CommandTags: map[string]string{"Apply": "UPDATE 2", "Repeat": "UPDATE 0"},
 			}
 			for i := range in.Steps {
@@ -60,13 +65,13 @@ func TestBackfillPreservesManualLabel(t *testing.T) {
 				t.Fatal("accepted a redundant retry")
 			}
 			r.CommandTags["Repeat"] = "UPDATE 0"
-			// IS DISTINCT FROM lower(raw) writes three rows, then zero.
+			// IS DISTINCT FROM lower(raw) writes four rows, then zero.
 			// The retry must still expose the overwritten label.
-			r.CommandTags["Apply"] = "UPDATE 3"
+			r.CommandTags["Apply"] = "UPDATE 4"
 			if r.stepMatches(1) {
 				t.Fatal("accepted an extra write")
 			}
-			r.Actual[1], r.Actual[2] = "1=ada,2=lin,3=sam,4=-", "1=ada,2=lin,3=sam,4=-"
+			r.Actual[1], r.Actual[2] = "1=ada,2=lin,3=sam,4=-,5=-", "1=ada,2=lin,3=sam,4=-,5=-"
 			if r.stepMatches(1) || r.stepMatches(2) {
 				t.Fatal("accepted overwritten manual label")
 			}

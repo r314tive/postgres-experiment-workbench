@@ -25,7 +25,7 @@ runs three trials, each on a fresh cluster:
 
 | Trial | Expected result |
 | --- | --- |
-| Backfill | Two rows updated, `Custom` preserved, missing source skipped, zero rows updated on retry. |
+| Backfill | Two rows updated, both manual labels preserved, zero rows updated on retry. |
 | Competing writer | Waits on the same row, proceeds on a different row. |
 | Retention | Deletes one row. The cutoff date and NULL survive both attempts. |
 
@@ -33,7 +33,7 @@ The report includes elapsed time and the cluster-wide WAL delta for each write.
 These observations describe this fixture, not the cost on a production table.
 
 Try changing the [backfill](examples/review/migrations/backfill.sql) predicate
-in a copy of the example to `WHERE label IS NULL`. The last row has no
+in a copy of the example to `WHERE label IS NULL`. Row 4 has no
 source value, so the retry writes NULL over NULL. The values still match,
 but the command tags are `UPDATE 3` and `UPDATE 1`. Look for `Handoff: failed`.
 
