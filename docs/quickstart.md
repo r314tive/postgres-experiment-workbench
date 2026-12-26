@@ -1,5 +1,8 @@
 # First experiment: plan, run, verify, and stop
 
+Here to review a migration? Start with [SQL review](sql-review.md).
+For a first look at the runtime itself, continue below.
+
 This walkthrough runs one disposable `smoke` experiment, checks its recorded
 result, and verifies a portable bundle. It is a correctness smoke, not a
 performance benchmark or qualification of your host. It does not attach to an

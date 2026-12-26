@@ -4,11 +4,34 @@ Run examples from the checkout root. Choose a section rather than running
 every block: some commands reset fixtures or start services. For a first
 run, see [SQL review](sql-review.md) or the [smoke test](try-workbench.md).
 
+- [SQL change review](#sql-change-review)
 - [Benchmarks](#benchmarks) and [profiles](#profiles)
 - [Workloads](#workloads), [utility tests](#utility-tests) and [topologies](#topologies)
 - [Experiments](#experiments), [datasets](#datasets) and [metrics](#metrics)
 - [Failure scanning](#failure-scanning) and [logs](#logs)
 - [Go CLI](#go-cli), [CI](#ci) and [release snapshots](#release-snapshot)
+
+## SQL change review
+
+From a trusted Git checkout on macOS, with the
+[review prerequisites](../README.md#quick-start):
+
+```sh
+make pgworkbench
+generated/bin/pgworkbench review --handoff examples/review/handoff.json
+```
+
+The example JSON is the plan. Save the output named by `Handoff archive:`
+as `generated/received.json` for these offline commands:
+
+```sh
+generated/bin/pgworkbench report review --handoff generated/received.json
+generated/bin/pgworkbench report review --handoff generated/received.json --compare examples/review/handoff.json
+```
+
+The first reads the report. The second compares declarations and SQL,
+not whether the change met its objectives. Check the recorded verdict.
+See [what happens when the expectations also change](sql-review.md#the-fifth-row).
 
 ## Benchmarks
 
