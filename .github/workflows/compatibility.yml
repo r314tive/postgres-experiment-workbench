@@ -941,9 +941,17 @@ jobs:
         run: cd "$WORKBENCH_ROOT" && PGWORKBENCH_RUNTIME=native ./scripts/runtime.sh down single
 
       - name: Exercise SQL handoff and replay on macOS
-        if: inputs.release_tag == ''
         shell: bash
-        run: bash tests/handoff_live.sh
+        run: |
+          set -euo pipefail
+          cd "$WORKBENCH_ROOT"
+          if [[ "$QUALIFICATION_MODE" == source ]]; then
+            bash tests/handoff_live.sh
+          elif [[ "$QUALIFICATION_MODE" == published && "$QUALIFIED_CANDIDATE_VERSION" =~ ^0\.(1\.[0-9]+|2\.[0-6])$ ]]; then
+            echo "Published $QUALIFIED_CANDIDATE_VERSION predates SQL handoff; no handoff result."
+          else
+            bash tests/handoff_live.sh --archive
+          fi
 
       - name: Upload exact-cell evidence
         if: always()
