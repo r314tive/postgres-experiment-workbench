@@ -311,6 +311,25 @@ func TestRemoteRecordTLSAuthenticatesRootsAndHostname(t *testing.T) {
 	}
 }
 
+type cancelAtEOF struct {
+	cancel context.CancelFunc
+}
+
+func (r cancelAtEOF) Read(p []byte) (int, error) {
+	r.cancel()
+	return copy(p, "{"), io.EOF
+}
+
+func TestRemoteRecordCanceledAtEOF(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	got, err := readRemoteRecordBody(ctx, cancelAtEOF{cancel}, -1)
+	if got != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("bytes=%d err=%v, want no bytes and context.Canceled", len(got), err)
+	}
+}
+
 func TestRemoteRecordCancellationAndDeadlines(t *testing.T) {
 	for _, stage := range []string{"lookup", "dial", "headers", "body"} {
 		t.Run(stage, func(t *testing.T) {

@@ -107,17 +107,22 @@ func fetchRemoteRecord(ctx context.Context, reference, allowedOrigin string, dep
 	if len(encodings) > 1 || len(encodings) == 1 && !strings.EqualFold(strings.TrimSpace(encodings[0]), "identity") {
 		return nil, errors.New("remote record response content encoding is not permitted")
 	}
-	if response.ContentLength > maxGateRecordBytes {
+	return readRemoteRecordBody(ctx, response.Body, response.ContentLength)
+}
+
+func readRemoteRecordBody(ctx context.Context, body io.Reader, contentLength int64) ([]byte, error) {
+	if contentLength > maxGateRecordBytes {
 		return nil, errors.New("remote record response exceeds the 64 KiB limit")
 	}
-	content, err := io.ReadAll(io.LimitReader(response.Body, maxGateRecordBytes+1))
-	if err != nil {
+	content, err := io.ReadAll(io.LimitReader(body, maxGateRecordBytes+1))
+	// A canceled request can still end in a clean EOF, which ReadAll treats as success.
+	if err != nil || ctx.Err() != nil {
 		return nil, safeRemoteFetchError(ctx, err)
 	}
 	if len(content) > maxGateRecordBytes {
 		return nil, errors.New("remote record response exceeds the 64 KiB limit")
 	}
-	if response.ContentLength >= 0 && int64(len(content)) != response.ContentLength {
+	if contentLength >= 0 && int64(len(content)) != contentLength {
 		return nil, errors.New("remote record response length does not match its content length")
 	}
 	if len(content) == 0 {
