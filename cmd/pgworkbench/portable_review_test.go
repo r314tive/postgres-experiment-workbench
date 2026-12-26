@@ -15,14 +15,12 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/sqlreview"
 )
 
-func TestPortableReview(t *testing.T) {
-	base := t.TempDir()
-	dir := filepath.Join(base, "review")
-	const marker = "private-host-user-canary"
+const privateReviewMarker = "private-host-user-canary"
+
+func writeReviewRun(t *testing.T, dir string, in sqlreview.Input) {
+	t.Helper()
+	const marker = privateReviewMarker
 	const stamp = "2026-01-01T10:11:12Z"
-	in := sqlreview.Input{Question: "Q", Limits: "synthetic", Steps: []sqlreview.Step{{Name: "Fixture", SQL: "SELECT 42", Expected: "42", Check: "SELECT 42"}}}
-	batch := evidence.DigestBytes([]byte("batch"))
-	in.TrialBinding = sqlreview.Plan{"fixture": in}.Binding(batch, "fixture")
 	r := sqlreview.Result{Input: in, Actual: []string{"42"}}
 	spec := in.Spec()
 	m := runstate.Manifest{RunID: "review", StartedAt: stamp, ExperimentSpec: "/private/" + marker, ExperimentSpecID: sqlreview.ID, ExperimentSpecRef: "experiments/review.env", ExperimentSpecDigest: evidence.DigestBytes(spec),
@@ -44,6 +42,16 @@ func TestPortableReview(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestPortableReview(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "review")
+	const marker = privateReviewMarker
+	in := sqlreview.Input{Question: "Q", Limits: "synthetic", Steps: []sqlreview.Step{{Name: "Fixture", SQL: "SELECT 42", Expected: "42", Check: "SELECT 42"}}}
+	batch := evidence.DigestBytes([]byte("batch"))
+	in.TrialBinding = sqlreview.Plan{"fixture": in}.Binding(batch, "fixture")
+	writeReviewRun(t, dir, in)
 	src := filepath.Join(base, "local.tar.gz")
 	if _, err := runbundle.Create(base, dir, src); err != nil {
 		t.Fatal(err)

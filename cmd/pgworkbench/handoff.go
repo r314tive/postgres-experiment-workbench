@@ -35,7 +35,7 @@ const (
 	handoffFormat       = "pgworkbench-review-handoff-v2"
 )
 
-func runHandoff(root, path string) error {
+func runHandoff(root, path string, runTrial func(string, sqlreview.Input, reviewFinish) error) error {
 	p, err := sqlreview.ReadPlan(path)
 	if err != nil {
 		return err
@@ -73,7 +73,7 @@ func runHandoff(root, path string) error {
 			failed = status == "failed"
 			return nil
 		}
-		err := runReviewInput(root, in, finish)
+		err := runTrial(root, in, finish)
 		if err != nil && !failed {
 			return fmt.Errorf("%s unavailable; no complete handoff: %w", id, err)
 		}
@@ -97,7 +97,7 @@ func runHandoff(root, path string) error {
 	if err := diagnosticFile(report, func(w io.Writer) error { return checked.RenderHandoff(w, h.Batch) }); err != nil {
 		return err
 	}
-	fmt.Printf("Handoff: %s\nSummary: %s\nArchive: %s\n", h.Status, report, archive)
+	fmt.Printf("Handoff: %s\nSummary: %s\nHandoff archive: %s\n", h.Status, report, archive)
 	if h.Status != "passed" {
 		return fmt.Errorf("one or more review trials failed")
 	}

@@ -4,6 +4,18 @@
 
 ### Added
 
+- Rehearse a SQL migration on disposable PostgreSQL clusters. Check committed
+  results, affected rows on retry, competing writers, elapsed time and WAL.
+  On macOS, `review --handoff` groups the trials into one archive for offline
+  inspection, comparison with local SQL and replay.
+- Added relocatable release-evidence bundles with deterministic archives.
+  Verification checks the revision chain, inventory, identity, paths, modes,
+  and file contents.
+- Added one record covering tag rules, bypass review, and immutable releases.
+  Attaching it updates all three states together. Before publishing, the
+  workflow binds the record to the source artifacts and draft candidate, then
+  checks the live controls again. This records what the workflow observed; it
+  does not authorize publication.
 - Added `make try` for a disposable PostgreSQL smoke run with shutdown, a
   Markdown report and a verified archive.
 - Added offline `--archive` verification for runs, benchmark studies, release
@@ -29,29 +41,13 @@
 - Added independent statistical reference values, reproducible coverage/power
   checks and order-effect counterexamples, and retained v1 bundle fixtures.
   This is local method evidence, not M2.1 Linux acceptance or study execution.
-
-## [0.2.7] - 2026-08-19
-
-### Added
-
-- Added relocatable release-evidence bundles with deterministic archives.
-  Verification checks the revision chain, inventory, identity, paths, modes,
-  and file contents.
-- Added one record covering tag rules, bypass review, and immutable releases.
-  Attaching it updates all three states together. Before publishing, the
-  workflow binds the record to the source artifacts and draft candidate, then
-  checks the live controls again. This records what the workflow observed; it
-  does not authorize publication.
-
-### Fixed
-
 - Removed fixed Docker container names. Concurrent checkouts now use separate
   Compose projects and published ports. The release runbook assigns the ports
   and validates the resulting project.
 - Benchmark and operation runners now preserve their assigned ports when they
   start child runs. Operation evidence binds one six-port snapshot to every
   linked run, and PgBouncer benchmarks reject an endpoint already in use.
-  v0.2.7 still reads v1 run manifests and benchmark series; direct PostgreSQL
+  The candidate still reads v1 run manifests and benchmark series; direct PostgreSQL
   benchmarks emit v1, while PgBouncer and operation benchmarks emit v2.
 
 ## [0.2.6] - 2026-08-18

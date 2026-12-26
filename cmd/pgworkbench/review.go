@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidencearchive"
@@ -18,13 +19,17 @@ import (
 
 func runReview(root string, args []string) error {
 	if len(args) == 2 && args[0] == "--handoff" {
-		return runHandoff(root, args[1])
+		if !handoffPlatform(runtime.GOOS, runtime.GOARCH) {
+			return fmt.Errorf("creating a review handoff requires macOS (arm64 or amd64)")
+		}
+		return runHandoff(root, args[1], runReviewInput)
 	}
-	if len(args) != 1 {
-		return fmt.Errorf("usage: pgworkbench review <review.json>")
+	const usage = "pgworkbench review <review.json> | pgworkbench review --handoff <plan.json> (macOS)"
+	if len(args) != 1 || args[0] == "--handoff" {
+		return fmt.Errorf("usage: %s", usage)
 	}
 	if args[0] == "--help" {
-		fmt.Println("pgworkbench review <review.json> | --handoff <plan.json>\nOnly run trusted SQL. The archive includes every step, check and result. Never include secrets.")
+		fmt.Println(usage + "\nOnly run trusted SQL. The archive includes every step, check and result. Never include secrets.")
 		return nil
 	}
 	in, err := sqlreview.ReadScenario(args[0])
@@ -34,7 +39,9 @@ func runReview(root string, args []string) error {
 	return runReviewInput(root, in, finishReview)
 }
 
-func runReviewInput(root string, in sqlreview.Input, finish func(string, experimentrun.Result, bool) error) error {
+type reviewFinish func(string, experimentrun.Result, bool) error
+
+func runReviewInput(root string, in sqlreview.Input, finish reviewFinish) error {
 	data, err := json.Marshal(in)
 	if err != nil {
 		return err
@@ -124,6 +131,10 @@ func finishReview(workspace string, run experimentrun.Result, _ bool) error {
 	if err := diagnosticFile(report, func(w io.Writer) error { return sqlreview.Render(w, r, status, serverVersion) }); err != nil {
 		return err
 	}
-	fmt.Printf("Review: %s\nReport: %s\nArchive: %s\n", status, report, archive)
+	label := "Archive"
+	if r.Input.TrialBinding != "" {
+		label = "Private trial archive"
+	}
+	fmt.Printf("Review: %s\nReport: %s\n%s: %s\n", status, report, label, archive)
 	return nil
 }

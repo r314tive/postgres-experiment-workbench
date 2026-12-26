@@ -940,6 +940,11 @@ jobs:
         shell: bash
         run: cd "$WORKBENCH_ROOT" && PGWORKBENCH_RUNTIME=native ./scripts/runtime.sh down single
 
+      - name: Exercise SQL handoff and replay on macOS
+        if: inputs.release_tag == ''
+        shell: bash
+        run: bash tests/handoff_live.sh
+
       - name: Upload exact-cell evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
