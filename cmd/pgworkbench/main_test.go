@@ -19,6 +19,7 @@ import (
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkab"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkexternal"
+	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkrun"
 	"github.com/r314tive/postgres-experiment-workbench/internal/experimentrun"
 	"github.com/r314tive/postgres-experiment-workbench/internal/releaseassets"
 	"github.com/r314tive/postgres-experiment-workbench/internal/releaseevidence"
@@ -1600,7 +1601,59 @@ func TestParseBenchmarkABRunArgsRejectsUnsafeOrAmbiguousOptions(t *testing.T) {
 	}
 }
 
+func TestConfigureBenchmarkABRunRuntime(t *testing.T) {
+	dir := t.TempDir()
+	canonical, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PGWORKBENCH_NATIVE_BINDIR", dir)
+	for _, tc := range []struct {
+		name, env string
+		flags     []string
+		runtime   string
+		bindir    string
+		wantErr   string
+	}{
+		{"default", "", nil, "docker", "", ""},
+		{"env only", "native", nil, "native", canonical, ""},
+		{"explicit Docker", "native", []string{"--runtime", "docker"}, "docker", "", ""},
+		{"explicit native", "docker", []string{"--runtime", "native"}, "native", canonical, ""},
+		{"invalid env", "remote", nil, "", "", "unsupported runtime"},
+		{"bindir with Docker", "docker", []string{"--native-bindir", dir}, "", "", "requires --runtime native"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("PGWORKBENCH_RUNTIME", tc.env)
+			opts, _, err := parseBenchmarkABRunArgs(append(tc.flags, "pgbench/default", "pgbench/tuned"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = configureBenchmarkABRunRuntime(&opts.Run, benchmarkrun.Options{EngineVersion: "test"})
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("got %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			series := opts.Run.SeriesOptions
+			if opts.Run.Runtime != tc.runtime || series.Runtime != tc.runtime || series.NativeBindir != tc.bindir || series.EngineVersion != "test" {
+				t.Fatalf("run=%q series=%q bindir=%q engine=%q", opts.Run.Runtime, series.Runtime, series.NativeBindir, series.EngineVersion)
+			}
+		})
+	}
+}
+
 func TestParseBenchmarkABRunArgsBindsNativeToolchains(t *testing.T) {
+	t.Setenv("PGWORKBENCH_RUNTIME", "native")
+	t.Setenv("PGWORKBENCH_NATIVE_BINDIR", filepath.Join(t.TempDir(), "missing"))
+	if _, _, err := parseBenchmarkABRunArgs([]string{
+		"--subject-dimension", "native_toolchain", "--baseline-native-bindir", "/a", "--candidate-native-bindir", "/b",
+	}); err == nil || !strings.Contains(err.Error(), "requires --runtime native") {
+		t.Fatalf("expected explicit runtime requirement, got %v", err)
+	}
 	options, inputs, err := parseBenchmarkABRunArgs([]string{
 		"--runtime", "native", "--subject-dimension", "native_toolchain",
 		"--baseline-native-bindir", "/opt/postgres-a/bin",
@@ -1609,6 +1662,12 @@ func TestParseBenchmarkABRunArgsBindsNativeToolchains(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := configureBenchmarkABRunRuntime(&options.Run, benchmarkrun.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if options.Run.SeriesOptions.Runtime != "native" || options.Run.SeriesOptions.NativeBindir != "" {
+		t.Fatal("native toolchain must use only the two arm-specific bindirs")
 	}
 	if options.Run.SubjectDimension != benchmarkab.SubjectNativeToolchain || options.Run.BaselineNativeBindir != "/opt/postgres-a/bin" || options.Run.CandidateNativeBindir != "/opt/postgres-b/bin" {
 		t.Fatalf("native toolchain options were not bound: %#v", options.Run)
