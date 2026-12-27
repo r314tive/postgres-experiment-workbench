@@ -78,7 +78,9 @@ generated/bin/pgworkbench report review --handoff generated/received.json
 generated/bin/pgworkbench report review --handoff generated/received.json --compare examples/review/handoff.json
 ```
 
-A match means the files agree with the archive. Check the verdict separately.
+A match means the files agree with the archive. Even if the run passed,
+look for `5=Manual` next to **both** updates. The verdict uses the author's
+expected answers. You can [replay the same SQL with yours](docs/sql-review.md#replay-on-macos).
 If the author changed the SQL **and** the expected answer, [try the new SQL
 with the old question](docs/sql-review.md#the-fifth-row).
 

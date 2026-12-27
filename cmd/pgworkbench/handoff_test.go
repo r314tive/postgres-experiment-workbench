@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -62,16 +64,63 @@ func TestHandoffArchiveLabels(t *testing.T) {
 				t.Fatalf("unexpected trial output (%v): %s", err, out)
 			}
 			if tc.interrupt {
-				if !errors.Is(err, interrupted) || strings.Contains(out, "\nHandoff:") || strings.Contains(out, "Handoff archive:") {
+				if !errors.Is(err, interrupted) || strings.Contains(out, "\nHandoff:") || strings.Contains(out, "Handoff archive:") || strings.Contains(out, "Recorded verdict:") {
 					t.Fatalf("incomplete handoff (%v): %s", err, out)
 				}
 				return
 			}
 			if err != nil || strings.Count(out, "Private trial archive:") != 2 || strings.Count(out, "Handoff archive:") != 1 ||
+				!strings.Contains(out, "Handoff: verified\nRecorded verdict: passed\n") ||
 				!strings.HasSuffix(out, "Handoff archive: "+filepath.Join(first, "handoff.json")+"\n") {
 				t.Fatalf("complete handoff (%v): %s", err, out)
 			}
+			archive := filepath.Join(first, "handoff.json")
+			out, err = studyCLICapture(t, func() error { return reportHandoff([]string{archive, "--compare", path}) })
+			if err != nil || !strings.Contains(out, "Handoff: verified\nDeclarations and SQL: match\nRecorded verdict: passed\n") {
+				t.Fatal(err, out)
+			}
+			out, err = studyCLICapture(t, func() error { return reportHandoff([]string{archive, "--input"}) })
+			if err != nil || !json.Valid([]byte(out)) || strings.Count(out, "\n        \"expected\": \"42\"") != 2 || strings.Contains(out, "trial_binding") {
+				t.Fatal(err, out)
+			}
 		})
+	}
+}
+
+func TestReplayPlanRoundTrip(t *testing.T) {
+	const sql = "DELETE FROM t WHERE x > 2 AND y < 5 AND z & 1 = 0;\n"
+	step := sqlreview.Step{Name: "Apply", SQL: sql, Check: "SELECT 1", Expected: "1",
+		Source: &sqlreview.Source{File: "prune.sql", Digest: evidence.DigestBytes([]byte(sql))}}
+	in := sqlreview.Input{Question: "Which rows?", Limits: "fixture", Steps: []sqlreview.Step{step}}
+	for _, nearLimit := range []bool{false, true} {
+		if nearLimit {
+			for i := 1; i < 9; i++ {
+				in.Steps = append(in.Steps, sqlreview.Step{
+					Name: fmt.Sprintf("Step %d", i), SQL: strings.Repeat("x", 32000), Check: "SELECT 1", Expected: "1",
+				})
+			}
+			data, _ := json.Marshal(in)
+			in.Steps[8].Check += strings.Repeat(" ", sqlreview.MaxInput-len(data)-128)
+		}
+		if err := in.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		p := sqlreview.Plan{"cache": in}
+		var out bytes.Buffer
+		if err := writeReplayPlan(&out, p.Inline()); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), "x > 2 AND y < 5 AND z & 1 = 0") || strings.Contains(out.String(), "prune.sql") {
+			t.Fatal("SQL escaped or source retained")
+		}
+		path := filepath.Join(t.TempDir(), "replay.json")
+		if err := os.WriteFile(path, out.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := sqlreview.ReadPlan(path)
+		if err != nil || p.Inline().Compare(got) != nil || p.Compare(got) == nil {
+			t.Fatal("replay changed SQL, declarations or file identity", err)
+		}
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/datasetplan"
@@ -34,7 +35,22 @@ type Preview struct {
 	Content string `json:"content"`
 }
 
+type PreviewOptions struct {
+	Expanded  bool
+	LookupEnv func(string) (string, bool)
+}
+
 func Build(catalog speccatalog.Catalog, input string) (Plan, error) {
+	return BuildPreview("", catalog, input, PreviewOptions{})
+}
+
+func BuildExpanded(root string, catalog speccatalog.Catalog, input string) (Plan, error) {
+	return BuildPreview(root, catalog, input, PreviewOptions{Expanded: true})
+}
+
+// BuildPreview projects only the selected run settings into a static plan.
+// Internal consumers of Build and BuildPrepared never read the process environment.
+func BuildPreview(root string, catalog speccatalog.Catalog, input string, options PreviewOptions) (Plan, error) {
 	spec, err := catalog.Show("experiment", input)
 	if err != nil {
 		return Plan{}, err
@@ -42,7 +58,11 @@ func Build(catalog speccatalog.Catalog, input string) (Plan, error) {
 	if errs := catalog.Validate("experiment", []string{spec.ID}); len(errs) > 0 {
 		return Plan{}, errors.Join(errs...)
 	}
-	return buildPrepared(spec)
+	plan, err := buildPrepared(spec, options.LookupEnv)
+	if err != nil || !options.Expanded {
+		return plan, err
+	}
+	return expand(root, catalog, plan)
 }
 
 // BuildPrepared builds a plan from a spec that was resolved and validated by
@@ -56,10 +76,10 @@ func BuildPrepared(spec speccatalog.Spec) (Plan, error) {
 	if strings.TrimSpace(spec.ID) == "" || strings.TrimSpace(spec.Path) == "" || spec.Values == nil {
 		return Plan{}, fmt.Errorf("prepared experiment spec is incomplete")
 	}
-	return buildPrepared(spec)
+	return buildPrepared(spec, nil)
 }
 
-func buildPrepared(spec speccatalog.Spec) (Plan, error) {
+func buildPrepared(spec speccatalog.Spec, lookup func(string) (string, bool)) (Plan, error) {
 	values := spec.Values
 	fields := map[string]string{
 		"name":              defaultValue(values["EXPERIMENT_NAME"], spec.ID),
@@ -85,6 +105,35 @@ func buildPrepared(spec speccatalog.Spec) (Plan, error) {
 		"run_id":            shellDefault(values["EXPERIMENT_RUN_ID"]),
 		"timeout":           shellDefault(values["EXPERIMENT_TIMEOUT"]),
 	}
+	if lookup != nil {
+		runtime, _ := lookup("PGWORKBENCH_RUNTIME")
+		runtime = strings.TrimSpace(runtime)
+		switch runtime {
+		case "", "docker":
+		case "native":
+			if fields["topology"] != "single" {
+				return Plan{}, fmt.Errorf("native runtime supports topology single; experiment %s requests %s", spec.ID, fields["topology"])
+			}
+		default:
+			return Plan{}, fmt.Errorf("unsupported runtime %q: expected docker or native", runtime)
+		}
+		if runtime != "" {
+			fields["runtime"] = runtime
+		}
+		// run_experiment.sh restores exported overrides after sourcing the
+		// spec. An explicitly empty switch falls back to 1, just like Bash.
+		for _, key := range []string{"metrics", "snapshot"} {
+			if value, ok := lookup("EXPERIMENT_" + strings.ToUpper(key)); ok {
+				fields[key] = valueOr(value, "1")
+			}
+		}
+		if id, _ := lookup("EXPERIMENT_RUN_ID"); strings.TrimSpace(id) != "" {
+			fields["run_id"] = strings.TrimSpace(id)
+		}
+		if timeout, _ := lookup("PGWORKBENCH_EXECUTION_TIMEOUT"); strings.TrimSpace(timeout) != "" {
+			fields["timeout"] = strings.TrimSpace(timeout)
+		}
+	}
 
 	phases := []Phase{
 		{Name: "runtime", Enabled: true, Details: fmt.Sprintf("start topology `%s` with PostgreSQL config `%s`; runtime reset `%s`", fields["topology"], fields["pg_config"], fields["runtime_reset"])},
@@ -107,21 +156,23 @@ func buildPrepared(spec speccatalog.Spec) (Plan, error) {
 	return Plan{Spec: spec, Fields: fields, Phases: phases}, nil
 }
 
-func BuildExpanded(root string, catalog speccatalog.Catalog, input string) (Plan, error) {
-	plan, err := Build(catalog, input)
-	if err != nil {
-		return Plan{}, err
-	}
-
+func expand(root string, catalog speccatalog.Catalog, plan Plan) (Plan, error) {
 	topologyID := plan.Fields["topology"]
 	if topologyID != "" && !isDynamic(topologyID) {
-		inspection, err := topologyinspect.Inspect(root, topologyID, topologyinspect.Options{})
-		if err != nil {
-			return Plan{}, err
-		}
 		var out bytes.Buffer
-		if err := topologyinspect.Render(&out, inspection); err != nil {
-			return Plan{}, err
+		if plan.Fields["runtime"] == "native" {
+			// Mirror native_runtime.sh show without sourcing the pack or
+			// looking up PostgreSQL binaries during a dry run.
+			fmt.Fprintf(&out, "TOPOLOGY_NAME=%s\nTOPOLOGY_RUNTIME=native\nNATIVE_DATA_DIR=%s\n",
+				topologyID, filepath.Join(root, ".tmp", "native", topologyID, "data"))
+		} else {
+			inspection, err := topologyinspect.Inspect(root, topologyID, topologyinspect.Options{})
+			if err != nil {
+				return Plan{}, err
+			}
+			if err := topologyinspect.Render(&out, inspection); err != nil {
+				return Plan{}, err
+			}
 		}
 		plan.Previews = append(plan.Previews, Preview{
 			Kind:    "topology",
@@ -148,38 +199,33 @@ func BuildExpanded(root string, catalog speccatalog.Catalog, input string) (Plan
 		})
 	}
 
-	if workloadID := plan.Fields["workload"]; workloadID != "" && !isDynamic(workloadID) {
-		workload, err := workloadplan.Build(root, catalog, workloadID)
+	appendWorkload := func(workloadID, kind, title string) error {
+		workload, err := workloadplan.BuildForRuntime(root, catalog, workloadID, plan.Fields["runtime"])
 		if err != nil {
-			return Plan{}, err
+			return err
 		}
 		var out bytes.Buffer
 		if err := workloadplan.Render(&out, workload); err != nil {
-			return Plan{}, err
+			return err
 		}
 		plan.Previews = append(plan.Previews, Preview{
-			Kind:    "workload",
+			Kind:    kind,
 			ID:      workloadID,
-			Title:   "Foreground Workload Preview",
+			Title:   title,
 			Content: strings.TrimSpace(out.String()),
 		})
+		return nil
+	}
+	if workloadID := plan.Fields["workload"]; workloadID != "" && !isDynamic(workloadID) {
+		if err := appendWorkload(workloadID, "workload", "Foreground Workload Preview"); err != nil {
+			return Plan{}, err
+		}
 	}
 
 	for _, workloadID := range staticWords(plan.Fields["backgrounds"]) {
-		workload, err := workloadplan.Build(root, catalog, workloadID)
-		if err != nil {
+		if err := appendWorkload(workloadID, "background workload", "Background Workload Preview"); err != nil {
 			return Plan{}, err
 		}
-		var out bytes.Buffer
-		if err := workloadplan.Render(&out, workload); err != nil {
-			return Plan{}, err
-		}
-		plan.Previews = append(plan.Previews, Preview{
-			Kind:    "background workload",
-			ID:      workloadID,
-			Title:   "Background Workload Preview",
-			Content: strings.TrimSpace(out.String()),
-		})
 	}
 
 	return plan, nil
@@ -192,6 +238,9 @@ func Render(w io.Writer, plan Plan) error {
 	fmt.Fprintln(w, "| --- | --- |")
 	writeRow(w, "Spec", plan.Spec.ID)
 	writeRow(w, "Name", plan.Fields["name"])
+	if runtime := plan.Fields["runtime"]; runtime != "" {
+		writeRow(w, "Runtime", runtime)
+	}
 	writeRow(w, "Topology", plan.Fields["topology"])
 	writeRow(w, "PostgreSQL config", plan.Fields["pg_config"])
 	writeRow(w, "Profile", plan.Fields["profile"])

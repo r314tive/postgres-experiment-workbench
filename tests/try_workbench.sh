@@ -12,7 +12,10 @@ case "${0##*/}" in
     printf 'POSTGRES_PORT=46188\nPOSTGRES_REPLICA_PORT=46189\n'
     exit 0 ;;
   pgworkbench|runtime.sh)
-    [[ -z "${PGHOST+x}${PGSERVICE+x}${PGHOSTADDR+x}${PGWORKBENCH_BIN+x}${EXPERIMENT_RUN_ID+x}" ]]
+    [[ -z "${PGHOST+x}${PGSERVICE+x}${PGHOSTADDR+x}${PGWORKBENCH_BIN+x}" ]]
+    if [[ "$1 $2" != 'experiment plan' ]]; then
+      [[ -z "${EXPERIMENT_RUN_ID+x}${PGWORKBENCH_EXECUTION_TIMEOUT+x}" ]]
+    fi
     if [[ "$*" == "pack export "* ]]; then
       [[ "$3" == "$PGWORKBENCH_ROOT"/generated/try.*/pack && ! -e "$3" ]]
       mkdir -p "$3/scripts"
@@ -23,12 +26,15 @@ case "${0##*/}" in
     fi
     [[ "$PGWORKBENCH_ROOT" == "$PWD" && "$ENV_FILE" == .env.example ]]
     [[ "$PGWORKBENCH_RUNTIME" == native && "$PGWORKBENCH_NATIVE_BINDIR" == */tools ]]
+    [[ "$EXPERIMENT_METRICS" == 0 && "$EXPERIMENT_SNAPSHOT" == 0 ]]
     [[ "${POSTGRES_HOST:?}" == 127.0.0.1 && "$POSTGRES_PORT" == 46188 ]]
     mode="$(< mode)"
     printf '%s %s\n' "$1" "$2" >> calls
     case "$1 $2" in
       'doctor --runtime') [[ "$mode" != doctor-fail ]] ;;
-      'experiment plan') [[ "$*" == 'experiment plan --expanded smoke' ]] ;;
+      'experiment plan')
+        [[ "$*" == 'experiment plan --expanded smoke' ]]
+        [[ "$EXPERIMENT_RUN_ID" == starter-smoke && "$PGWORKBENCH_EXECUTION_TIMEOUT" == 5m ]] ;;
       'experiment run')
         [[ "$*" == 'experiment run --runtime native --timeout 5m --run-id starter-smoke smoke' ]]
         [[ "$POSTGRES_PASSWORD" =~ ^[0-9a-f]{48}$ ]]
@@ -87,6 +93,7 @@ for mode in source archive doctor-fail run-fail stop-fail still-running pid-left
   result=0
   PATH="$fixture/tools:$PATH" PGWORKBENCH_ROOT=/missing PGWORKBENCH_BIN=/missing \
     PGWORKBENCH_NATIVE_BINDIR="$bindir" PGWORKBENCH_RUNTIME=docker \
+    EXPERIMENT_METRICS=1 EXPERIMENT_SNAPSHOT=1 PGWORKBENCH_EXECUTION_TIMEOUT=2s \
     PGHOST=remote PGHOSTADDR=192.0.2.1 PGSERVICE=foreign POSTGRES_PORT=1 \
     POSTGRES_HOST=remote POSTGRES_PASSWORD=inherited ENV_FILE="$root/.env" EXPERIMENT_RUN_ID=foreign \
     "$root/scripts/try_workbench.sh" "${args[@]}" > "$root/output" 2>&1 || result=$?

@@ -7,7 +7,8 @@
 - Rehearse a SQL migration on disposable PostgreSQL clusters. Check committed
   results, affected rows on retry, competing writers, elapsed time and WAL.
   On macOS, `review --handoff` groups the trials into one archive for offline
-  inspection, comparison with local SQL and replay.
+  inspection, comparison with local SQL and replay. The summary pairs row
+  counts with observed values. Use `--input` to edit a copy of the plan.
 - Added relocatable release-evidence bundles with deterministic archives.
   Verification checks the revision chain, inventory, identity, paths, modes,
   and file contents.
@@ -28,6 +29,8 @@
 
 ### Fixed
 
+- The native starter preview now shows the selected runtime, metrics and
+  snapshots instead of Compose commands and the smoke spec's defaults.
 - Reject ambiguous shell expansions during doctor checks. Write quickstart
   reports outside the immutable run.
 - Pin CI and packaging to Go 1.26.12. Keep routine PR artifacts for three

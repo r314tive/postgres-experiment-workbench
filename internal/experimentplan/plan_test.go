@@ -103,6 +103,118 @@ EXPERIMENT_ASSERT_SQL="SELECT 1;"
 	}
 }
 
+func TestStarterPreview(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "configs/default/postgresql.conf", "# default\n")
+	writeFile(t, root, "topologies/single.env", "TOPOLOGY_NAME=single\nTOPOLOGY_DESCRIPTION=container\n")
+	writeFile(t, root, "experiments/smoke.env", "EXPERIMENT_NAME=smoke\nEXPERIMENT_METRICS=1\nEXPERIMENT_SNAPSHOT=\"${EXPERIMENT_SNAPSHOT:-1}\"\n")
+	catalog := speccatalog.New(root)
+	env := map[string]string{
+		"PGWORKBENCH_RUNTIME":           "native",
+		"EXPERIMENT_METRICS":            "0",
+		"EXPERIMENT_SNAPSHOT":           "0",
+		"EXPERIMENT_RUN_ID":             "starter-smoke",
+		"PGWORKBENCH_EXECUTION_TIMEOUT": "5m",
+		"POSTGRES_PASSWORD":             "not-for-output",
+		"EXPERIMENT_ASSERT_SQL":         "not-for-output",
+	}
+	options := PreviewOptions{Expanded: true, LookupEnv: func(key string) (string, bool) {
+		value, ok := env[key]
+		return value, ok
+	}}
+	plan, err := BuildPreview(root, catalog, "smoke", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := Render(&out, plan); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"| Runtime | native |", "| Metrics | 0 |", "| Snapshots | 0 |",
+		"| Run id override | starter-smoke |", "| Execution timeout | 5m |",
+		"| metrics | no |", "| snapshot before | no |", "| snapshot after | no |",
+		"TOPOLOGY_RUNTIME=native", "NATIVE_DATA_DIR=" + filepath.Join(root, ".tmp/native/single/data"),
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q:\n%s", want, out.String())
+		}
+	}
+	var raw bytes.Buffer
+	if err := RenderJSON(&raw, plan); err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		Fields map[string]string `json:"fields"`
+		Phases []Phase           `json:"phases"`
+	}
+	if err := json.Unmarshal(raw.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Fields["runtime"] != "native" || payload.Fields["metrics"] != "0" || payload.Fields["snapshot"] != "0" {
+		t.Fatalf("unexpected JSON fields: %#v", payload.Fields)
+	}
+	for _, phase := range payload.Phases {
+		switch phase.Name {
+		case "snapshot before", "snapshot after", "metrics":
+			if phase.Enabled {
+				t.Errorf("unexpected enabled phase in JSON: %s", phase.Name)
+			}
+		}
+	}
+	for _, unwanted := range []string{"docker compose", "TOPOLOGY_DESCRIPTION=container", "TOPOLOGY_COMPOSE", "not-for-output"} {
+		if strings.Contains(out.String(), unwanted) || strings.Contains(raw.String(), unwanted) {
+			t.Errorf("unexpected %q in native preview", unwanted)
+		}
+	}
+	if plan.Spec.Values["EXPERIMENT_METRICS"] != "1" {
+		t.Fatal("preview changed the spec")
+	}
+	clear(env)
+	plan, err = BuildPreview(root, catalog, "smoke", options)
+	if err != nil || plan.Fields["metrics"] != "1" || plan.Fields["snapshot"] != "1" ||
+		len(plan.Previews) != 1 || !strings.Contains(plan.Previews[0].Content, "TOPOLOGY_COMPOSE=docker compose") {
+		t.Fatalf("default preview changed: %#v, %v", plan, err)
+	}
+}
+
+func TestPreviewRuntimeConstraints(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "configs/default/postgresql.conf", "# default\n")
+	writeFile(t, root, "topologies/single.env", "TOPOLOGY_NAME=single\n")
+	writeFile(t, root, "workloads/client.env", "WORKLOAD_NAME=client\nWORKLOAD_KIND=pgbench\nPGBENCH_RESET=\"${PGBENCH_RESET:-1}\"\nPGBENCH_INIT=1\nPGBENCH_CLIENTS=3\n")
+	writeFile(t, root, "workloads/container.env", "WORKLOAD_NAME=container\nWORKLOAD_KIND=noisia\nNOISIA_WORKLOAD=temp-files\n")
+	writeFile(t, root, "experiments/client.env", "EXPERIMENT_NAME=client\nEXPERIMENT_WORKLOAD_SPEC=client\nEXPERIMENT_BACKGROUND_SPECS=client\n")
+	writeFile(t, root, "experiments/container.env", "EXPERIMENT_NAME=container\nEXPERIMENT_BACKGROUND_SPECS=container\n")
+	writeFile(t, root, "experiments/source.env", "EXPERIMENT_NAME=source\nEXPERIMENT_TOPOLOGY=source-tree\n")
+	catalog := speccatalog.New(root)
+	env := map[string]string{"PGWORKBENCH_RUNTIME": "native"}
+	options := PreviewOptions{Expanded: true, LookupEnv: func(key string) (string, bool) {
+		value, ok := env[key]
+		return value, ok
+	}}
+	plan, err := BuildPreview(root, catalog, "client", options)
+	if err != nil || len(plan.Previews) != 3 {
+		t.Fatalf("native pgbench: %#v, %v", plan, err)
+	}
+	for _, preview := range plan.Previews[1:] {
+		if !strings.Contains(preview.Content, "DROP TABLE IF EXISTS") || !strings.Contains(preview.Content, "-i -s 1") ||
+			!strings.Contains(preview.Content, "pgbench -h ${POSTGRES_HOST:-127.0.0.1}") || !strings.Contains(preview.Content, "-c 3") ||
+			strings.Contains(preview.Content, "docker compose") {
+			t.Fatalf("wrong pgbench adapter: %s", preview.Content)
+		}
+	}
+	for _, spec := range []string{"source", "container"} {
+		if _, err := BuildPreview(root, catalog, spec, options); err == nil {
+			t.Fatalf("accepted native %s", spec)
+		}
+	}
+	env["PGWORKBENCH_RUNTIME"] = "other"
+	if _, err := BuildPreview(root, catalog, "client", options); err == nil {
+		t.Fatal("unsupported runtime fell back to Docker")
+	}
+}
+
 func TestBuildRejectsInvalidExperiment(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "experiments/broken.env", "EXPERIMENT_NAME=broken\nEXPERIMENT_TOPOLOGY=missing\n")

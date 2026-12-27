@@ -3,6 +3,7 @@ package sqlreview
 import (
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 )
 
@@ -26,16 +27,51 @@ func checkLabel(requested, mismatch bool) string {
 	}
 }
 
-// Show counted statements in execution order, even after the first mismatch.
+const summaryWidth = 96
+
+// Check results are opaque text, not necessarily lists of row IDs. Keep the
+// first difference visible even if the two strings have a long common prefix.
+func writeObservation(b *strings.Builder, expected, actual string) {
+	want, got := []rune(expected), []rune(actual)
+	start := 0
+	if expected != actual {
+		i := 0
+		for i < len(want) && i < len(got) && want[i] == got[i] {
+			i++
+		}
+		if i >= summaryWidth {
+			start = i - summaryWidth/2
+		}
+		fmt.Fprintf(b, " value mismatch at character %d. Expected %s;", i+1, summaryValue(want, start))
+	}
+	fmt.Fprintf(b, " observed %s", summaryValue(got, start))
+	if start > 0 || max(len(want), len(got)) > summaryWidth {
+		b.WriteString(" (truncated; see full step below)")
+	}
+	b.WriteByte('\n')
+}
+
+func summaryValue(value []rune, start int) string {
+	end := min(len(value), start+summaryWidth)
+	text := strconv.Quote(string(value[start:end]))
+	if start > 0 {
+		text = "…" + text
+	}
+	if end < len(value) {
+		text += "…"
+	}
+	return text
+}
+
+// Show counted statements, mismatches and the final check in execution order.
 // Step names belong to the plan; a second statement need not be a retry.
 func (v Trial) writeSummary(b *strings.Builder, id string) {
 	r := v.Result
-	var rowsDiffer, locksDiffer bool
+	var valuesDiffer, rowsDiffer, locksDiffer bool
 	var steps strings.Builder
-	firstValue := -1
 	for i, s := range r.Input.Steps {
 		diff := s.Expected != r.Actual[i]
-		if s.ExpectedRows == nil && !diff {
+		if s.ExpectedRows == nil && !diff && i != len(r.Input.Steps)-1 {
 			continue
 		}
 		fmt.Fprintf(&steps, "    %d. %s:", i+1, s.Name)
@@ -56,33 +92,25 @@ func (v Trial) writeSummary(b *strings.Builder, id string) {
 			}
 			steps.WriteString(" (rolled back)")
 		}
-		if diff {
-			if firstValue < 0 {
-				firstValue = i
-			}
-			if s.ExpectedRows != nil {
-				steps.WriteByte(';')
-			}
-			steps.WriteString(" value mismatch")
+		if s.ExpectedRows != nil {
+			steps.WriteByte(';')
 		}
-		steps.WriteByte('\n')
+		valuesDiffer = valuesDiffer || diff
+		writeObservation(&steps, s.Expected, r.Actual[i])
 	}
 	cost := "not requested"
 	if len(r.Costs) > 0 {
 		cost = "observed (client time, cluster WAL)"
 	}
 	fmt.Fprintf(b, "**%s (%s)**: values %s; rows %s; probes %s; cost %s\n\n", id, v.Status,
-		checkLabel(true, firstValue >= 0), checkLabel(len(r.CommandTags) > 0, rowsDiffer),
+		checkLabel(true, valuesDiffer), checkLabel(len(r.CommandTags) > 0, rowsDiffer),
 		checkLabel(len(r.Locks) > 0, locksDiffer), cost)
 	fmt.Fprintf(b, "    %s\n", r.Input.Question)
 	b.WriteString(steps.String())
-	if firstValue >= 0 {
-		fmt.Fprintf(b, "    Step %d: Expected %q; observed %q.\n", firstValue+1, r.Input.Steps[firstValue].Expected, r.Actual[firstValue])
-	}
 	fmt.Fprintf(b, "    Limits: %s\n\n", r.Input.Limits)
 	if v.Status == "failed" {
 		switch {
-		case firstValue >= 0:
+		case valuesDiffer:
 			b.WriteString("Next: compare the first differing value with the fixture and SQL predicate.\n\n")
 		case rowsDiffer:
 			b.WriteString("Next: check which rows match the write predicate at each step.\n\n")
@@ -103,9 +131,8 @@ func (t Trials) RenderHandoff(w io.Writer, batch string) error {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# SQL change review: %s\n\n", t.Status())
-	b.WriteString("Only declared checks on separate disposable clusters. No deployment approval.\n")
-	b.WriteString("Source: `review/artifacts/review.json` inside each trial archive in `handoff.json`.\n")
-	b.WriteString("See trial steps below for setup, SQL and any file digests.\n\n")
+	b.WriteString("Handoff verified. A pass means the run met the author's expectations on this fixture.\n")
+	b.WriteString("Check the observed values against your own rule. Row counts alone cannot tell you which rows changed.\n\n")
 	ids := p.IDs()
 	for _, status := range []string{"failed", "passed"} {
 		for _, id := range ids {
@@ -115,8 +142,9 @@ func (t Trials) RenderHandoff(w io.Writer, batch string) error {
 		}
 	}
 	if t.Status() == "passed" {
-		b.WriteString("Next: compare the local plan and SQL, then inspect the exported input before replay.\n\n")
+		b.WriteString("Next: compare your plan and SQL with `--compare`, then inspect `--input` before replay.\n\n")
 	}
+	b.WriteString("Source: `review/artifacts/review.json` in each trial archive. See steps below for SQL and file digests.\n\n")
 	fmt.Fprintf(&b, "Batch: %s\n", batch)
 	for _, id := range ids {
 		fmt.Fprintf(&b, "\n## Trial: %s\n\n", id)

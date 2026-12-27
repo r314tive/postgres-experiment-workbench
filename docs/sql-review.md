@@ -68,8 +68,15 @@ Each run binds the trial ID, fresh batch identity and full plan to its
 experiment spec. This detects substitutions, not a dishonest producer
 rebuilding all evidence. Authenticate the sender separately.
 
-A mismatch yields a failed archive and nonzero exit; remaining trials still
-run. If a trial is unavailable (for example setup failed or a lock was not
+A mismatch doesn't stop the remaining trials. The command exits nonzero,
+but a complete record of a failing run looks like this:
+
+```text
+Handoff: verified
+Recorded verdict: failed
+```
+
+If a trial is unavailable (for example setup failed or a lock was not
 observed), no complete handoff is reported. Inspect that workspace's log.
 Do not treat an individual review.tar.gz as proof of the whole plan.
 
@@ -86,13 +93,31 @@ the example input and the author's output are both called `handoff.json`.
 
     ./pgworkbench report review --handoff received.json --compare plan.json
 
-Reporting verifies all bundles and recomputes the summary. A zero exit
-means valid evidence, **not** that the SQL passed.
-Read values and affected rows separately. The summary shows every counted
-statement in order, even after a mismatch. A repeat can touch rows while
-leaving values intact, or touch none after the first pass lost data.
-The tags do not identify which rows. Use the trial steps below the summary
-for fixture SQL, predicates and checks. The underlying record is
+Read these as three separate answers:
+
+- `Handoff: verified` — the record is complete and internally consistent.
+- `Declarations and SQL: match` — `--compare` found the same plan and SQL
+  in your local files, including the author's expected answers.
+- `Recorded verdict: passed` — that run passed those checks. Are they the
+  checks you would have written?
+
+Reporting a valid failure exits zero. So does comparing it with matching
+files. Neither command reruns the SQL.
+
+Look at the values next to the row counts. In the retention trial, ID 2
+is exactly on the cutoff. Did it survive?
+
+```text
+2. Apply: DELETE 1 (expected 1); observed "{2,3,4}"
+3. Repeat: DELETE 0 (expected 0); observed "{2,3,4}"
+```
+
+The summary shows each counted statement, any value mismatch and the final
+check. The quoted text comes from the check query, not the command tag.
+If the values disagree, the summary gives the first differing character
+(counting from 1). Long values are shortened around that point. The trial
+steps below include the full strings, fixture SQL, predicates and checks.
+The underlying record is
 `review/artifacts/review.json` inside each embedded trial archive.
 
 Comparison requires identical declarations and SQL. It cannot tell whether
@@ -101,11 +126,22 @@ alongside the migration. See [the fifth row](#the-fifth-row) below.
 
 ### Replay on macOS
 
-Use a new output file. Inspect setup, probes, checks and all other SQL
-before running anything. This export embeds the author's SQL, not your
-local files:
+Compare the original files first. The export embeds the recorded SQL at
+each step, without paths or file digests. Keep the original archive and
+comparison. Use new filenames:
 
     ./pgworkbench report review --handoff received.json --input > replay.json
+    cp replay.json independent.json
+
+For an exact replay, run `replay.json`. To test your own rule, edit only
+the relevant `expected` or `expected_rows` lines in `independent.json`.
+Check both the first attempt and the retry. For example, if you require
+ID 2 to survive, expect `"{2,3,4}"` after **both** deletes. Don't change
+the seed, SQL or check query. Inspect the entire plan, including probes,
+and verify your edit with `diff -u replay.json independent.json`.
+
+The export is plain JSON with one field per line unless indentation would
+exceed an input size limit. SQL line breaks stay escaped inside strings.
 
 Replay needs a trusted scenario pack, unlike reading the report. With the
 same macOS build unpacked alongside your review directory, run the following
@@ -116,6 +152,10 @@ directory and put Bash 5 and the native PostgreSQL tools on PATH.
     package=/absolute/path/to/unpacked-build
     PGWORKBENCH_ROOT="$package" "$package/pgworkbench" pack init "$PWD/installed"
     PGWORKBENCH_ROOT="$PWD/installed" "$package/pgworkbench" review --handoff replay.json
+
+For the independent run, use the same installed pack:
+
+    PGWORKBENCH_ROOT="$PWD/installed" "$package/pgworkbench" review --handoff independent.json
 
 No Go, Git or author workspace is required. With a trusted checkout instead,
 use its root for `package` and its `generated/bin/pgworkbench` binary.
@@ -174,8 +214,10 @@ use the archive from Quick Start. Compare it with the author's files:
 ```
 
 ```text
+Handoff: verified
 Declarations and SQL: match
 Recorded verdict: passed
+The verdict uses the author's expectations. Check the observed values against your own rule.
 ```
 
 Did we leave existing labels intact? Open the report and look at ID 5.

@@ -2299,15 +2299,10 @@ func runExperiment(root string, catalog speccatalog.Catalog, args []string) erro
 		if len(inputs) != 1 {
 			return fmt.Errorf("usage: pgworkbench experiment plan [--json] [--expanded] <experiment-spec>")
 		}
-		var (
-			plan experimentplan.Plan
-			err  error
-		)
-		if expanded {
-			plan, err = experimentplan.BuildExpanded(root, catalog, inputs[0])
-		} else {
-			plan, err = experimentplan.Build(catalog, inputs[0])
-		}
+		plan, err := experimentplan.BuildPreview(root, catalog, inputs[0], experimentplan.PreviewOptions{
+			Expanded:  expanded,
+			LookupEnv: os.LookupEnv,
+		})
 		if err != nil {
 			return err
 		}

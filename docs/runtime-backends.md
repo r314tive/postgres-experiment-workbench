@@ -61,6 +61,19 @@ example the Homebrew installation) ahead of the system Bash 3.2 on `PATH`.
 `pg_dump`, `pg_dumpall`, and `pg_restore` are required only when the matching
 utility workload adapter is selected.
 
+To preview the starter's runtime and collection settings without starting a
+server:
+
+```bash
+PGWORKBENCH_RUNTIME=native EXPERIMENT_METRICS=0 EXPERIMENT_SNAPSHOT=0 \
+  pgworkbench experiment plan --expanded smoke
+```
+
+The plan also reads `EXPERIMENT_RUN_ID` and `PGWORKBENCH_EXECUTION_TIMEOUT`
+from the environment. It doesn't execute the shell spec, read the runtime's
+`.env` or check the installed tools. In JSON, `fields` and `phases` show the
+preview settings; the original spec stays unchanged.
+
 ## Doctor configuration
 
 `pgworkbench doctor` checks prerequisites and target guards; it does not start

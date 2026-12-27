@@ -28,6 +28,11 @@ type Step struct {
 }
 
 func Build(root string, catalog speccatalog.Catalog, id string) (Plan, error) {
+	return BuildForRuntime(root, catalog, id, "docker")
+}
+
+// BuildForRuntime previews the same workload steps with the selected client.
+func BuildForRuntime(root string, catalog speccatalog.Catalog, id, runtime string) (Plan, error) {
 	if strings.TrimSpace(id) == "" {
 		return Plan{}, fmt.Errorf("workload spec is required")
 	}
@@ -41,6 +46,9 @@ func Build(root string, catalog speccatalog.Catalog, id string) (Plan, error) {
 
 	values := spec.Values
 	kind := values["WORKLOAD_KIND"]
+	if runtime == "native" && (kind == "compose-run" || kind == "noisia") {
+		return Plan{}, fmt.Errorf("workload %s: WORKLOAD_KIND=%s requires PGWORKBENCH_RUNTIME=docker", id, kind)
+	}
 	plan := Plan{
 		ID:               spec.ID,
 		Path:             spec.Path,
@@ -80,6 +88,13 @@ func Build(root string, catalog speccatalog.Catalog, id string) (Plan, error) {
 	case "pgbench":
 		reset := valueOr(values["PGBENCH_RESET"], "0")
 		init := valueOr(values["PGBENCH_INIT"], "1")
+		client := []string{"docker", "compose", "exec", "-T", "postgres", "pgbench", "-h", "127.0.0.1", "-p", "5432", "-U", "${POSTGRES_USER:-postgres}"}
+		if runtime == "native" {
+			if values["PGBENCH_TARGET"] == "pgbouncer" {
+				return Plan{}, fmt.Errorf("workload %s: PGBENCH_TARGET=pgbouncer requires PGWORKBENCH_RUNTIME=docker", id)
+			}
+			client = []string{"pgbench", "-h", "${POSTGRES_HOST:-127.0.0.1}", "-p", "${POSTGRES_PORT:-55433}", "-U", "${POSTGRES_USER:-postgres}"}
+		}
 		scale := valueOr(values["PGBENCH_SCALE"], "1")
 		clients := valueOr(values["PGBENCH_CLIENTS"], "2")
 		threads := valueOr(values["PGBENCH_THREADS"], "1")
@@ -87,19 +102,19 @@ func Build(root string, catalog speccatalog.Catalog, id string) (Plan, error) {
 		transactions := values["PGBENCH_TRANSACTIONS"]
 		mode := valueOr(values["PGBENCH_MODE"], "builtin")
 		script := values["PGBENCH_SCRIPT"]
-		if reset == "1" {
+		if reset == "1" || (runtime == "native" && reset == "${PGBENCH_RESET:-1}") {
 			plan.Steps = append(plan.Steps, Step{
 				Name:    "Reset pgbench tables",
 				Command: []string{"./scripts/psql.sh", "-v", "ON_ERROR_STOP=1", "-c", "DROP TABLE IF EXISTS public.pgbench_accounts, public.pgbench_branches, public.pgbench_history, public.pgbench_tellers;"},
 			})
 		}
-		if init == "1" {
+		if init == "1" || (runtime == "native" && init == "${PGBENCH_INIT:-1}") {
 			plan.Steps = append(plan.Steps, Step{
 				Name:    "Initialize pgbench",
-				Command: []string{"docker", "compose", "exec", "-T", "postgres", "pgbench", "-h", "127.0.0.1", "-p", "5432", "-U", "${POSTGRES_USER:-postgres}", "-i", "-s", scale, "${POSTGRES_DB:-pg_experiment_workbench}"},
+				Command: append(client, "-i", "-s", scale, "${POSTGRES_DB:-pg_experiment_workbench}"),
 			})
 		}
-		command := []string{"docker", "compose", "exec", "-T", "postgres", "pgbench", "-h", "127.0.0.1", "-p", "5432", "-U", "${POSTGRES_USER:-postgres}", "-c", clients, "-j", threads}
+		command := append(client, "-c", clients, "-j", threads)
 		if transactions != "" {
 			command = append(command, "-t", transactions)
 		} else {

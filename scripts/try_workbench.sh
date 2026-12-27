@@ -33,7 +33,9 @@ bindir="$(cd "$bindir" && pwd -P)"
 mkdir -p "$source_root/generated"
 workspace="$(mktemp -d "$source_root/generated/try.XXXXXXXX")"
 pack="$workspace/pack"
-run="$pack/runs/starter-smoke"
+run_id=starter-smoke
+run_timeout=5m
+run="$pack/runs/$run_id"
 printf 'Workspace: %s\nPostgreSQL tools: %s\n' "$workspace" "$bindir"
 env -i PATH="$PATH" PGWORKBENCH_ROOT="$source_root" "$binary" pack export "$pack"
 cd "$pack"
@@ -76,7 +78,8 @@ stop_runtime() {
 
 original_digest="$(control_digest)"
 isolated "$binary" doctor --runtime native
-isolated "$binary" experiment plan --expanded smoke
+isolated env EXPERIMENT_RUN_ID="$run_id" PGWORKBENCH_EXECUTION_TIMEOUT="$run_timeout" \
+  "$binary" experiment plan --expanded smoke
 trap stop_runtime EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -87,7 +90,7 @@ isolated python3 -I -c '
 import os, secrets, sys
 os.environ["POSTGRES_PASSWORD"] = secrets.token_hex(24)
 os.execv(sys.argv[1], sys.argv[1:])
-' "$binary" experiment run --runtime native --timeout 5m --run-id starter-smoke smoke
+' "$binary" experiment run --runtime native --timeout "$run_timeout" --run-id "$run_id" smoke
 stop_runtime
 isolated "$binary" run verify "$run"
 isolated "$binary" report run "$run" "$workspace/report.md"
