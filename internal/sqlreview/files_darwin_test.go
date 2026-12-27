@@ -79,6 +79,36 @@ func TestBackfillPreservesManualLabel(t *testing.T) {
 	}
 }
 
+func TestBackfillLabelOwnership(t *testing.T) {
+	plan, err := ReadPlan("../../examples/review/handoff.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const original = "1=ada,2=lin,3=Custom,4=-,5=Manual"
+	const swapped = "1=lin,2=ada,3=Custom,4=-,5=Manual"
+	r := Result{
+		Input:       plan["backfill"],
+		Actual:      []string{"1=-,2=-,3=Custom,4=-,5=Manual", original, original},
+		CommandTags: map[string]string{"Apply": "UPDATE 2", "Repeat": "UPDATE 0"},
+	}
+	// Both runs are idempotent and preserve the same set of labels.
+	// Only the association between each ID and its label distinguishes them.
+	for _, i := range []int{1, 2} {
+		if r.Input.Steps[i].Expected != original {
+			t.Fatalf("unexpected reference labels at step %d", i+1)
+		}
+		for _, expected := range []string{original, swapped} {
+			r.Input.Steps[i].Expected = expected
+			for _, observed := range []string{original, swapped} {
+				r.Actual[i] = observed
+				if r.stepMatches(i) != (observed == expected) {
+					t.Fatalf("step %d: expected %q, observed %q", i+1, expected, observed)
+				}
+			}
+		}
+	}
+}
+
 func TestFileSnapshot(t *testing.T) {
 	dir := t.TempDir()
 	scenario := filepath.Join(dir, "case.json")
