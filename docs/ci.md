@@ -208,8 +208,9 @@ canonical ten-file fingerprint. A second read-only job downloads that ID,
 checks its REST name/digest/workflow-run/commit binding, and uses the downloaded
 Linux binary to verify manifest and SBOM semantics.
 
-Only the tag-only `attest-and-create-draft` job enters the protected
-`release-publication` environment and receives repository write, attestation,
+The protected `release-publication` environment gates draft creation,
+`seal-preventive-controls` and publication. Only `attest-and-create-draft`
+combines repository write, attestation,
 and OIDC permissions. It has no checkout, does not run repository scripts,
 does not extract archives, and never executes the candidate binary. It
 downloads the same immutable artifact ID, repeats static filename, digest,

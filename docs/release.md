@@ -6,7 +6,7 @@ and the active milestone is described in [roadmap.md](roadmap.md).
 
 ## v0.2 candidate
 
-Run [`make release-setup-check`](release-setup-check.md) before creating a
+Run the [setup check for your approval policy](release-setup-check.md) before creating a
 tag to identify missing GitHub controls. This read-only check neither grants
 publication authority nor replaces the protected workflow's own checks.
 
@@ -323,7 +323,7 @@ runtime-supported until real execution cells are added and pass.
    requires every commit-bound gate again.
 4. Run [the read-only setup check](release-setup-check.md) before consuming
    the version tag. Confirm who can create it under the active ruleset and
-   who can independently approve the external-driver job. Resolve failures
+   who can approve the external-driver job under that policy. Resolve failures
    first. Optionally [dispatch the rehearsal](ci.md#release-snapshot-workflow)
    on that `main` commit with `version=<version>`. The untagged path runs source
    compatibility, both aggregate attempts, snapshot construction, and read-only
@@ -480,8 +480,8 @@ behind the protected `release-external-drivers` approval environment. The job
 has only `actions`, `attestations`, and `contents` read permissions. It receives
 no driver password, pre-provisioned runtime path, administration token, or
 ruleset-review variable. Candidate provisioning and execution receive no
-write/admin token. Configure this environment with a required reviewer,
-self-review prevention, and the selected `v*` tag deployment policy; the YAML
+write/admin token. Configure a required reviewer and selected `v*` tags.
+Prevent self-review unless using the [personal repository policy](release-setup-check.md#releasing-on-your-own). The YAML
 reference alone does not configure those repository-side protections.
 Candidate and upstream code run under a dedicated unprivileged UID and a
 credential-free environment, without GitHub command-file, artifact, cache,
@@ -503,9 +503,8 @@ fine-grained PAT or GitHub App token with only `Administration: read`. It is use
 `GET /repos/{owner}/{repo}/immutable-releases`; publication continues to use a
 separate `github.token`. The environment also supplies the administrator-signed
 bypass-review reference, digest, reviewer, review time, ruleset ID, and
-ruleset `updated_at` through the
-`PGWORKBENCH_TAG_RULESET_ADMIN_REVIEW_*`/`PGWORKBENCH_TAG_RULESET_ADMIN_REVIEWED_*`
-variables. Both draft creation and final publication deployments use that
+ruleset `updated_at` through the [six review variables](release-evidence.md#candidate-binding).
+Draft creation, `seal-preventive-controls` and final publication use that
 environment. `release-external-drivers` consumes the
 digest-bound control artifact and does not receive the administrative token,
 review variables, driver secrets, or runtime variables. See

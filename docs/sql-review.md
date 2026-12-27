@@ -274,6 +274,32 @@ SELECT json_agg(json_build_array(id, label) ORDER BY id)::text FROM contacts
 Now `[5, null]` and `[5, "-"]` are different. If you switch to this check,
 write the expected arrays for the seed, the change and the retry.
 
+### Right row count, wrong people
+
+Keep just the five-row backfill trial. Try this in `migrations/backfill.sql`:
+
+```sql
+UPDATE contacts AS d SET label = lower(s.raw)
+FROM contacts AS s
+WHERE d.raw IS NOT NULL AND d.label IS NULL AND s.id = 3 - d.id;
+```
+
+Ada gets Lin's label and Lin gets Ada's. Both versions write two rows,
+then zero. Even the sorted list of labels is identical. The check catches
+the swap because it keeps each label next to its ID.
+
+Now replace `1=ada,2=lin` with `1=lin,2=ada` in the expected values for
+Apply and Repeat. Leave the check, seed and row counts alone.
+
+| SQL | Original expectations | Swapped expectations |
+| --- | --- | --- |
+| Original | passed | failed |
+| Swapped | failed | passed |
+
+Compare the last run against the original plan and SQL with `--compare`.
+It flags both changes. To test the submitted SQL against the original
+expectations, put that SQL beside a copy of the original plan and rerun it.
+
 ### Independent author exercise
 
 Copy the plan and its migrations directory. Keep only the retention trial,

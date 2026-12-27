@@ -33,9 +33,10 @@ The job uses:
 - runner-temporary acquisition, build, PostgreSQL, and full-execution roots.
 
 The protected environment is an approval boundary, not a secret store for this
-job. Repository setup must require at least one reviewer for
-`release-external-drivers`, prevent self-review, and restrict deployment to the
-release tag policy (for example selected `v*` tags). Merely naming the
+job. Require a reviewer for `release-external-drivers` and allow only
+selected `v*` tags. Prevent self-review by default; for a personal repository,
+the [owner can approve manually](release-setup-check.md#releasing-on-your-own).
+Merely naming the
 environment in YAML does not configure those controls; verify them in repository
 settings before a release. It supplies no driver passwords, runtime paths,
 administration token, or ruleset-review variables.
