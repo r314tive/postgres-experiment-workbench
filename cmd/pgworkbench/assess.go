@@ -63,12 +63,44 @@ func assessControl(b *strings.Builder, a sqlreview.Assessment, archive, path str
 		return errors.New("inconclusive (failure outside the checks)")
 	case len(a.Differences) != 0:
 		return errors.New("inconclusive (candidate contradicts the local plan)")
-	case len(c.Differences) == 0:
-		return errors.New("not distinguished (both match the local expectations)\nCheck which rows changed, or try a fixture that exposes the difference.")
-	default:
-		b.WriteString("Negative control: distinguished\n")
-		return nil
 	}
+	writeControlTrials(b, file, plan, c.Differences)
+	if len(c.Differences) == 0 {
+		return errors.New("not distinguished (both match the local expectations)\nCheck which rows changed, or try a fixture that exposes the difference.")
+	}
+	b.WriteString("Negative control: distinguished\n")
+	return nil
+}
+
+// Contrast has ruled out mismatches outside file. Count trials, not
+// mismatches: a single lost row can also show up on every retry.
+func writeControlTrials(b *strings.Builder, file string, plan sqlreview.Plan, differences []sqlreview.Difference) {
+	mismatch := make(map[string]bool)
+	for _, d := range differences {
+		mismatch[d.Trial] = true
+	}
+	var different, same []string
+	for _, id := range plan.IDs() {
+		for _, step := range plan[id].Steps {
+			if step.Source == nil || step.Source.File != file {
+				continue
+			}
+			if mismatch[id] {
+				different = append(different, id)
+			} else {
+				same = append(same, id)
+			}
+			break
+		}
+	}
+	if len(different) > 0 {
+		fmt.Fprintf(b, "Distinguished in: %s\n", strings.Join(different, ", "))
+	}
+	if len(same) > 0 {
+		fmt.Fprintf(b, "Not distinguished in: %s\n", strings.Join(same, ", "))
+	}
+	b.WriteString("Scope: recorded checks only. One differing trial is enough.\n")
+	b.WriteString("Verify both runs used the same inputs, including any time cutoff.\n")
 }
 
 func writeAssessment(b *strings.Builder, a sqlreview.Assessment, prefix string) {
