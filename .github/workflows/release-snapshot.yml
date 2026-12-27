@@ -34,6 +34,10 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$GITHUB_REF_TYPE" = tag ]]; then
+            if [[ "$GITHUB_EVENT_NAME" != push ]]; then
+              echo 'Run the release rehearsal on a branch, not a tag.' >&2
+              exit 2
+            fi
             version="${GITHUB_REF_NAME#v}"
             test "$GITHUB_REF_NAME" = "v$version"
           else
@@ -114,10 +118,13 @@ jobs:
           "$bindir/postgres" --version | grep -Eq 'PostgreSQL\) 16([.[:space:]]|$)'
           printf 'PGWORKBENCH_NATIVE_BINDIR=%s\n' "$bindir" >> "$GITHUB_ENV"
 
-      - name: Require release changelog entry for tag
-        if: github.ref_type == 'tag'
+      - name: Require the exact changelog version
         shell: bash
-        run: grep -Eq "^## (v${VERSION}|\\[${VERSION}\\])([[:space:]-]|$)" CHANGELOG.md
+        run: |
+          awk -v version="$VERSION" '
+            $1 == "##" && ($2 == "v" version || $2 == "[" version "]") { found = 1 }
+            END { exit !found }
+          ' CHANGELOG.md
 
       - name: Build and smoke release snapshot
         shell: bash
@@ -319,7 +326,7 @@ jobs:
           printf 'verified_artifact_name=%s\n' "$CANDIDATE_ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
 
   attest-and-create-draft:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs:
       - prepare
       - build-snapshot
@@ -748,8 +755,11 @@ jobs:
             "repos/$GITHUB_REPOSITORY/rulesets?targets=tag&includes_parents=true&per_page=100")"
           jq -e --argjson id "$TAG_RULESET_ADMIN_REVIEWED_ID" \
             'add | any(.[]; .id == $id)' <<<"$effective_rulesets" >/dev/null
-          live_ruleset="$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' \
-            "repos/$GITHUB_REPOSITORY/rulesets/$TAG_RULESET_ADMIN_REVIEWED_ID")"
+          # Compare the exact response bytes, including any final newline.
+          live_controls="$(mktemp -d)"
+          gh api -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "repos/$GITHUB_REPOSITORY/rulesets/$TAG_RULESET_ADMIN_REVIEWED_ID" \
+            > "$live_controls/tag-ruleset.json"
           jq -e \
             --arg updated_at "$TAG_RULESET_ADMIN_REVIEWED_UPDATED_AT" \
             '.updated_at == $updated_at and .target == "tag" and
@@ -759,20 +769,17 @@ jobs:
              ([.rules[].type] | index("creation")) != null and
              ([.rules[].type] | index("update")) != null and
              ([.rules[].type] | index("deletion")) != null' \
-            <<<"$live_ruleset" >/dev/null
-          live_ruleset_digest="sha256:$(printf '%s\n' "$live_ruleset" | sha256sum | awk '{print $1}')"
-          test "$live_ruleset_digest" = "sha256:$(sha256sum \
-            repository-controls/tag-ruleset.json | awk '{print $1}')"
-          live_immutable="$({ GH_TOKEN="$IMMUTABLE_RELEASES_ADMIN_TOKEN" gh api \
+            "$live_controls/tag-ruleset.json" >/dev/null
+          cmp -s "$live_controls/tag-ruleset.json" repository-controls/tag-ruleset.json
+          GH_TOKEN="$IMMUTABLE_RELEASES_ADMIN_TOKEN" gh api \
             -H 'X-GitHub-Api-Version: 2026-03-10' \
-            "repos/$GITHUB_REPOSITORY/immutable-releases"; })"
+            "repos/$GITHUB_REPOSITORY/immutable-releases" \
+            > "$live_controls/immutable-releases.json"
           jq -e '.enabled == true and
                  (.enforced_by_owner | type) == "boolean" and
                  (keys | sort) == ["enabled", "enforced_by_owner"]' \
-            <<<"$live_immutable" >/dev/null
-          live_immutable_digest="sha256:$(printf '%s\n' "$live_immutable" | sha256sum | awk '{print $1}')"
-          test "$live_immutable_digest" = "sha256:$(sha256sum \
-            repository-controls/immutable-releases.json | awk '{print $1}')"
+            "$live_controls/immutable-releases.json" >/dev/null
+          cmp -s "$live_controls/immutable-releases.json" repository-controls/immutable-releases.json
           tag="$GITHUB_REF_NAME"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -792,7 +799,7 @@ jobs:
           gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$tag" --notes "$notes"
 
   draft-verify:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs:
       - prepare
       - attest-and-create-draft
@@ -1055,7 +1062,7 @@ jobs:
           retention-days: 90
 
   draft-compatibility:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs:
       - attest-and-create-draft
       - draft-verify
@@ -1068,7 +1075,7 @@ jobs:
       contents: read
 
   seal-source-draft-and-aggregate-evidence:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs:
       - prepare
       - aggregate-attempt-2
@@ -1109,7 +1116,7 @@ jobs:
           draft_id="$(jq -r .id <<<"$draft_identity")"
           draft_digest="$(jq -r .digest <<<"$draft_identity")"
           mkdir -p sealed-qualification/draft
-          gh api -L "repos/$GITHUB_REPOSITORY/actions/artifacts/$draft_id/zip" > sealed-qualification/draft.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$draft_id/zip" > sealed-qualification/draft.zip
           test "$draft_digest" = "sha256:$(sha256sum sealed-qualification/draft.zip | awk '{print $1}')"
           unzip -q sealed-qualification/draft.zip -d sealed-qualification/draft
           draft_record="$(find sealed-qualification/draft -type f -name asset-verification.json -print -quit)"
@@ -1161,7 +1168,7 @@ jobs:
           retention-days: 90
 
   draft-external-drivers:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs:
       - prepare
       - attest-and-create-draft
@@ -1226,7 +1233,9 @@ jobs:
           printf 'EXTERNAL_DRIVER_SANDBOX_ROOT=%s\n' "$sandbox_root" >> "$GITHUB_ENV"
           printf 'EXTERNAL_DRIVER_STATE_DIR=%s\n' "$state_dir" >> "$GITHUB_ENV"
           printf 'EXTERNAL_DRIVER_WORK_DIR=%s\n' "$work_dir" >> "$GITHUB_ENV"
-          mkdir "$DRAFT_DOWNLOAD_DIR"
+          # Only the driver group may traverse the runner's download directory.
+          sudo install -d -o "$(id -u)" -g "$EXTERNAL_DRIVER_SANDBOX_USER" -m 0710 "$DRAFT_DOWNLOAD_DIR"
+          mkdir -m 0700 driver-controls-input
           mkdir "$EXTERNAL_DRIVER_EVIDENCE_DIR"
           mkdir "$EXTERNAL_DRIVER_EVIDENCE_DIR/executions"
           mkdir "$EXTERNAL_DRIVER_EVIDENCE_DIR/provisioning"
@@ -1236,7 +1245,7 @@ jobs:
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           artifact-ids: ${{ env.VERIFIED_CONTROLS_ARTIFACT_ID }}
-          path: ${{ env.EXTERNAL_DRIVER_EVIDENCE_DIR }}/repository-controls
+          path: driver-controls-input
           merge-multiple: true
 
       - name: Verify protected repository-control evidence
@@ -1245,7 +1254,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          controls="$GITHUB_WORKSPACE/$EXTERNAL_DRIVER_EVIDENCE_DIR/repository-controls"
+          controls="$GITHUB_WORKSPACE/driver-controls-input"
+          test -f "$controls/repository-controls.json"
+          test ! -L "$controls/repository-controls.json"
           [[ "$VERIFIED_CONTROLS_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
           [[ "$VERIFIED_REPOSITORY_CONTROLS_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           prefix="release-controls-${GITHUB_REF_NAME}-${GITHUB_SHA}-"
@@ -1283,9 +1294,11 @@ jobs:
              .immutable_releases.status == "verified" and
              .immutable_releases.enabled == true' \
             "$controls/repository-controls.json" >/dev/null
-          repository_controls_digest="sha256:$(sha256sum \
-            "$controls/repository-controls.json" | awk '{print $1}')"
-          printf 'REPOSITORY_CONTROLS_DIGEST=%s\n' "$repository_controls_digest" >> "$GITHUB_ENV"
+          # Keep the four raw API responses out of the nine-file driver package.
+          summary="$EXTERNAL_DRIVER_EVIDENCE_DIR/repository-controls/repository-controls.json"
+          install -D -m 0400 "$controls/repository-controls.json" "$summary"
+          test "sha256:$(sha256sum "$summary" | awk '{print $1}')" = "$VERIFIED_REPOSITORY_CONTROLS_DIGEST"
+          printf 'REPOSITORY_CONTROLS_DIGEST=%s\n' "$VERIFIED_REPOSITORY_CONTROLS_DIGEST" >> "$GITHUB_ENV"
 
       - name: Download and authenticate the draft Linux archive
         env:
@@ -1308,7 +1321,7 @@ jobs:
           test "$remote_sha" = "$GITHUB_SHA"
           gh attestation verify "$DRAFT_DOWNLOAD_DIR/$archive" -R "$GITHUB_REPOSITORY" \
             --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF"
-          tar -C "$DRAFT_DOWNLOAD_DIR" -xzf "$DRAFT_DOWNLOAD_DIR/$archive"
+          (umask 022; tar -C "$DRAFT_DOWNLOAD_DIR" -xzf "$DRAFT_DOWNLOAD_DIR/$archive")
           root="$GITHUB_WORKSPACE/$DRAFT_DOWNLOAD_DIR/pgworkbench-$VERSION-linux-amd64"
           binary="$root/pgworkbench"
           test -x "$binary"
@@ -1343,6 +1356,8 @@ jobs:
             "LANG=C" "LC_ALL=C" "TZ=UTC"
             "PGWORKBENCH_ROOT=$PGWORKBENCH_ROOT"
           )
+          "${sandbox_env[@]}" test -x "$PGWORKBENCH_BIN"
+          "${sandbox_env[@]}" test ! -w "$PGWORKBENCH_ROOT"
           identity="$("${sandbox_env[@]}" "$PGWORKBENCH_BIN" version)"
           binary_version="$(sed -n 's/.* version=\([^ ]*\).*/\1/p' <<<"$identity")"
           binary_commit="$(sed -n 's/.* commit=\([^ ]*\).*/\1/p' <<<"$identity")"
@@ -1850,7 +1865,7 @@ jobs:
           fi
 
   verify-publication-evidence:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs:
       - prepare
       - attest-and-create-draft
@@ -1954,6 +1969,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 022
           CANDIDATE_VERIFIER_SANDBOX_ROOT="$RUNNER_TEMP/pgworkbench-publication-verifier-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           tag="$GITHUB_REF_NAME"
           remote_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)"
@@ -2008,6 +2024,10 @@ jobs:
             repository-controls/repository-controls.json | LC_ALL=C sort)"
           actual_metadata="$(find draft-external-driver-evidence -type f -printf '%P\n' | LC_ALL=C sort)"
           test "$actual_metadata" = "$expected_metadata"
+          # The archive retains private directory modes. Let the verifier
+          # traverse just the metadata directories for its workspace write check.
+          sudo chgrp "$CANDIDATE_VERIFIER_SANDBOX_USER" draft-external-driver-evidence{,/executions,/provisioning,/repository-controls}
+          chmod 0750 draft-external-driver-evidence{,/executions,/provisioning,/repository-controls}
           while IFS= read -r relative; do
             jq -e 'type == "object"' "draft-external-driver-evidence/$relative" >/dev/null
           done <<<"$expected_metadata"
@@ -2536,7 +2556,7 @@ jobs:
           retention-days: 90
 
   seal-preventive-controls:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs:
       - prepare
       - attest-and-create-draft
@@ -2723,9 +2743,9 @@ jobs:
           test ! -e "$draft_dir"
           test ! -e "$controls_zip"
           test ! -e "$draft_zip"
-          gh api -L "repos/$GITHUB_REPOSITORY/actions/artifacts/$SOURCE_CONTROLS_ARTIFACT_ID/zip" \
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SOURCE_CONTROLS_ARTIFACT_ID/zip" \
             > "$controls_zip"
-          gh api -L "repos/$GITHUB_REPOSITORY/actions/artifacts/$DRAFT_VERIFICATION_ARTIFACT_ID/zip" \
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$DRAFT_VERIFICATION_ARTIFACT_ID/zip" \
             > "$draft_zip"
           test -f "$controls_zip"
           test ! -L "$controls_zip"
@@ -3028,7 +3048,7 @@ jobs:
           retention-days: 90
 
   publish-release:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs:
       - prepare
       - attest-and-create-draft
@@ -3256,7 +3276,7 @@ jobs:
           preventive_dir=preventive-controls-verification
           test ! -e "$preventive_zip"
           test ! -e "$preventive_dir"
-          gh api -L \
+          gh api \
             "repos/$GITHUB_REPOSITORY/actions/artifacts/$VERIFIED_PREVENTIVE_CONTROLS_ARTIFACT_ID/zip" \
             > "$preventive_zip"
           test -f "$preventive_zip"
@@ -3361,7 +3381,7 @@ jobs:
              all(.draft_asset_verification.inventory.assets[];
                (keys | sort) == ["digest","id","name","size"] and
                (((.id | type) == "string" and (.id | length) >= 1 and (.id | length) <= 256 and
-                 ((.id | test("[\\u0000-\\u001f\\u007f]")) | not)) or
+                 ((.id | test("[\u0000-\u001f\u007f]")) | not)) or
                 ((.id | type) == "number" and .id == (.id | floor) and
                  .id >= 1 and .id <= 9007199254740991)) and
                (.name | test("^[A-Za-z0-9][A-Za-z0-9._+-]{0,254}$")) and
@@ -3476,7 +3496,7 @@ jobs:
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
 
   public-verify:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs:
       - prepare
       - draft-verify
@@ -3773,7 +3793,7 @@ jobs:
           retention-days: 90
 
   published-compatibility:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs:
       - public-verify
     uses: ./.github/workflows/compatibility.yml
@@ -3785,7 +3805,7 @@ jobs:
       contents: read
 
   seal-published-compatibility:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs:
       - public-verify
       - published-compatibility
@@ -3813,7 +3833,7 @@ jobs:
           public_id="$(jq -r .id <<<"$public_identity")"
           public_digest="$(jq -r .digest <<<"$public_identity")"
           mkdir -p sealed-published/public
-          gh api -L "repos/$GITHUB_REPOSITORY/actions/artifacts/$public_id/zip" > sealed-published/public.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$public_id/zip" > sealed-published/public.zip
           test "$public_digest" = "sha256:$(sha256sum sealed-published/public.zip | awk '{print $1}')"
           unzip -q sealed-published/public.zip -d sealed-published/public
           public_record="$(find sealed-published/public -type f -name asset-verification.json -print -quit)"

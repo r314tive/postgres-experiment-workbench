@@ -296,4 +296,19 @@ jq -e '
   (.assets[] | select(.id == "apache-maven") | {sha256,size_bytes,format,root}) == {sha256:"ccd67d1ee4fd79339c9b6f95d1e5e1e0e0209a8c1b095d9291e009afa0a492a5",size_bytes:9130223,format:"zip",root:"apache-maven-3.8.4"}
 ' "$default_pins" >/dev/null || fail 'built-in acquisition pins drifted'
 
+(
+  # Exercise the same parser and config writer without starting a service.
+  # shellcheck source=scripts/provision_external_driver_gate.sh
+  source "$HELPER"
+  is_postgres_16 'postgres (PostgreSQL) 16.15'
+  is_postgres_16 'postgres (PostgreSQL) 16.4 (Ubuntu 16.4-1)'
+  for version in 'psql (PostgreSQL) 16.1' 'postgres (PostgreSQL) 160.1' 'postgres (PostgreSQL) 17.1'; do
+    if is_postgres_16 "$version"; then fail "accepted $version"; fi
+  done
+  settings=$(postgres_settings)
+  grep -Fxq "listen_addresses = '127.0.0.1'" <<<"$settings"
+  grep -Fxq 'port = 5432' <<<"$settings"
+  grep -Fxq "unix_socket_directories = ''" <<<"$settings"
+)
+
 printf 'PASS: hosted external-driver provisioning pins, layouts, cleanup, and release configs fail closed\n'

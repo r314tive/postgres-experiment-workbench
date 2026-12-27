@@ -66,6 +66,34 @@ check_environment() {
   fi
 }
 
+# Match the protected workflow's valid_durable_ref without fetching the object.
+# Keep the original value in jq, including any trailing whitespace or NULs.
+valid_review_ref() {
+  jq -e '
+    # The Go evidence verifier checks the decoded path. Only ASCII escapes
+    # can contribute to /actions/runs/ or /actions/artifacts/.
+    def hex: . as $digit | "0123456789abcdef" | index($digit);
+    def normalized_path:
+      ascii_downcase |
+      gsub("%(?<hi>[0-7])(?<lo>[0-9a-f])"; [((.hi | tonumber) * 16 + (.lo | hex))] | implode) |
+      ascii_downcase;
+    .PGWORKBENCH_TAG_RULESET_ADMIN_REVIEW_REF |
+    if type != "string" or length > 2048 or test("[[:cntrl:][:space:]#]|%(?![0-9A-Fa-f]{2})") then false
+    elif startswith("urn:") then
+      test("\\Aurn:[A-Za-z0-9][A-Za-z0-9-]{0,30}[A-Za-z0-9]:(?!/)[-A-Za-z0-9._~!$&\\x27()*+,;=:@/%]+\\z") and
+      (ascii_downcase | startswith("urn:urn:") | not)
+    else
+      capture("\\A(?<scheme>https|s3|gs)://(?<host>[A-Za-z0-9.-]+)(?::[0-9]{1,5})?(?<path>/[^?]+)(?:\\?.*)?\\z") |
+      (.host | ascii_downcase | sub("\\.+\\z"; "")) as $host |
+      (.path | normalized_path) as $path |
+      .scheme != "https" or (
+        $host != "pipelines.actions.githubusercontent.com" and $host != "objects.githubusercontent.com" and
+        ($host != "github.com" or ($path | test("/actions/(runs|artifacts)/") | not)) and
+        ($host != "api.github.com" or ($path | contains("/actions/artifacts/") | not)))
+    end
+  ' >/dev/null 2>&1
+}
+
 printf 'Checking GitHub release setup for %s (read-only)\n' "$repo"
 if read_pages 'environment list' 'environments?per_page=100'; then
   environments=$pages
@@ -94,23 +122,28 @@ if read_pages 'release-publication variables' 'environments/release-publication/
       else error("invalid") end' <<<"$pages" 2>/dev/null); then
     problem 'invalid release-publication variable list'
   else
-    for field in REVIEW_REF REVIEW_DIGEST REVIEWER REVIEWED_AT REVIEWED_ID REVIEWED_UPDATED_AT; do
-      key="PGWORKBENCH_TAG_RULESET_ADMIN_$field"
-      if ! jq -e --arg key "$key" '.[$key] | type == "string" and test("\\S")' <<<"$variables" >/dev/null 2>&1; then
-        problem "set a nonempty $key in release-publication"
-      fi
-    done
+    if ! valid_review_ref <<<"$variables"; then
+      problem 'PGWORKBENCH_TAG_RULESET_ADMIN_REVIEW_REF must be a durable https, s3, gs or urn reference, not an Actions run or artifact'
+    fi
+    if ! jq -e '.PGWORKBENCH_TAG_RULESET_ADMIN_REVIEW_DIGEST | test("\\Asha256:[0-9a-f]{64}\\z")' \
+        <<<"$variables" >/dev/null 2>&1; then
+      problem 'PGWORKBENCH_TAG_RULESET_ADMIN_REVIEW_DIGEST must be sha256: followed by 64 lowercase hex digits'
+    fi
+    if ! jq -e '.PGWORKBENCH_TAG_RULESET_ADMIN_REVIEWER | test("\\A[A-Za-z0-9][A-Za-z0-9._@+:-]{0,127}\\z")' \
+        <<<"$variables" >/dev/null 2>&1; then
+      problem 'PGWORKBENCH_TAG_RULESET_ADMIN_REVIEWER must be a 1-128 character administrator identifier'
+    fi
     if ! review_id=$(jq -er '.PGWORKBENCH_TAG_RULESET_ADMIN_REVIEWED_ID |
-        select(type == "string" and test("^[1-9][0-9]*\\z") and (tonumber <= 9007199254740991))' \
+        select(type == "string" and test("\\A[1-9][0-9]*\\z") and (tonumber <= 9007199254740991))' \
         <<<"$variables" 2>/dev/null); then
-      problem 'reviewed ruleset ID must be a positive JSON-safe integer'
+      problem 'PGWORKBENCH_TAG_RULESET_ADMIN_REVIEWED_ID must be a positive JSON-safe integer'
     fi
     if ! jq -e '
         def instant: . as $text | fromdateiso8601 | select(todateiso8601 == $text);
-        (.PGWORKBENCH_TAG_RULESET_ADMIN_REVIEWED_AT | instant) >=
-        (.PGWORKBENCH_TAG_RULESET_ADMIN_REVIEWED_UPDATED_AT | instant)
+        (.PGWORKBENCH_TAG_RULESET_ADMIN_REVIEWED_AT | instant) as $reviewed |
+        (.PGWORKBENCH_TAG_RULESET_ADMIN_REVIEWED_UPDATED_AT | instant) <= $reviewed and $reviewed <= now
       ' <<<"$variables" >/dev/null 2>&1; then
-      problem 'use UTC timestamps to seconds and review the current ruleset revision after its last update'
+      problem 'use UTC timestamps to seconds with REVIEWED_UPDATED_AT <= REVIEWED_AT <= now'
     fi
   fi
 fi

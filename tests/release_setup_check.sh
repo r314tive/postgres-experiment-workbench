@@ -38,15 +38,16 @@ if [[ ${0##*/} == gh ]]; then
       esac
       ;;
     environments/release-publication/variables\?per_page=100)
-      jq -cn --arg test "$fixture" '
-        def var($key;$value): {name:("PGWORKBENCH_TAG_RULESET_ADMIN_" + $key), value:$value};
+      jq -cn --arg test "$fixture" --arg field "${review_field:-}" --arg replacement "${review_value:-}" '
+        def var($key;$value): {name:("PGWORKBENCH_TAG_RULESET_ADMIN_" + $key),
+                              value:(if $key == $field then $replacement else $value end)};
         if $test == "empty" then [{variables:[]}]
         else [{variables:[var("REVIEW_REF";"urn:example:SECRET_SENTINEL"),
                            var("REVIEWER";"SECRET_SENTINEL"),
                            var("REVIEW_DIGEST"; if $test == "blank" then "  " else "sha256:" + ("a"*64) end)]},
               {variables:[var("REVIEWED_ID";if $test == "id" then "7/../unsafe" else "7" end),
-                          var("REVIEWED_AT";if $test == "early" then "2026-01-01T00:00:00Z" else "2026-09-10T00:00:00Z" end),
-                          var("REVIEWED_UPDATED_AT";"2026-09-09T00:00:00Z")]}] end'
+                          var("REVIEWED_AT";if $test == "early" then "2020-01-01T00:00:00Z" else "2020-09-10T00:00:00Z" end),
+                          var("REVIEWED_UPDATED_AT";"2020-09-09T00:00:00Z")]}] end'
       ;;
     rulesets\?targets=tag\&includes_parents=true\&per_page=100)
       case "$fixture" in
@@ -57,10 +58,10 @@ if [[ ${0##*/} == gh ]]; then
       ;;
     rulesets/7)
       jq -cn --arg test "$fixture" '[{
-        id:7,target:"tag",enforcement:"active",updated_at:"2026-09-09T00:00:00Z",
+        id:7,target:"tag",enforcement:"active",updated_at:"2020-09-09T00:00:00Z",
         conditions:{ref_name:{include:["refs/tags/v*"],exclude:[]}},
         rules:[{type:"creation"},{type:"update"},{type:"deletion"}]}
-        | if $test == "stale" then .updated_at = "2026-09-09T01:00:00Z"
+        | if $test == "stale" then .updated_at = "2020-09-09T01:00:00Z"
           elif $test == "exclude" then .conditions.ref_name.exclude = ["refs/tags/v1*"]
           elif $test == "missing-rule" then del(.rules[2])
           elif $test == "similar-rule" then .rules[0].type = "recreation"
@@ -110,5 +111,38 @@ check hidden 1
 [[ $report == *'not found or hidden'* ]]
 for test in offline malformed self reviewers branch extra blank id early other stale exclude missing-rule similar-rule inactive; do
   check "$test" 1
+done
+
+check_review() {
+  local field=$1 value=$2 want=${3:-1}
+  review_field="$field" review_value="$value" check "$field:${BASH_LINENO[0]}" "$want"
+  if [[ $report == *"$value"* || ( $want == 1 && $report != *"$field"* ) ]]; then
+    echo "FAIL: missing or unredacted $field diagnostic" >&2
+    exit 1
+  fi
+}
+
+check_review REVIEWED_AT '2020-09-09T00:00:00Z' 0
+check_review REVIEWED_AT '2999-01-01T00:00:00Z'
+check_review REVIEWED_AT '2020-09-10T00:00:00+00:00'
+check_review REVIEW_DIGEST "sha256:$(printf '%064d' 0)" 0
+check_review REVIEW_DIGEST "sha256:$(printf '%063d' 0)A"
+check_review REVIEW_DIGEST 'sha256:abc'
+check_review REVIEWER "a+_@.:-$(printf '%0121d' 0)" 0
+check_review REVIEWER "a$(printf '%0128d' 0)"
+check_review REVIEWER 'Admin Name'
+check_review REVIEWER $'Admin\n'
+check_review REVIEW_REF 'https://evidence.example.org:443/review%20record?version=1' 0
+check_review REVIEW_REF 'gs://bucket/review' 0
+check_review REVIEW_REF 's3://bucket/review' 0
+check_review REVIEW_REF 'urn:example:review%20record/1' 0
+check_review REVIEW_REF "urn:ab:$(printf '%02042d' 0)"
+for ref in 'http://example.org/review' 'https://example.org/?query' 'https://user@example.org/review' \
+    'https://example.org/review#one' 's3://bucket/bad%0X' 'urn:urn:review' 'urn:example:/review' \
+    'https://GitHub.com.:443/a/b/actions/RUNS/1' 'https://github.com/a/b/actions/artifacts/1' \
+    'https://github.com/a/b/%41ctions%2fruns/1' \
+    'https://api.github.com/repos/a/b/actions/artifacts/1' 'https://objects.githubusercontent.com/obj' \
+    'https://pipelines.actions.githubusercontent.com/obj'; do
+  check_review REVIEW_REF "$ref"
 done
 echo 'PASS: read-only release setup diagnostics and redaction'
