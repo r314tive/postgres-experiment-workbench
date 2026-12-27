@@ -27,6 +27,7 @@ Tested locally on macOS arm64 with PostgreSQL 17.7. From a Git checkout:
 
 From the root of an unpacked macOS build (no Git or Go required):
 
+    export PGWORKBENCH_ROOT="$PWD"
     ./pgworkbench review --handoff examples/review/handoff.json
 
 To edit a copy, run `./pgworkbench pack init` with a new directory outside

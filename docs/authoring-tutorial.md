@@ -6,40 +6,55 @@ PostgreSQL installation.
 
 ## 1. Extract and inspect the release
 
+On an Apple silicon Mac, start in a new, writable directory with the
+verified archive. Use a fresh shell with Bash 5 first on `PATH` and no
+database or experiment overrides. Set `PGWORKBENCH_RELEASE_VERSION` to
+the version on the archive, without the leading `v`. Stop on any error.
+
 ```bash
 release_version="${PGWORKBENCH_RELEASE_VERSION:?export PGWORKBENCH_RELEASE_VERSION}"
-tar -xzf "pgworkbench-${release_version}-darwin-arm64.tar.gz"
-cd "pgworkbench-${release_version}-darwin-arm64"
-
-export PGWORKBENCH_BIN="$PWD/pgworkbench"
-"$PGWORKBENCH_BIN" version
-"$PGWORKBENCH_BIN" pack validate
-"$PGWORKBENCH_BIN" compatibility show
+tar -xzf "pgworkbench-${release_version}-darwin-arm64.tar.gz" &&
+  cd "pgworkbench-${release_version}-darwin-arm64" &&
+  export PGWORKBENCH_BIN="$PWD/pgworkbench" PGWORKBENCH_ROOT="$PWD" &&
+  "$PGWORKBENCH_BIN" version &&
+  "$PGWORKBENCH_BIN" pack validate &&
+  "$PGWORKBENCH_BIN" compatibility show
 ```
+
+Check the commit and the original pack ID, version and digest against the
+release manifest. Record them before editing anything. The binary path
+alone doesn't select the pack: a previous `PGWORKBENCH_ROOT` takes precedence.
 
 Use a runtime-gated archive matching the host OS and architecture for this
 native tutorial. The current ledger runtime-gates `darwin/arm64` and
 `linux/amd64`; `darwin/amd64` and `linux/arm64` are compile/package-only and
-must not be inferred to support this execution path. Native execution also
-requires PostgreSQL server and client binaries; point the workbench at them
-when they are not already on `PATH`:
+must not be inferred to support this execution path. Use the `pg_config`
+from a trusted PostgreSQL server installation:
 
 ```bash
-export PGWORKBENCH_NATIVE_BINDIR=/path/to/postgresql/bin
-"$PGWORKBENCH_BIN" doctor --runtime native
+PGWORKBENCH_NATIVE_BINDIR="$(pg_config --bindir)" &&
+  export PGWORKBENCH_NATIVE_BINDIR &&
+  "$PGWORKBENCH_NATIVE_BINDIR/postgres" --version &&
+  "$PGWORKBENCH_BIN" doctor --runtime native
 ```
 
+If `pg_config` is missing or selects a different installation, set
+`PGWORKBENCH_NATIVE_BINDIR` to the absolute server bin directory instead.
+Missing Go, Make, ripgrep or GitHub CLI may produce warnings. They are
+optional here. Resolve any `FAIL` before continuing.
+
 ## 2. Create an editable pack
+
+Use a new directory. If `pack init` fails, don't enter or edit an old lab.
 
 ```bash
 "$PGWORKBENCH_BIN" pack init \
   --id my-postgres-lab \
   --version 0.1.0 \
-  ../my-postgres-lab
-
-cd ../my-postgres-lab
-export PGWORKBENCH_ROOT="$PWD"
-"$PGWORKBENCH_BIN" pack validate
+  ../my-postgres-lab &&
+  cd ../my-postgres-lab &&
+  export PGWORKBENCH_ROOT="$PWD" &&
+  "$PGWORKBENCH_BIN" pack validate
 ```
 
 `pack init` copies a complete executable starter rather than a fragment. Keep
@@ -48,13 +63,7 @@ to use the edited pack.
 
 ## 3. Make one bounded scenario change
 
-Start by copying `experiments/smoke.env` to a new name:
-
-```bash
-cp experiments/smoke.env experiments/my-smoke.env
-```
-
-Replace the contents of `experiments/my-smoke.env` with this setup-only check.
+Create `experiments/my-smoke.env` in the editable pack with this setup-only check.
 The `small` smoke setup recreates the `smoke` schema and inserts 10,000 rows:
 
 ```text
@@ -84,7 +93,8 @@ PGWORKBENCH_RUNTIME=native EXPERIMENT_RUN_ID="$run_id" \
   "$PGWORKBENCH_BIN" experiment plan --expanded my-smoke
 ```
 
-Check the run ID, `TOPOLOGY_RUNTIME=native`, and `NATIVE_DATA_DIR` under
+Record the edited pack digest separately. Check the run ID,
+`TOPOLOGY_RUNTIME=native`, and `NATIVE_DATA_DIR` under
 this pack's `.tmp/native/single/` before starting PostgreSQL:
 
 ```bash
