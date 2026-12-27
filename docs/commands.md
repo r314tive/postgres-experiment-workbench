@@ -27,10 +27,13 @@ as `generated/received.json` for these offline commands:
 ```sh
 generated/bin/pgworkbench report review --handoff generated/received.json
 generated/bin/pgworkbench report review --handoff generated/received.json --compare examples/review/handoff.json
+generated/bin/pgworkbench report review --handoff generated/received.json --input > generated/replay.json
 ```
 
 The first reads the report. The second compares declarations and SQL,
 not whether the change met its objectives. Check the recorded verdict.
+The third exports an editable plan with the SQL inline. Use a new filename
+and [inspect it before replay](sql-review.md#replay-on-macos).
 See [what happens when the expectations also change](sql-review.md#the-fifth-row).
 
 ## Benchmarks
@@ -656,7 +659,7 @@ go run ./cmd/pgworkbench version
 go run ./cmd/pgworkbench doctor
 go run ./cmd/pgworkbench profile list
 go run ./cmd/pgworkbench profile validate
-go run ./cmd/pgworkbench experiment plan smoke
+PGWORKBENCH_RUNTIME=native go run ./cmd/pgworkbench experiment plan --expanded smoke
 go run ./cmd/pgworkbench experiment run --runtime native smoke
 go run ./cmd/pgworkbench pack validate
 go run ./cmd/pgworkbench benchmark list

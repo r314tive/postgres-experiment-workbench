@@ -45,7 +45,8 @@ run_plan() {
   else
     [[ "$rc" == 1 ]] || return 1
   fi
-  grep -Fxq "Handoff: $expected" <<<"$output" || return 1
+  grep -Fxq 'Handoff: verified' <<<"$output" || return 1
+  grep -Fxq "Recorded verdict: $expected" <<<"$output" || return 1
   archive="$(sed -n 's/^Handoff archive: //p' <<<"$output")"
   [[ -f "$archive" ]] || return 1
   printf '%s\n' "$archive"
@@ -61,6 +62,9 @@ check_report() {
   grep -F 'Lock expected: independent; observed: independent' "$report"
   grep -F 'Rows expected: 0; observed: 0 (PostgreSQL: UPDATE 0)' "$report"
   grep -F "**retention ($expected)**" "$report"
+  local summary
+  summary="$(sed '/^Batch: /,$d' "$report")"
+  [[ "$(grep -Fc "observed \"$ids\"" <<<"$summary")" == 2 ]]
   # Skip the extra detail printed for the first mismatch.
   local steps
   steps="$(sed -n '/^## Trial: retention$/,$p' "$report" | sed -n '/^### Step 2:/,$p')"

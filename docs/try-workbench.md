@@ -17,7 +17,9 @@ tools before running either command.
 
 The starter prints a new private workspace under `generated/try.XXXXXXXX`.
 It exports the built-in pack there, runs `doctor` and shows the expanded
-plan. It uses the pack's `.env.example`, ignores the checkout's `.env` and
+plan. Look for runtime `native`, run ID `starter-smoke`, and metrics and
+snapshots both set to `0`. The preview doesn't start PostgreSQL.
+The starter uses the pack's `.env.example`, ignores the checkout's `.env` and
 inherited database settings, and creates a separate cluster on a dynamic
 `127.0.0.1` port with a one-use password. It never needs a running database.
 

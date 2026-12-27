@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
 )
@@ -122,7 +123,7 @@ func TestHandoffSummary(t *testing.T) {
 				t.Fatal(top)
 			}
 			if tc.value == "2" && (strings.Count(top, "value mismatch") != 2 ||
-				strings.Count(top, "Expected \"1\"; observed \"2\"") != 1) {
+				strings.Count(top, "Expected \"1\"; observed \"2\"") != 2) {
 				t.Fatal(top)
 			}
 			b.Reset()
@@ -131,5 +132,51 @@ func TestHandoffSummary(t *testing.T) {
 				t.Fatal("partial report for missing retry tag")
 			}
 		})
+	}
+}
+
+func TestHandoffShowsWhatSurvivedEvenWhenBothPlansPass(t *testing.T) {
+	two, zero := int64(2), int64(0)
+	batch := evidence.DigestBytes([]byte("batch"))
+	for _, value := range []string{"east/9,north/41,west/6", "east/9,north/42,west/6"} {
+		in := Input{Question: "Which revisions remain?", Limits: "one batch", Steps: []Step{
+			{Name: "Apply", SQL: "DELETE FROM t", Check: "SELECT ids FROM state", Expected: value, ExpectedRows: &two},
+			{Name: "Repeat", SQL: "DELETE FROM t", Check: "SELECT ids FROM state", Expected: value, ExpectedRows: &zero},
+		}}
+		in.TrialBinding = Plan{"cache": in}.Binding(batch, "cache")
+		r := Result{Input: in, Actual: []string{value, value}, CommandTags: map[string]string{"Apply": "DELETE 2", "Repeat": "DELETE 0"}}
+		trials := Trials{"cache": {Result: r, Status: "passed", Version: "170007"}}
+		var b strings.Builder
+		if err := trials.RenderHandoff(&b, batch); err != nil {
+			t.Fatal(err)
+		}
+		top, _, ok := strings.Cut(b.String(), "Batch: ")
+		if !ok || !strings.Contains(top, "author's expectations") ||
+			!strings.Contains(top, "Apply: DELETE 2 (expected 2); observed \""+value+"\"") ||
+			!strings.Contains(top, "Repeat: DELETE 0 (expected 0); observed \""+value+"\"") {
+			t.Fatal(top)
+		}
+	}
+}
+
+func TestHandoffSummaryBoundsTextButKeepsFullValues(t *testing.T) {
+	batch := evidence.DigestBytes([]byte("batch"))
+	prefix := strings.Repeat("界", 100)
+	in := Input{Question: "Which value?", Limits: "one row", Steps: []Step{
+		{Name: "Check", SQL: "SELECT 1", Check: "SELECT 1", Expected: prefix + "A"},
+	}}
+	in.TrialBinding = Plan{"one": in}.Binding(batch, "one")
+	r := Result{Input: in, Actual: []string{prefix + "B"}}
+	trials := Trials{"one": {Result: r, Status: "failed", Version: "170007"}}
+	var b strings.Builder
+	if err := trials.RenderHandoff(&b, batch); err != nil {
+		t.Fatal(err)
+	}
+	top, details, ok := strings.Cut(b.String(), "Batch: ")
+	if !ok || !utf8.ValidString(top) || strings.Contains(top, prefix) ||
+		!strings.Contains(top, "value mismatch at character 101") || !strings.Contains(top, "truncated; see full step below") ||
+		!strings.Contains(top, "界A\"; observed") || !strings.Contains(top, "界B\"") ||
+		!strings.Contains(details, prefix+"A") || !strings.Contains(details, prefix+"B") {
+		t.Fatal(b.String())
 	}
 }

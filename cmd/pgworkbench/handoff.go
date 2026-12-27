@@ -97,7 +97,7 @@ func runHandoff(root, path string, runTrial func(string, sqlreview.Input, review
 	if err := diagnosticFile(report, func(w io.Writer) error { return checked.RenderHandoff(w, h.Batch) }); err != nil {
 		return err
 	}
-	fmt.Printf("Handoff: %s\nSummary: %s\nHandoff archive: %s\n", h.Status, report, archive)
+	fmt.Printf("Handoff: verified\nRecorded verdict: %s\nSummary: %s\nHandoff archive: %s\n", h.Status, report, archive)
 	if h.Status != "passed" {
 		return fmt.Errorf("one or more review trials failed")
 	}
@@ -176,12 +176,39 @@ func reportHandoff(args []string) error {
 		if err := p.Compare(local); err != nil {
 			return fmt.Errorf("%w (recorded verdict: %s)", err, trials.Status())
 		}
-		fmt.Printf("Declarations and SQL: match\nRecorded verdict: %s\n", trials.Status())
+		fmt.Printf("Handoff: verified\nDeclarations and SQL: match\nRecorded verdict: %s\n", trials.Status())
+		fmt.Println("The verdict uses the author's expectations. Check the observed values against your own rule.")
 		return nil
 	}
 	if len(args) == 2 {
-		enc := json.NewEncoder(os.Stdout)
-		return enc.Encode(p.Inline())
+		return writeReplayPlan(os.Stdout, p.Inline())
 	}
 	return trials.RenderHandoff(os.Stdout, h.Batch)
+}
+
+// Keep SQL operators legible and each expectation on its own line. Indentation
+// counts toward both the plan and per-scenario limits enforced by ReadPlan.
+func writeReplayPlan(w io.Writer, p sqlreview.Plan) error {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(p); err != nil {
+		return err
+	}
+	if buf.Len() > sqlreview.MaxInput {
+		var trials map[string]json.RawMessage
+		if err := json.Unmarshal(buf.Bytes(), &trials); err != nil {
+			return err
+		}
+		for _, data := range trials {
+			if len(data) > sqlreview.MaxInput || buf.Len() > sqlreview.MaxTrials*sqlreview.MaxInput {
+				compact := json.NewEncoder(w)
+				compact.SetEscapeHTML(false)
+				return compact.Encode(p)
+			}
+		}
+	}
+	_, err := buf.WriteTo(w)
+	return err
 }
