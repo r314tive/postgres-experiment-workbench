@@ -147,13 +147,15 @@ seven published cells. This binds records to observed provider identities under
 the trust model above.
 
 A post-publication failure leaves the immutable release public and the evidence
-index at `NO-GO`. Do not replace its assets. For transient failures in
-`public-verify` or published compatibility, prefer
-`gh run rerun <run-id> --failed`. A targeted
-`gh run rerun <run-id> --job <job-database-id>` is allowed only for those jobs;
-GitHub also reruns their dependants. Never target `publish-release`, a
-draft/source job, or the complete workflow after publication. If the read-only
-rerun cannot recover, prepare a new candidate.
+index at `NO-GO`. Do not replace its assets. For a transient failure, locate
+the **public-verify** job in the original tag run. Confirm its release, SHA
+and job database ID, then use `gh run rerun <run-id> --job <public-verify-job-id>`.
+[GitHub reruns dependent jobs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
+so the public record and all seven compatibility uploads will share one
+attempt number. Retrying just a failed cell or the final sealer can leave
+the other records on the previous attempt. Never target `publish-release`,
+a draft/source job, or the complete workflow after publication. If the
+read-only retry cannot recover, prepare a new candidate.
 
 ## Adoption and review boundaries
 

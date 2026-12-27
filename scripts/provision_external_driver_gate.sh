@@ -740,35 +740,43 @@ print("sha256:" + hashlib.sha256("".join(lines).encode()).hexdigest())
 PY
 }
 
+is_postgres_16() {
+  [[ $1 =~ ^postgres\ \(PostgreSQL\)\ 16([.[:space:]]|$) ]]
+}
+
+postgres_settings() {
+  # Every client uses TCP. A socket below the attempt-specific runner
+  # directory can exceed the platform's Unix socket pathname limit.
+  printf "listen_addresses = '127.0.0.1'\n"
+  printf 'port = %d\n' "$POSTGRES_PORT"
+  printf "unix_socket_directories = ''\n"
+  printf 'fsync = off\n'
+  printf 'synchronous_commit = off\n'
+  printf 'full_page_writes = off\n'
+  printf 'shared_buffers = 128MB\n'
+  printf 'max_connections = 100\n'
+  printf 'max_locks_per_transaction = 256\n'
+}
+
 start_postgres() {
   local bindir=/usr/lib/postgresql/16/bin
   for command in initdb pg_ctl pg_isready psql postgres; do
     [[ -x "$bindir/$command" ]] || fail "PostgreSQL 16 command is missing: $bindir/$command"
   done
-  "$bindir/postgres" --version | grep -Eq 'PostgreSQL 16([.[:space:]]|$)' ||
+  local server_version
+  server_version=$("$bindir/postgres" --version)
+  is_postgres_16 "$server_version" ||
     fail 'external-driver gate requires PostgreSQL 16'
   if "$bindir/pg_isready" -h 127.0.0.1 -p "$POSTGRES_PORT" -t 1 >/dev/null 2>&1; then
     fail "port $POSTGRES_PORT is already serving PostgreSQL; refusing to reuse it"
   fi
   local pgdata="$STATE_DIR/pgdata"
-  local socket="$STATE_DIR/pgsocket"
-  mkdir -m 0700 "$socket"
   "$bindir/initdb" -D "$pgdata" --username=postgres --auth-local=trust --auth-host=trust \
     --no-locale --encoding=UTF8 >"$STATE_DIR/logs/initdb.log" 2>&1
-  {
-    printf "listen_addresses = '127.0.0.1'\n"
-    printf 'port = %d\n' "$POSTGRES_PORT"
-    printf "unix_socket_directories = '%s'\n" "$socket"
-    printf 'fsync = off\n'
-    printf 'synchronous_commit = off\n'
-    printf 'full_page_writes = off\n'
-    printf 'shared_buffers = 128MB\n'
-    printf 'max_connections = 100\n'
-    printf 'max_locks_per_transaction = 256\n'
-  } >> "$pgdata/postgresql.conf"
+  postgres_settings >> "$pgdata/postgresql.conf"
+  printf '%s\n' "$bindir" > "$STATE_DIR/postgres-bindir.path"
   "$bindir/pg_ctl" -D "$pgdata" -l "$STATE_DIR/logs/postgres.log" -w start
   "$bindir/pg_isready" -h 127.0.0.1 -p "$POSTGRES_PORT" -t 5 >/dev/null
-  printf '%s\n' "$bindir" > "$STATE_DIR/postgres-bindir.path"
 }
 
 psql_scalar() {
@@ -1025,4 +1033,6 @@ main() {
   esac
 }
 
-main "$@"
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  main "$@"
+fi

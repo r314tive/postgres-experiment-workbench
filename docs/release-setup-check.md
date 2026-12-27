@@ -30,8 +30,13 @@ environment credential as a command argument.
   dedicated repository-scoped Administration-read secret. The check can
   confirm the name only. The workflow verifies access with that credential.
 - Set the six [ruleset review variables](release-evidence.md) in the same
-  environment. The check looks for nonempty values, checks the reviewed ID
-  and UTC timestamps, and compares the ruleset revision with GitHub.
+  environment. Use a durable `https:`, `s3:`, `gs:` or `urn:` reference
+  (not an Actions run or artifact), and `sha256:` followed by 64 lowercase
+  hex digits. The reviewer identifier must match
+  `[A-Za-z0-9][A-Za-z0-9._@+:-]{0,127}`.
+  The check compares the ruleset ID and last update with GitHub. Give both
+  timestamps in UTC to the second (`YYYY-MM-DDTHH:MM:SSZ`). The review must
+  be no earlier than the update and no later than the local clock.
   Renew the signed bypass review after any ruleset edit.
 - The reviewed tag ruleset must be active, include only `refs/tags/v*`,
   have no exclusions and restrict creation, updates and deletion. Immutable
@@ -42,8 +47,8 @@ lists missing, inconsistent or unreadable settings. A 404 can also mean the
 account lacks visibility. Check access before recreating resources. Exit `2`
 indicates invalid arguments or missing tools.
 
-The check does not authenticate a signature, validate the contents of a
-review reference, verify reviewer privileges or confirm that protected
-credentials work. The [release workflow](release.md#protected-publication-gates)
+The check does not fetch the review, authenticate a signature, verify
+reviewer privileges or confirm that protected credentials work.
+The [release workflow](release.md#protected-publication-gates)
 still requires the full evidence and approval process. A successful setup
 check never grants release authorization.

@@ -180,12 +180,13 @@ started manually:
 
 ```bash
 release_version="${PGWORKBENCH_RELEASE_VERSION:?export PGWORKBENCH_RELEASE_VERSION}"
-gh workflow run release-snapshot.yml -f version="$release_version"
+gh workflow run release-snapshot.yml --ref main -f version="$release_version"
 ```
 
-A manual dispatch stops after the read-only build and semantic artifact
-verification path. It cannot request an attestation token, create a draft, or
-reach any publication job; only a `v*` tag run can cross that boundary.
+A branch dispatch checks the changelog and stops after read-only candidate
+verification. Check the run's head SHA against the intended commit. A manual
+dispatch on a tag is rejected. Only a push of a `v*` tag can enter the
+protected jobs. The rehearsal does not test their approvals or credentials.
 
 The aggregate jobs run:
 

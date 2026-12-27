@@ -321,7 +321,10 @@ runtime-supported until real execution cells are added and pass.
    `main` commit. Verify their `headSha` equals the intended candidate SHA.
    Any later edit, including release-note text, creates a new candidate and
    requires every commit-bound gate again.
-4. Before consuming the version tag, optionally dispatch `release-snapshot.yml`
+4. Run [the read-only setup check](release-setup-check.md) before consuming
+   the version tag. Confirm who can create it under the active ruleset and
+   who can independently approve the external-driver job. Resolve failures
+   first. Optionally [dispatch the rehearsal](ci.md#release-snapshot-workflow)
    on that `main` commit with `version=<version>`. The untagged path runs source
    compatibility, both aggregate attempts, snapshot construction, and read-only
    candidate verification without entering publication jobs; verify its
@@ -358,14 +361,9 @@ runtime-supported until real execution cells are added and pass.
 12. Require all seven compatibility cells to pass again from those published
     archives. A public release with a failed post-publication gate exists but is
     `NO-GO` for v1/adoption claims.
-    For a transient post-publication failure, use
-    `gh run rerun <run-id> --failed` by default. A targeted
-    `gh run rerun <run-id> --job <job-database-id>` is also safe only when the
-    selected job is `public-verify` or one of the published-archive
-    compatibility jobs; GitHub reruns that job and its dependants, not its
-    publication ancestors. Never target `publish-release`, any draft/source
-    gate, or rerun the complete workflow after publication: those paths reach
-    intentional existing-release/draft-state guards.
+    For a transient post-publication failure, restart at `public-verify`:
+    [retry the read-only jobs together](release-evidence.md#publication-boundary).
+    Do not rerun the complete workflow or any publication job.
 13. Copy all outputs into the durable release-specific index described in
     [release-evidence.md](release-evidence.md); Actions retention is not the
     evidence archive.

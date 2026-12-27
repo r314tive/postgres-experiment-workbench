@@ -124,7 +124,9 @@ under runner-temporary roots and are never upload inputs.
 The hosted image's distro PostgreSQL service is stopped first. The workflow and
 helper both reject a server already answering on `127.0.0.1:5432`. The helper
 then runs PostgreSQL 16's `initdb` under its owned state root, sets loopback-only
-listening, and applies disposable durability settings. These settings make the
+TCP listening, disables Unix sockets and applies disposable durability settings.
+Every driver connects over TCP; no socket path has to fit under the runner's
+attempt-specific state directory. These settings make the
 cell unsuitable for performance measurement by design.
 
 All datasets are prepared before execute-only adapter runs:

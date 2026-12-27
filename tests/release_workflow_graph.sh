@@ -13,7 +13,7 @@ job_block() {
     $0 == header { active = 1 }
     active && $0 ~ /^  [A-Za-z0-9_-]+:$/ && $0 != header { exit }
     active { print }
-  ' "$WORKFLOW"
+  ' "${2:-$WORKFLOW}"
 }
 
 require_line() {
@@ -130,6 +130,20 @@ require_line "$release_header" '  cancel-in-progress: false' \
 require_line "$check_header" 'permissions:' 'check workflow must declare fail-closed top-level permissions'
 require_line "$check_header" '  contents: read' 'check workflow must default to read-only repository contents'
 
+for job in attest-and-create-draft draft-verify draft-compatibility \
+  seal-source-draft-and-aggregate-evidence draft-external-drivers \
+  verify-publication-evidence seal-preventive-controls publish-release \
+  public-verify published-compatibility seal-published-compatibility; do
+  require_line "$(job_block "$job")" "    if: github.event_name == 'push' && github.ref_type == 'tag'" \
+    "only a tag push may enter $job"
+done
+require_text "$prepare" 'if [[ "$GITHUB_EVENT_NAME" != push ]]; then' \
+  'release rehearsals must reject manual dispatches on tags'
+if grep -Eq 'gh api (.* )?(-L|--location)( |$)' "$WORKFLOW"; then
+  echo 'FAIL: gh api follows redirects without curl flags' >&2
+  exit 1
+fi
+
 require_line "$source_compatibility" '      version: ${{ needs.prepare.outputs.version }}' \
   'source compatibility must use the exact version resolved by prepare'
 require_line "$source_compatibility" '      attestations: read' \
@@ -189,8 +203,6 @@ for forbidden in 'contents: write' 'id-token: write' 'attestations: write' \
   fi
 done
 
-require_line "$attest_and_create_draft" "    if: github.ref_type == 'tag'" \
-  'attestation and draft creation must be tag-only'
 require_line "$attest_and_create_draft" '      - build-snapshot' \
   'protected draft creation must consume the exact build artifact'
 require_line "$attest_and_create_draft" '      - verify-candidate-artifact' \
@@ -218,10 +230,10 @@ require_text "$attest_and_create_draft" '([.rules[].type] | index("update")) != 
   'protected pre-draft control must prohibit tag updates'
 require_text "$attest_and_create_draft" '([.rules[].type] | index("deletion")) != null' \
   'protected pre-draft control must prohibit tag deletion'
-require_text "$attest_and_create_draft" 'test "$live_ruleset_digest" = "sha256:$(sha256sum' \
-  'protected publisher must bind the final live ruleset bytes to preflight evidence'
-require_text "$attest_and_create_draft" 'test "$live_immutable_digest" = "sha256:$(sha256sum' \
-  'protected publisher must bind final immutable-release bytes to preflight evidence'
+for response in tag-ruleset.json immutable-releases.json; do
+  require_text "$attest_and_create_draft" "cmp -s \"\$live_controls/$response\" repository-controls/$response" \
+    "publisher must compare $response byte-for-byte before creating a draft"
+done
 require_text "$attest_and_create_draft" 'actions/attest@c32b4b8b198b65d0bd9d63490e847ff7b53989d4' \
   'protected publisher must create signed provenance and SBOM attestations'
 require_text "$attest_and_create_draft" 'gh release create "$tag"' \
@@ -250,7 +262,6 @@ if [[ "$(grep -v '^[[:space:]]*$' <<<"$attest_and_create_draft" | tail -n 1)" !=
   exit 1
 fi
 
-require_line "$draft_verify" "    if: github.ref_type == 'tag'" 'draft verification must be tag-only'
 require_line "$draft_verify" '      - attest-and-create-draft' \
   'draft verification must depend on protected draft creation'
 require_text "$draft_verify" 'asset_fingerprint=' 'draft verification must bind the verified asset inventory'
@@ -303,12 +314,10 @@ if [[ -z "$draft_manifest_check_line" || -z "$draft_summary_line" ]] || \
   echo 'FAIL: draft asset summary must follow candidate manifest verification' >&2
   exit 1
 fi
-require_line "$draft_compatibility" "    if: github.ref_type == 'tag'" 'draft compatibility must be tag-only'
 require_line "$draft_compatibility" '      - attest-and-create-draft' \
   'draft compatibility must depend on protected draft creation'
 require_line "$draft_compatibility" '      - draft-verify' 'draft compatibility must depend on clean draft verification'
 require_line "$draft_compatibility" '      qualification_mode: draft' 'draft compatibility must label evidence as draft'
-require_line "$draft_external_drivers" "    if: github.ref_type == 'tag'" 'draft external-driver gate must be tag-only'
 require_line "$draft_external_drivers" '      - attest-and-create-draft' \
   'draft external-driver gate must depend on protected draft creation'
 require_line "$draft_external_drivers" '      - draft-verify' 'draft external-driver gate must depend on clean draft verification'
@@ -333,6 +342,12 @@ if grep -Eq 'secrets\.|PGWORKBENCH_ADMIN_READ_TOKEN|IMMUTABLE_RELEASES_ADMIN_TOK
 fi
 require_text "$draft_external_drivers" 'gh release download "$GITHUB_REF_NAME"' \
   'external-driver gate must execute from a downloaded draft archive'
+require_text "$draft_external_drivers" '-g "$EXTERNAL_DRIVER_SANDBOX_USER" -m 0710 "$DRAFT_DOWNLOAD_DIR"' \
+  'driver must be able to traverse the download directory without write access'
+require_line "$draft_external_drivers" '          path: driver-controls-input' \
+  'raw control downloads must stay outside the metadata package'
+require_text "$draft_external_drivers" 'install -D -m 0400 "$controls/repository-controls.json" "$summary"' \
+  'only the verified controls summary belongs in the driver package'
 require_text "$draft_external_drivers" '"${sandbox_env[@]}" "$PGWORKBENCH_BIN" benchmark drivers --json' \
   'external-driver gate must derive the complete advertised set from the draft archive'
 require_text "$draft_external_drivers" "printf 'PGWORKBENCH_ROOT=%s" \
@@ -486,8 +501,6 @@ if grep -Eiq 'fake|testdata|go test' <<<"$draft_external_drivers"; then
   exit 1
 fi
 
-require_line "$verify_publication_evidence" "    if: github.ref_type == 'tag'" \
-  'semantic publication evidence verification must be tag-only'
 require_line "$verify_publication_evidence" '      contents: read' \
   'semantic publication evidence verification must remain read-only'
 require_line "$verify_publication_evidence" '          artifact-ids: ${{ env.VERIFIED_EXTERNAL_DRIVER_ARTIFACT_ID }}' \
@@ -714,8 +727,6 @@ if [[ -z "$registry_check_line" || -z "$cleanup_step_line" || -z "$summary_step_
   exit 1
 fi
 
-require_line "$seal_preventive_controls" "    if: github.ref_type == 'tag'" \
-  'preventive-control sealing must be tag-only'
 for prerequisite in '      - attest-and-create-draft' '      - draft-verify' \
   '      - verify-publication-evidence'; do
   require_line "$seal_preventive_controls" "$prerequisite" \
@@ -851,7 +862,6 @@ for forbidden in 'actions/download-artifact@' 'actions/checkout@' 'make ' 'go ru
   fi
 done
 
-require_line "$publish_release" "    if: github.ref_type == 'tag'" 'publication must be tag-only'
 require_line "$publish_release" '      - attest-and-create-draft' \
   'publication must depend on protected draft creation'
 require_line "$publish_release" '      - draft-verify' 'publication must depend on clean draft verification'
@@ -982,7 +992,6 @@ for unprivileged_job in prepare source-compatibility aggregate-attempt-1 \
   fi
 done
 
-require_line "$public_verify" "    if: github.ref_type == 'tag'" 'public verification must be tag-only'
 require_line "$public_verify" '      - publish-release' 'public verification must run only after publication'
 require_line "$public_verify" '      - draft-verify' 'public verification must consume the verified draft fingerprint'
 require_text "$public_verify" 'test "$(jq -r .isDraft <<<"$release_json")" = false' \
@@ -1068,7 +1077,6 @@ for forbidden_record in \
   fi
 done
 
-require_line "$published_compatibility" "    if: github.ref_type == 'tag'" 'published compatibility must be tag-only'
 require_line "$published_compatibility" '      - public-verify' \
   'published compatibility must wait for clean public verification'
 require_line "$published_compatibility" '      release_tag: ${{ github.ref_name }}' \
@@ -1185,6 +1193,24 @@ if [[ "$workflow_tuples" != "$declared_tuples" ]]; then
   diff -u <(printf '%s\n' "$declared_tuples") <(printf '%s\n' "$workflow_tuples") >&2 || true
   exit 1
 fi
+
+# Passing a cell does not mean the sealers can find its upload. Both
+# sealers use full Docker cell IDs; native names omit the -single suffix.
+for job in docker-pg16 docker-pg15-to-pg16 native-linux-pg16 native-darwin-arm64-pg16; do
+  producer="$(job_block "$job" "$COMPATIBILITY_WORKFLOW")"
+  case "$job" in
+    docker-pg16) suffix='${{ matrix.cell }}' ;;
+    docker-pg15-to-pg16) suffix='${{ env.QUALIFICATION_CELL }}' ;;
+    native-*) suffix="$(awk '/^      QUALIFICATION_CELL:/ {print $2}' <<<"$producer")"
+              suffix="${suffix%-single}" ;;
+  esac
+  require_line "$producer" '          name: compatibility-${{ env.QUALIFICATION_MODE }}-'"$suffix"'-${{ github.sha }}-${{ github.run_attempt }}' \
+    "release sealers cannot find the upload for $job"
+done
+cells="$(cut -d'|' -f1 <<<"$declared_tuples" | paste -sd ' ' -)"
+for sealer in "$seal_source_draft_aggregate" "$seal_published_compatibility"; do
+  require_text "$sealer" "for cell in $cells; do" 'each sealer must collect all candidate cells'
+done
 if [[ "$(grep -Fc -- 'test "$QUALIFICATION_TUPLE" =' "$COMPATIBILITY_WORKFLOW")" -ne 4 ]] ||
    [[ "$(grep -Fc -- "printf 'tuple=%s" "$COMPATIBILITY_WORKFLOW")" -ne 4 ]]; then
   echo 'FAIL: every compatibility execution must assert and record its complete support tuple' >&2
