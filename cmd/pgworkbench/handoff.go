@@ -174,7 +174,7 @@ func reportHandoff(args []string) error {
 			return err
 		}
 		if err := p.Compare(local); err != nil {
-			return fmt.Errorf("%w (recorded verdict: %s)", err, trials.Status())
+			return fmt.Errorf("Handoff: verified\nComparison: mismatch\nRecorded verdict: %s\nChanged fields by position (recorded step names):\n%w", trials.Status(), err)
 		}
 		fmt.Printf("Handoff: verified\nDeclarations and SQL: match\nRecorded verdict: %s\n", trials.Status())
 		fmt.Println("The verdict uses the author's expectations. Check the observed values against your own rule.")

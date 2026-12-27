@@ -124,6 +124,12 @@ Comparison requires identical declarations and SQL. It cannot tell whether
 the plan covers every case. Review changes to the fixture and expectations
 alongside the migration. See [the fifth row](#the-fifth-row) below.
 
+On a mismatch, `--compare` names the differing fields on stderr and exits 1.
+It compares steps by position within each trial, using the recorded names.
+After a reorder or insertion, check the order first. A change to `sql`
+means the statement bytes differ; `sql_file` means a different file path
+or a switch between a file and inline SQL. Either breaks a match.
+
 ### Replay on macOS
 
 Compare the original files first. The export embeds the recorded SQL at
@@ -228,15 +234,22 @@ Both plans read the same SQL. Change only the plan you compare against:
 ./pgworkbench report review --handoff received.json --compare approved.json
 ```
 
-This comparison exits with status 1 at backfill step 2. It reports a change
-to SQL **or** the declaration; it doesn't tell you which field changed.
-Use `diff -u approved.json author.json` to see the three changed expectations.
+The comparison exits 1. You don't need a copy of `author.json` to see
+that the SQL stayed the same and three expectations changed:
+
+```text
+Handoff: verified
+Comparison: mismatch
+Recorded verdict: passed
+Changed fields by position (recorded step names):
+backfill step 2 "Apply": expected, expected_rows
+backfill step 3 "Repeat": expected
+```
 
 Why give both plans the **new** SQL? Even swapping the order of
-`raw IS NOT NULL` and `label IS NULL` in the original migration produces the
-same comparison error against the old file. The result is still two rows,
-then zero. Comparing with the whole old checkout would conflate a change
-to the migration with a change to the test.
+`raw IS NOT NULL` and `label IS NULL` in the original migration changes
+the SQL bytes. The result is still two rows, then zero. Keeping the new
+SQL fixed isolates the effect of changing the test.
 
 After inspecting the SQL, use a trusted pack and a fresh cluster to test the
 previous expectations:

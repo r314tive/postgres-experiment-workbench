@@ -31,7 +31,8 @@ generated/bin/pgworkbench report review --handoff generated/received.json --inpu
 ```
 
 The first reads the report. The second compares declarations and SQL,
-not whether the change met its objectives. Check the recorded verdict.
+not whether the change met its objectives. If they differ, it lists the
+changed fields by trial and step. Check the recorded verdict separately.
 The third exports an editable plan with the SQL inline. Use a new filename
 and [inspect it before replay](sql-review.md#replay-on-macos).
 See [what happens when the expectations also change](sql-review.md#the-fifth-row).

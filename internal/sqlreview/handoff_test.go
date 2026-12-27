@@ -45,6 +45,74 @@ func TestPlanReplay(t *testing.T) {
 	}
 }
 
+func TestCompareShowsBothPasses(t *testing.T) {
+	const sql = "UPDATE contacts SET label=lower(raw) WHERE (raw IS NULL) <> (label IS NULL)"
+	src := &Source{File: "backfill.sql", Digest: evidence.DigestBytes([]byte(sql))}
+	two, three, zero := int64(2), int64(3), int64(0)
+	step := Step{Name: "Apply", Source: src, SQL: sql, Check: "SELECT label FROM contacts WHERE id=5", Expected: "5=-", ExpectedRows: &three}
+	retry := step
+	retry.Name, retry.ExpectedRows = "Repeat", &zero
+	seed := Step{Name: "Seed", SQL: "SELECT 1", Check: "SELECT 1", Expected: "1"}
+	recorded := Plan{"backfill": {Question: "Preserve labels?", Limits: "fixture", Steps: []Step{seed, step, retry}}}
+	step.Expected, retry.Expected, step.ExpectedRows = "5=Manual", "5=Manual", &two
+	local := Plan{"backfill": {Question: "Preserve labels?", Limits: "fixture", Steps: []Step{seed, step, retry}}}
+	want := "backfill step 3 \"Repeat\": expected"
+	if err := recorded.Compare(local); err == nil || err.Error() != "backfill step 2 \"Apply\": expected, expected_rows\n"+want {
+		t.Fatal(err)
+	}
+}
+
+func TestCompareStepFields(t *testing.T) {
+	const sql = "UPDATE t SET x=1"
+	base := Step{Name: "Apply", SQL: sql, Check: "SELECT 1", Expected: "1",
+		Source: &Source{File: "a.sql", Digest: evidence.DigestBytes([]byte(sql))}}
+	plan := func(s Step) Plan { return Plan{"trial": {Question: "Q", Limits: "fixture", Steps: []Step{s}}} }
+	zero, one := int64(0), int64(1)
+	for _, tc := range []struct {
+		want string
+		edit func(*Step)
+	}{
+		{"sql", func(s *Step) {
+			s.SQL += " "
+			s.Source = &Source{File: "a.sql", Digest: evidence.DigestBytes([]byte(s.SQL))}
+		}},
+		{"sql_file", func(s *Step) { s.Source = &Source{File: "b.sql", Digest: base.Source.Digest} }},
+		{"sql_file (file to inline)", func(s *Step) { s.Source = nil }},
+		{"sql, sql_file (file to inline), check, expected", func(s *Step) {
+			s.Source = nil
+			s.SQL, s.Check, s.Expected = "UPDATE t SET x=2", "SELECT 2", "2"
+		}},
+		{"expected_rows", func(s *Step) { s.ExpectedRows = &zero }},
+		{"expected_rows, measure_cost", func(s *Step) { s.ExpectedRows, s.MeasureCost = &one, true }},
+		{"name, expected_rows, probe_sql, expect_lock", func(s *Step) {
+			s.Name, s.ExpectedRows, s.ProbeSQL, s.ExpectLock = "Other", &one, "UPDATE t SET x=2", "blocked"
+		}},
+	} {
+		other := base
+		tc.edit(&other)
+		if err := plan(other).validate(); err != nil {
+			t.Fatal(err)
+		}
+		if err := plan(base).Compare(plan(other)); err == nil || err.Error() != "trial step 1 \"Apply\": "+tc.want {
+			t.Errorf("%s: %v", tc.want, err)
+		}
+	}
+}
+
+func TestCompareTrialShapeAndOrder(t *testing.T) {
+	a := Step{Name: "First", SQL: "SELECT 1", Check: "SELECT 1", Expected: "1"}
+	b := Step{Name: "Second", SQL: "SELECT 2", Check: "SELECT 2", Expected: "2"}
+	in := Input{Question: "Q", Limits: "fixture", Steps: []Step{a, b}}
+	p := Plan{"z": in, "b": in, "a": in}
+	local := Plan{"z": {Question: "Other", Limits: "other", Steps: []Step{a}},
+		"a": {Question: "Q", Limits: "fixture", Steps: []Step{b, a}}, "c": in}
+	want := "a step 1 \"First\": name, sql, check, expected\na step 2 \"Second\": name, sql, check, expected\n" +
+		"b: missing from local plan\nz: question\nz: limits\nz: step count (recorded 2, local 1)\nc: only in local plan"
+	if err := p.Compare(local); err == nil || err.Error() != want {
+		t.Fatal(err)
+	}
+}
+
 func TestHandoffBinding(t *testing.T) {
 	batch := evidence.DigestBytes([]byte("batch"))
 	in := Input{Question: "Boundary?", Limits: "fixture", Steps: []Step{{Name: "Apply", SQL: "SELECT 1;", Check: "SELECT 1", Expected: "1"}}}

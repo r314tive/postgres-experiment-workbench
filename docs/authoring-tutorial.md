@@ -48,15 +48,14 @@ to use the edited pack.
 
 ## 3. Make one bounded scenario change
 
-Start by copying `experiments/smoke.env` to a new name. Change its name and one
-declarative assertion, while keeping the `single` topology and `small` profile:
+Start by copying `experiments/smoke.env` to a new name:
 
 ```bash
 cp experiments/smoke.env experiments/my-smoke.env
 ```
 
-For example, the new spec may keep the smoke setup and require exactly 10,000
-rows:
+Replace the contents of `experiments/my-smoke.env` with this setup-only check.
+The `small` smoke setup recreates the `smoke` schema and inserts 10,000 rows:
 
 ```text
 EXPERIMENT_NAME="my smoke"
@@ -74,29 +73,50 @@ checks identity and path safety; it is not a sandbox.
 
 ## 4. Validate, plan, and execute
 
+Choose an unused `run_id` on each attempt. Reusing an ID leaves the old
+verdict in place.
+
 ```bash
+run_id=authoring-smoke
+"$PGWORKBENCH_BIN" pack validate
 "$PGWORKBENCH_BIN" spec validate experiment my-smoke
-"$PGWORKBENCH_BIN" experiment plan --expanded my-smoke
-
-"$PGWORKBENCH_BIN" experiment run \
-  --runtime native \
-  --run-id authoring-smoke \
-  my-smoke
-
-"$PGWORKBENCH_BIN" run verify runs/authoring-smoke
+PGWORKBENCH_RUNTIME=native EXPERIMENT_RUN_ID="$run_id" \
+  "$PGWORKBENCH_BIN" experiment plan --expanded my-smoke
 ```
 
-The native backend creates only a workbench-owned cluster beneath
-`.tmp/native/single`; it will not adopt an arbitrary PostgreSQL server.
+Check the run ID, `TOPOLOGY_RUNTIME=native`, and `NATIVE_DATA_DIR` under
+this pack's `.tmp/native/single/` before starting PostgreSQL:
+
+```bash
+"$PGWORKBENCH_BIN" experiment run \
+  --runtime native \
+  --run-id "$run_id" \
+  my-smoke
+```
+
+Even if the run fails, stop and check this pack's cluster from
+`my-postgres-lab` with the same native tools and settings:
+
+```bash
+PGWORKBENCH_RUNTIME=native ./scripts/runtime.sh down single
+PGWORKBENCH_RUNTIME=native ./scripts/runtime.sh status single
+```
+
+Expect `state=stopped` and the same `data_dir` as in the plan. An early
+failure may leave `state=not-initialized` and no run directory.
 
 ## 5. Bundle and independently re-verify
 
-```bash
-"$PGWORKBENCH_BIN" run bundle \
-  runs/authoring-smoke \
-  generated/authoring-smoke.tar.gz
+Continue only if this attempt produced `runs/$run_id/verdict.json`. Look for
+`"status": "passed"` there. A failed experiment can pass both integrity checks.
 
-"$PGWORKBENCH_BIN" run verify --archive generated/authoring-smoke.tar.gz
+```bash
+"$PGWORKBENCH_BIN" run verify "runs/$run_id"
+"$PGWORKBENCH_BIN" run bundle \
+  "runs/$run_id" \
+  "generated/$run_id.tar.gz"
+
+"$PGWORKBENCH_BIN" run verify --archive "generated/$run_id.tar.gz"
 ```
 
 A successful required-inventory verification proves internal consistency and
@@ -108,8 +128,7 @@ or establish safety for production. See [assurance-boundary.md](assurance-bounda
 
 - `pack validate` reports the intended pack id, version, and digest.
 - The expanded plan contains only reviewed workloads and hooks.
-- The run has one terminal verdict and `run verify` passes.
+- The run verdict is `passed` and `run verify` passes.
 - The portable archive passes `run verify --archive` independently of the
   original run directory.
-- The PostgreSQL runtime is stopped with
-  `PGWORKBENCH_RUNTIME=native scripts/runtime.sh down single` when finished.
+- Native status confirms `state=stopped` for this pack's `single` cluster.
