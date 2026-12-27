@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.7] - 2026-12-27
 
 ### Added
 
@@ -8,7 +8,9 @@
   results, affected rows on retry, competing writers, elapsed time and WAL.
   On macOS, `review --handoff` groups the trials into one archive for offline
   inspection, comparison with local SQL and replay. The summary pairs row
-  counts with observed values. Use `--input` to edit a copy of the plan.
+  counts with observed values. `--compare` identifies changes to SQL,
+  file paths, checks and expectations at each step. Use `--input` to edit
+  a copy of the plan.
 - Added relocatable release-evidence bundles with deterministic archives.
   Verification checks the revision chain, inventory, identity, paths, modes,
   and file contents.
@@ -31,6 +33,8 @@
 
 - The native starter preview now shows the selected runtime, metrics and
   snapshots instead of Compose commands and the smoke spec's defaults.
+- The authoring walkthrough selects the unpacked scenario pack before
+  copying it, even if a previous lab is still selected in the shell.
 - Reject ambiguous shell expansions during doctor checks. Write quickstart
   reports outside the immutable run.
 - Pin CI and packaging to Go 1.26.12. Keep routine PR artifacts for three
