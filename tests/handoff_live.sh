@@ -73,6 +73,18 @@ check_report() {
   [[ "$(grep -Fxc "    Observed: \"$ids\"" <<<"$steps")" == 2 ]]
 }
 
+check_assessment() {
+  local input="$1" recorded="$2" outcome="$3" rc=0 log="${1##*/}.assess.log"
+  PGWORKBENCH_ROOT=/missing "$bin" report review --handoff received.json --assess "$input" > "$log" 2>&1 || rc=$?
+  grep -Fx "Recorded verdict: $recorded" "$log"
+  grep -Fx "Local expectations: $outcome" "$log"
+  if [[ "$outcome" == match ]]; then
+    [[ "$rc" == 0 ]]
+  else
+    [[ "$rc" == 1 ]]
+  fi
+}
+
 # The recipient has a trusted binary and pack, not the author's trial files.
 receive() {
   local original="$1" expected="$2" rows="$3" ids="$4"
@@ -95,12 +107,24 @@ receive() {
       grep -Fx 'Recorded verdict: failed' compare.log
       grep -Fx 'retention step 2 "Apply": sql' compare.log
       grep -Fx 'retention step 3 "Repeat": sql' compare.log
+      check_assessment "$local_plan" failed 'not comparable'
       sed 's/ts < date/ts <= date/' installed/examples/review/migrations/retention.sql > proposed/migrations/retention.sql
+      # Matching IDs alone still contradict DELETE 2. Accept both locally.
+      sed 's/{2,3,4}/{3,4}/g' "$local_plan" > proposed/ids.json
+      check_assessment proposed/ids.json failed contradicted
+      sed '/"retention":/,$s/"expected_rows": 1/"expected_rows": 2/' proposed/ids.json > proposed/inclusive.json
+      check_assessment proposed/inclusive.json failed match
+    else
+      check_assessment "$local_plan" passed match
+      grep -Fx 'Expectations: unchanged' handoff.json.assess.log
+      sed 's/"expect_lock": "blocked"/"expect_lock": "independent"/' "$local_plan" > proposed/lock.json
+      check_assessment proposed/lock.json passed contradicted
     fi
     "$bin" report review --handoff received.json --compare "$local_plan" | grep -Fx "Recorded verdict: $expected"
     # Keep the migration unchanged. Both expectations, not just the first,
     # must be identified even without a second copy of the author's plan.
     sed '/1=ada,2=lin/s/5=Manual"/5=-"/' "$local_plan" > proposed/edited.json
+    check_assessment proposed/edited.json "$expected" contradicted
     if "$bin" report review --handoff received.json --compare proposed/edited.json > edited.log 2>&1; then
       echo 'Accepted changed expectations' >&2
       exit 1
@@ -135,6 +159,8 @@ cp -R examples/review/migrations "$work/inclusive/"
 sed 's/ts < date/ts <= date/' examples/review/migrations/retention.sql > "$work/inclusive/migrations/retention.sql"
 inclusive="$(run_plan "$work/inclusive/plan.json" failed)"
 receive "$inclusive" failed 2 '{3,4}'
+PGWORKBENCH_ROOT=/missing "$bin" report review --handoff "$first" --assess "$plan" \
+  --control "$inclusive" "$work/inclusive/plan.json" | grep -Fx 'Negative control: distinguished'
 
 # Leave the values unchanged but rewrite the NULL source row on both passes.
 cp "$plan" "$work/plan.json"

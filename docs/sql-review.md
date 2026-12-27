@@ -131,6 +131,82 @@ After a reorder or insertion, check the order first. A change to `sql`
 means the statement bytes differ; `sql_file` means a different file path
 or a switch between a file and inline SQL. Either breaks a match.
 
+### Can the test catch a mistake?
+
+Suppose I accidentally assign Ada's label to Lin and Lin's to Ada. A check
+that sorts the labels without their IDs still gets the right answer. What
+would convince you that your check catches this mistake?
+
+Write down what you expect **before** reading the results. Keep that plan
+outside the proposed change, for instance in an earlier commit. Give it
+the exact SQL under review. To check the observations against it offline:
+
+    ./pgworkbench report review --handoff received.json --assess proposed/plan.json
+
+The recorded verdict stays put. `Local expectations: contradicted` names
+the step and shows the expected and observed text, command tag or lock
+outcome. A local match can coexist with a recorded failure and vice versa.
+`Expectations: unchanged` means the answers agree with the author's.
+Neither agreement nor a different answer establishes who wrote the plan
+or when. Unlike `--compare`, this output may contain row values.
+
+Only the answers may differ: `expected`, an existing `expected_rows` and
+`expect_lock` for the same probe. Keep the question, limits, trials,
+step order and names, file paths, SQL, checks and measurements fixed.
+If you change what was observed, rerun the plan. A new check cannot
+recover a column that the original query never returned.
+
+Now try a **negative control**. In two separate directories, `proposed/`
+and `control/`, keep identical copies of the [example](../examples/review/handoff.json)
+as `plan.json`, with only the backfill trial. Keep the original
+`migrations/backfill.sql` in the first. In the second, replace that file
+with the [swapped-label SQL](#right-row-count-wrong-people). Do not change
+the expected answers. Run each plan once using the same macOS package:
+
+```sh
+./pgworkbench review --handoff proposed/plan.json
+./pgworkbench review --handoff control/plan.json
+```
+
+The control should exit 1 **with a verified handoff**. A setup error is
+not a counterexample. Copy the two files printed after `Handoff archive:`
+to `received.json` and `control.json` respectively. Then run offline:
+
+```sh
+./pgworkbench report review --handoff received.json --assess proposed/plan.json \
+  --control control.json control/plan.json
+```
+
+Both statements update two rows and then zero. The first run meets your
+expectations. The second returns `1=lin,2=ada` where you expected
+`1=ada,2=lin`. The last line is `Negative control: distinguished`.
+That conclusion is about **this mistake on these rows**. You choose the
+bad SQL; Workbench does not determine whether it is wrong.
+
+Try a weaker check in both plans, on all three steps:
+
+```sql
+SELECT string_agg(coalesce(label,'-'), ',' ORDER BY coalesce(label,'-') COLLATE "C")
+FROM contacts
+```
+
+Expect `-,-,-,Custom,Manual` after seeding and `-,Custom,Manual,ada,lin`
+after each update. Rerun both plans and use the new archives. Both now
+pass. The pair returns `Negative control: not distinguished` and exits 1.
+
+The two controls for comparison are the **local** plans. Only one
+file-backed, counted UPDATE or DELETE after the first step may differ,
+including repeated uses of that file. Keep its path and operation fixed.
+Use distinct v2 batches with matching PostgreSQL versions, architectures
+and known engine commits. Differences outside the changed migration do
+not count. This is not a timing or WAL comparison.
+
+Without a control, exit 0 means the observations match the local plan.
+With a control, exit 0 also requires a mismatch on the control migration.
+A recorded failure despite matching the original checks is inconclusive,
+not a successful assessment. Invalid evidence, incompatible plans and
+other unsuccessful assessments exit 1. No assessment runs SQL.
+
 ### Replay on macOS
 
 Compare the original files first. The export embeds the recorded SQL at
@@ -252,8 +328,10 @@ Why give both plans the **new** SQL? Even swapping the order of
 the SQL bytes. The result is still two rows, then zero. Keeping the new
 SQL fixed isolates the effect of changing the test.
 
-After inspecting the SQL, use a trusted pack and a fresh cluster to test the
-previous expectations:
+To check the previous expectations against the recorded data, run
+`./pgworkbench report review --handoff received.json --assess approved.json`.
+It reports the lost label twice and the extra write on Apply. For a fresh
+observation, inspect the SQL and run:
 
     PGWORKBENCH_ROOT="$PWD/installed" ./pgworkbench review --handoff approved.json
 
@@ -297,8 +375,9 @@ Apply and Repeat. Leave the check, seed and row counts alone.
 | Swapped | failed | passed |
 
 Compare the last run against the original plan and SQL with `--compare`.
-It flags both changes. To test the submitted SQL against the original
-expectations, put that SQL beside a copy of the original plan and rerun it.
+It flags both changes. Put the submitted SQL beside a copy of the original
+plan. Now you can [assess the recorded values](#can-the-test-catch-a-mistake)
+or rerun the plan for fresh observations.
 
 ### Independent author exercise
 

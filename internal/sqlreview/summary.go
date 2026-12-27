@@ -132,7 +132,8 @@ func (t Trials) RenderHandoff(w io.Writer, batch string) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# SQL change review: %s\n\n", t.Status())
 	b.WriteString("Handoff verified. A pass means the run met the author's expectations on this fixture.\n")
-	b.WriteString("Check the observed values against your own rule. Row counts alone cannot tell you which rows changed.\n\n")
+	b.WriteString("Check the observed values against your own rule. Row counts alone cannot tell you which rows changed.\n")
+	b.WriteString("Use `--assess` with your own plan. Add `--control` to see whether it catches a known mistake.\n\n")
 	ids := p.IDs()
 	for _, status := range []string{"failed", "passed"} {
 		for _, id := range ids {

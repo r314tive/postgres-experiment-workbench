@@ -82,6 +82,8 @@ type Trial struct {
 	Result  Result
 	Status  string
 	Version string
+	Arch    string
+	Commit  string
 }
 
 type Trials map[string]Trial
@@ -120,6 +122,12 @@ func (t Trials) Verify(batch string) (Plan, error) {
 // Compare uses the execution order, not the step names, as the alignment.
 // Both plans are validated before comparison. Never print SQL or check values.
 func (p Plan) Compare(local Plan) error {
+	return p.compare(local, nil)
+}
+
+// Project only differences allowed for a specific comparison. Never edit
+// the slices shared by a verified plan and the underlying trial results.
+func (p Plan) compare(local Plan, align func(i int, recorded, other Step) Step) error {
 	var differences []string
 	for _, id := range p.IDs() {
 		in := p[id]
@@ -139,6 +147,9 @@ func (p Plan) Compare(local Plan) error {
 		}
 		for i := range min(len(in.Steps), len(other.Steps)) {
 			s, l := in.Steps[i], other.Steps[i]
+			if align != nil {
+				l = align(i, s, l)
+			}
 			if !reflect.DeepEqual(s, l) {
 				differences = append(differences, fmt.Sprintf("%s step %d %q: %s", id, i+1, s.Name, changedStepFields(s, l)))
 			}

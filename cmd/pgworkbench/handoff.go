@@ -137,11 +137,11 @@ func loadHandoff(path string, h *handoff) (sqlreview.Trials, error) {
 		if h.Format == handoffFormat {
 			portable = raw
 		}
-		r, status, version, err := readReview(file, portable)
+		trial, err := readReview(file, portable)
 		if err != nil {
 			return nil, fmt.Errorf("trial %q unavailable or invalid: %w", id, err)
 		}
-		trials[id] = sqlreview.Trial{Result: r, Status: status, Version: version}
+		trials[id] = trial
 	}
 	if _, err := trials.Verify(h.Batch); err != nil {
 		return nil, err
@@ -153,8 +153,9 @@ func loadHandoff(path string, h *handoff) (sqlreview.Trials, error) {
 }
 
 func reportHandoff(args []string) error {
-	if !(len(args) == 1 || len(args) == 2 && args[1] == "--input" || len(args) == 3 && args[1] == "--compare") {
-		return fmt.Errorf("usage: pgworkbench report review --handoff <handoff.json> [--input | --compare <plan.json>]")
+	assess := (len(args) == 3 || len(args) == 6 && args[3] == "--control") && args[1] == "--assess"
+	if !(len(args) == 1 || len(args) == 2 && args[1] == "--input" || len(args) == 3 && args[1] == "--compare" || assess) {
+		return fmt.Errorf("usage: %s", handoffUsage)
 	}
 	var h handoff
 	trials, err := loadHandoff(args[0], &h)
@@ -162,7 +163,13 @@ func reportHandoff(args []string) error {
 		return err
 	}
 	if h.Format == legacyHandoffFormat {
+		if assess && len(args) == 6 {
+			return fmt.Errorf("negative control comparison requires two portable v2 handoffs")
+		}
 		fmt.Fprintln(os.Stderr, "Legacy v1 handoff may contain local paths and logs. Inspect before sharing.")
+	}
+	if assess {
+		return assessHandoff(trials, h.Batch, args[2], args[3:])
 	}
 	p, err := trials.Verify(h.Batch)
 	if err != nil {
