@@ -88,7 +88,7 @@ What would make your test fail? Try a backfill that swaps two people's
 labels. It writes the same number of rows and leaves the same set of labels.
 `--assess` checks the observations against your plan. With a second run as a
 [negative control](docs/sql-review.md#can-the-test-catch-a-mistake), it also
-shows whether your checks can tell the two migrations apart.
+shows which trials caught the swap and which gave the same answers.
 
 ## Install without Docker
 

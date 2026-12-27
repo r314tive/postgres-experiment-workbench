@@ -160,7 +160,13 @@ sed 's/ts < date/ts <= date/' examples/review/migrations/retention.sql > "$work/
 inclusive="$(run_plan "$work/inclusive/plan.json" failed)"
 receive "$inclusive" failed 2 '{3,4}'
 PGWORKBENCH_ROOT=/missing "$bin" report review --handoff "$first" --assess "$plan" \
-  --control "$inclusive" "$work/inclusive/plan.json" | grep -Fx 'Negative control: distinguished'
+  --control "$inclusive" "$work/inclusive/plan.json" > "$work/control.log"
+grep -Fx 'Distinguished in: retention' "$work/control.log"
+if grep -q '^Not distinguished in:' "$work/control.log"; then
+  echo 'Counted an unrelated trial in the control comparison' >&2
+  exit 1
+fi
+grep -Fx 'Negative control: distinguished' "$work/control.log"
 
 # Leave the values unchanged but rewrite the NULL source row on both passes.
 cp "$plan" "$work/plan.json"
@@ -172,4 +178,10 @@ failed="$(run_plan "$work/plan.json" failed)"
 "$bin" report review --handoff "$failed" > "$work/failed.md"
 grep -F 'Rows expected: 2; observed: 3 (PostgreSQL: UPDATE 3)' "$work/failed.md"
 grep -F 'Rows expected: 0; observed: 1 (PostgreSQL: UPDATE 1)' "$work/failed.md"
+# Only backfill has a NULL source. Both trials use the changed UPDATE.
+PGWORKBENCH_ROOT=/missing "$bin" report review --handoff "$first" --assess "$plan" \
+  --control "$failed" "$work/plan.json" > "$work/mixed.log"
+grep -Fx 'Distinguished in: backfill' "$work/mixed.log"
+grep -Fx 'Not distinguished in: contention' "$work/mixed.log"
+grep -Fx 'Negative control: distinguished' "$work/mixed.log"
 echo 'PASS: SQL handoff, replay, retention boundary and redundant backfill'

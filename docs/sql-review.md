@@ -179,9 +179,9 @@ to `received.json` and `control.json` respectively. Then run offline:
 
 Both statements update two rows and then zero. The first run meets your
 expectations. The second returns `1=lin,2=ada` where you expected
-`1=ada,2=lin`. The last line is `Negative control: distinguished`.
-That conclusion is about **this mistake on these rows**. You choose the
-bad SQL; Workbench does not determine whether it is wrong.
+`1=ada,2=lin`. Look for `Distinguished in: backfill`. The last line is
+`Negative control: distinguished`. You choose the bad SQL; Workbench
+does not determine whether it is wrong.
 
 Try a weaker check in both plans, on all three steps:
 
@@ -202,7 +202,28 @@ and known engine commits. Differences outside the changed migration do
 not count. This is not a timing or WAL comparison.
 
 Without a control, exit 0 means the observations match the local plan.
-With a control, exit 0 also requires a mismatch on the control migration.
+With a control, exit 0 also requires a mismatch on the control migration
+in **at least one** trial. Read both lists when the result is mixed:
+
+```text
+Distinguished in: boundary
+Not distinguished in: after, before
+```
+
+For example, take the retention trial and change `<` to `<=` in the
+control's DELETE. Keep January 8 as the cutoff. In both plans make three
+copies of the trial with different seed dates for ID 2: January 7
+(`before`), 8 (`boundary`) and 9 (`after`). In `before`, expect DELETE 2
+and IDs `{3,4}` on the first pass, DELETE 0 and the same IDs on retry.
+Keep the original expectations elsewhere. Only `boundary` catches the edit.
+The report lists each trial using that file once, even if a lost row is
+still missing on retry. It omits trials that don't use the file.
+
+Check the inputs before attributing a difference to the edit. If the
+cutoff comes from the clock, the two runs can straddle midnight. Even
+the original SQL would then delete the event on the second run. Use the
+same explicit instant in both versions and check the boundary row by ID.
+
 A recorded failure despite matching the original checks is inconclusive,
 not a successful assessment. Invalid evidence, incompatible plans and
 other unsuccessful assessments exit 1. No assessment runs SQL.

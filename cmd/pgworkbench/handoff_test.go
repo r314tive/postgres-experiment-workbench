@@ -16,6 +16,33 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/sqlreview"
 )
 
+func TestControlTrialScope(t *testing.T) {
+	deleteStep := sqlreview.Step{Source: &sqlreview.Source{File: "delete.sql"}}
+	cleanup := sqlreview.Input{Steps: []sqlreview.Step{{}, deleteStep, deleteStep}}
+	plan := sqlreview.Plan{
+		"before": cleanup, "boundary": cleanup, "after": cleanup,
+		"unrelated": {Steps: []sqlreview.Step{{}, {Source: &sqlreview.Source{File: "update.sql"}}}},
+	}
+	diffs := []sqlreview.Difference{
+		{Trial: "boundary", Index: 1, Field: "value"},
+		{Trial: "boundary", Index: 1, Field: "rows"},
+		{Trial: "boundary", Index: 2, Field: "value"},
+	}
+	for _, tc := range []struct {
+		diffs []sqlreview.Difference
+		want  string
+	}{
+		{diffs, "Distinguished in: boundary\nNot distinguished in: after, before\n"},
+		{nil, "Not distinguished in: after, before, boundary\n"},
+	} {
+		var b strings.Builder
+		writeControlTrials(&b, "delete.sql", plan, tc.diffs)
+		if !strings.HasPrefix(b.String(), tc.want+"Scope: recorded checks only.") {
+			t.Errorf("unexpected scope: %s", b.String())
+		}
+	}
+}
+
 func TestHandoffPreflight(t *testing.T) {
 	if handoffPlatform("linux", "arm64") || handoffPlatform("darwin", "386") ||
 		!handoffPlatform("darwin", "arm64") || !handoffPlatform("darwin", "amd64") {
