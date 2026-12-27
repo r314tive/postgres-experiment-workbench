@@ -628,7 +628,8 @@ go run ./cmd/pgworkbench scan failures logs generated
 
 Default CI runs `make check`, `make test`, `make scan-artifacts` and the
 native PostgreSQL checks. Before preparing a tag, run
-[`make release-setup-check`](release-setup-check.md) to inspect GitHub settings.
+[`make release-setup-check`](release-setup-check.md) to inspect GitHub settings,
+or `make release-setup-owner` for manual approval by the personal repository owner.
 PostgreSQL source-tree checks are manual/opt-in. Details live in
 [docs/ci.md](ci.md).
 Compatibility notes live in [docs/compatibility.md](compatibility.md).

@@ -107,8 +107,11 @@ artifact from `release-publication`, acquires pinned driver inputs in disposable
 runner state, uses loopback-trust PostgreSQL 16, and uploads metadata only. Its
 artifacts contain no third-party runtime bytes.
 
-Repository settings must give `release-external-drivers` a required reviewer,
-prevent self-review, and restrict deployment to selected release tags.
+Restrict `release-external-drivers` to selected release tags and require
+manual approval. Prevent self-review by default. The [personal repository
+policy](release-setup-check.md#releasing-on-your-own) allows only the owner
+to approve. Neither a driver result nor the signed ruleset review identifies
+the person who approved a deployment.
 
 The live ruleset ID and `updated_at` must match the signed review, whose
 `reviewed_at` cannot precede that revision. Any ruleset edit invalidates the

@@ -27,7 +27,9 @@
 - Added versioned study preflight, execution, replay and portable bundles.
   The existing A/B v3 commands keep their original protocol.
 - Added remote release-record observations, offline replay of attached records
-  and a read-only GitHub setup check. None authorizes publication.
+  and a read-only GitHub setup check. Use `make release-setup-owner` to
+  check manual approval by a personal repository owner. Neither check
+  authorizes publication.
 
 ### Fixed
 

@@ -3,9 +3,14 @@
 set +x
 set -euo pipefail
 
+owner_only=false
+if [[ ${1-} == --owner-only ]]; then
+  owner_only=true
+  shift
+fi
 repo=${1-r314tive/postgres-experiment-workbench}
 if (( $# > 1 )) || [[ ! $repo =~ ^[[:alnum:]][[:alnum:]-]*/[[:alnum:]_.-]+$ || ${repo#*/} == . || ${repo#*/} == .. ]]; then
-  echo 'Usage: scripts/release_setup_check.sh [owner/repository]' >&2
+  echo 'Usage: scripts/release_setup_check.sh [--owner-only] [owner/repository]' >&2
   exit 2
 fi
 for tool in gh jq; do
@@ -23,7 +28,7 @@ problem() {
 read_pages() {
   local label=$1 path=$2 reason
   if ! pages=$(gh api --hostname github.com --method GET --paginate --slurp \
-      -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$repo/$path" 2>&1); then
+      -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$repo${path:+/$path}" 2>&1); then
     case "$pages" in
       *'HTTP 401'*|*'HTTP 403'*) reason='access denied, check gh authentication, permissions and rate limits' ;;
       *'HTTP 404'*) reason='not found or hidden from the current gh account' ;;
@@ -45,7 +50,19 @@ check_environment() {
     problem "configure the $name environment with required reviewers and selected v* tags"
     return
   fi
-  if ! jq -e --arg env "$name" '
+  if [[ $owner_only == true ]]; then
+    if ! jq -e --arg env "$name" --argjson id "$owner_id" --arg login "${repo%%/*}" '
+        .[].environments[] | select(.name == $env) |
+        (.protection_rules | map(select(.type == "required_reviewers"))) as $rules |
+        .can_admins_bypass == false and (.protection_rules | type == "array") and
+        ($rules | length == 1) and $rules[0].prevent_self_review == false and
+        ($rules[0].reviewers | type == "array" and length == 1 and
+          .[0].type == "User" and .[0].reviewer.id == $id and
+          (.[0].reviewer.login | ascii_downcase) == ($login | ascii_downcase))
+      ' <<<"$environments" >/dev/null 2>&1; then
+      problem "$name requires the owner as sole reviewer, self-review allowed and administrator bypass disabled"
+    fi
+  elif ! jq -e --arg env "$name" '
       .[].environments[] | select(.name == $env) |
       any(.protection_rules[]; .type == "required_reviewers" and
         (.reviewers | type == "array" and length > 0) and
@@ -95,6 +112,22 @@ valid_review_ref() {
 }
 
 printf 'Checking GitHub release setup for %s (read-only)\n' "$repo"
+if [[ $owner_only == true ]]; then
+  echo 'Policy: manual owner approval, not independent review.'
+  # Resolve the canonical target before inspecting any protected settings.
+  # A renamed or transferred repository can redirect a successful GET.
+  read_pages 'repository identity' '' || exit 1
+  if ! owner_id=$(jq -er --arg repo "$repo" '
+      select(length == 1) | .[0] |
+      select((.full_name | ascii_downcase) == ($repo | ascii_downcase) and
+             .owner.type == "User" and
+             (.owner.login | ascii_downcase) == ($repo | split("/")[0] | ascii_downcase)) |
+      .owner.id | select(type == "number" and . > 0 and . <= 9007199254740991 and floor == .)
+    ' <<<"$pages" 2>/dev/null); then
+    problem 'owner-only requires the requested repository name and a verified personal owner ID'
+    exit 1
+  fi
+fi
 if read_pages 'environment list' 'environments?per_page=100'; then
   environments=$pages
   if jq -e 'all(.[]; .environments | type == "array")' <<<"$environments" >/dev/null 2>&1; then
@@ -183,4 +216,8 @@ if (( errors )); then
   printf '%d release setup checks failed or could not be verified. See docs/release-setup-check.md.\n' "$errors" >&2
   exit 1
 fi
-echo 'PASS  Visible release settings checked. Credential access, review authenticity and release approval still require independent verification.'
+if [[ $owner_only == true ]]; then
+  echo 'PASS  Manual owner approval settings checked. Credential access, review authenticity and actual approval are not verified.'
+else
+  echo 'PASS  Visible release settings checked. Credential access, review authenticity and release approval still require independent verification.'
+fi

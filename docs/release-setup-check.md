@@ -6,13 +6,17 @@ Bash, `jq` and an authenticated GitHub CLI with `gh api --slurp` support.
 The current CLI account needs read access to repository administration,
 environments, their secret names and their variables.
 
-```bash
-make release-setup-check
-```
+Choose the approval policy **before** checking the settings:
+
+- `make release-setup-check` (default): the person starting the release
+  cannot approve the external-driver job. Have another reviewer available.
+- `make release-setup-owner` (personal repositories only): the owner
+  starts the release and manually approves the protected jobs. This is
+  self-approval, not independent review.
 
 The default repository is `r314tive/postgres-experiment-workbench` on
 GitHub.com. To inspect another repository explicitly, use
-`./scripts/release_setup_check.sh owner/repository`.
+`./scripts/release_setup_check.sh [--owner-only] owner/repository`.
 
 The command issues only GET requests. It uses the current CLI session,
 does not run workflows and does not change repository settings. Secret
@@ -20,12 +24,29 @@ metadata contains names only. Environment variable values are processed
 locally and never printed. Do not pass a publication token or the protected
 environment credential as a command argument.
 
+## Releasing on your own
+
+In Settings → Environments configure **both** `release-publication` and
+`release-external-drivers`:
+
+1. Select the repository owner as the only required reviewer.
+2. Leave **Prevent self-review** unchecked. Disable **Allow administrators
+   to bypass configured protection rules**. Approve the job, don't bypass it.
+3. Under **Selected branches and tags**, add only a **Tag** rule for `v*`.
+
+The owner check reads the repository identity from GitHub and checks both
+reviewer lists against it. It doesn't switch the workflow into a different
+mode. GitHub enforces the [environment settings](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
+Keep the driver job separate from publication credentials. Owner approval
+doesn't replace testing the draft, a signed review of tag rules, or an
+independent user's experiment.
+
 ## What to check when it fails
 
 - Both `release-publication` and `release-external-drivers` need required
   reviewers and a selected deployment policy allowing only tags matching
-  `v*`. Verify the publication reviewer is an administrator. The drivers
-  environment must prevent self-review.
+  `v*`. Verify the publication reviewer is an administrator. In the default
+  policy, enable self-review prevention on the drivers environment.
 - In `release-publication`, configure `PGWORKBENCH_ADMIN_READ_TOKEN` as a
   dedicated repository-scoped Administration-read secret. The check can
   confirm the name only. The workflow verifies access with that credential.
@@ -40,7 +61,11 @@ environment credential as a command argument.
   Renew the signed bypass review after any ruleset edit.
 - The reviewed tag ruleset must be active, include only `refs/tags/v*`,
   have no exclusions and restrict creation, updates and deletion. Immutable
-  releases must be enabled.
+  releases must be enabled. Check who can actually create the tag:
+  [restricting creation](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#restrict-creations)
+  requires a bypass for the creator. If that bypass also covers updates and
+  deletion, protect the same tags with an additional update/deletion ruleset
+  without bypasses. Review both. The script checks only the reviewed ID.
 
 Exit status `0` means these visible settings passed inspection. Exit `1`
 lists missing, inconsistent or unreadable settings. A 404 can also mean the

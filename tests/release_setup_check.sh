@@ -5,18 +5,54 @@ set -euo pipefail
 if [[ ${0##*/} == gh ]]; then
   : "${expected_repo:?}" "${fixture:?}"
   if [[ $# != 10 || ${*:1:9} != 'api --hostname github.com --method GET --paginate --slurp -H X-GitHub-Api-Version: 2026-03-10' ||
-        ${10} != "repos/$expected_repo/"* ]]; then
+        ( ${10} != "repos/$expected_repo/"* && ${10} != "repos/$expected_repo" ) ]]; then
     echo 'unexpected gh invocation' >&2
     exit 2
   fi
-  endpoint=${10#repos/"$expected_repo"/}
-  case "$endpoint" in
+  endpoint=${10#repos/"$expected_repo"}
+  case "${endpoint#/}" in
+    '')
+      [[ $owner_mode == true ]] || exit 2
+      case "$fixture" in
+        repo-denied) echo 'SECRET_SENTINEL (HTTP 403)' >&2; exit 1 ;;
+        repo-empty) echo '[]' ;;
+        repo-invalid) echo 'SECRET_SENTINEL' ;;
+        *)
+          jq -cn --arg test "$fixture" --arg repo "$expected_repo" '
+            [{full_name:($repo | ascii_downcase),
+              owner:{type:"User",id:42,login:($repo | split("/")[0] | ascii_downcase)}} |
+             if $test == "org" then .owner.type = "Organization"
+             elif $test == "redirect" then .full_name += "-renamed"
+             elif $test == "wrong-owner" then .owner.login = "another"
+             elif $test == "no-id" then del(.owner.id)
+             elif $test == "string-id" then .owner.id = "42"
+             elif $test == "unsafe-id" then .owner.id = 9007199254740992
+             else . end]'
+          ;;
+      esac
+      ;;
     environments\?per_page=100)
-      jq -cn --arg test "$fixture" '
+      jq -cn --arg test "$fixture" --arg login "${expected_repo%%/*}" --argjson owner "$owner_mode" '
+        def user: {type:"User",reviewer:{id:42,login:($login | ascii_upcase)}};
         def env($name): {
           name:$name, deployment_branch_policy:{custom_branch_policies:true,protected_branches:false},
-          protection_rules:[{type:"required_reviewers",prevent_self_review:($test != "self"),
-                             reviewers:(if $test == "reviewers" then [] else [{}] end)}]};
+          can_admins_bypass:false,
+          protection_rules:[{type:"required_reviewers",prevent_self_review:($test != "self" and ($owner | not)),
+                             reviewers:(if $test == "reviewers" then [] else [user] end)}]}
+          | if $name == "release-publication" then
+              if $test == "bypass" then .can_admins_bypass = true
+              elif $test == "no-self-flag" then del(.protection_rules[0].prevent_self_review)
+              elif $test == "wrong-id" then .protection_rules[0].reviewers[0].reviewer.id = 43
+              elif $test == "extra-reviewer" then .protection_rules[0].reviewers += [user]
+              else . end
+            else
+              if $test == "no-bypass-flag" then del(.can_admins_bypass)
+              elif $test == "prevent-self" then .protection_rules[0].prevent_self_review = true
+              elif $test == "team" then .protection_rules[0].reviewers[0].type = "Team"
+              elif $test == "wrong-login" then .protection_rules[0].reviewers[0].reviewer.login = "another"
+              elif $test == "extra-rule" then .protection_rules += .protection_rules
+              else . end
+            end;
         if $test == "empty" then [{environments:[]}]
         else [{environments:[env("release-publication")]},{environments:[env("release-external-drivers")]}] end'
       ;;
@@ -68,7 +104,7 @@ if [[ ${0##*/} == gh ]]; then
           elif $test == "inactive" then .enforcement = "disabled" else . end]'
       ;;
     immutable-releases)
-      if [[ $fixture == empty ]]; then
+      if [[ $fixture == empty || $fixture == mutable ]]; then
         echo '[{"enabled":false,"enforced_by_owner":false}]'
       else
         echo '[{"enabled":true,"enforced_by_owner":false}]'
@@ -86,8 +122,12 @@ ln -s "$repo_root/tests/release_setup_check.sh" "$mock_bin/gh"
 check() {
   local test=$1 want=$2
   shift 2
-  local status=0
-  report=$(env PATH="$mock_bin:$PATH" fixture="$test" expected_repo="${1-r314tive/postgres-experiment-workbench}" \
+  local status=0 owner_mode=false target=${1-r314tive/postgres-experiment-workbench}
+  if [[ ${1-} == --owner-only ]]; then
+    owner_mode=true
+    target=${2-r314tive/postgres-experiment-workbench}
+  fi
+  report=$(env PATH="$mock_bin:$PATH" fixture="$test" owner_mode="$owner_mode" expected_repo="$target" \
     "$repo_root/scripts/release_setup_check.sh" "$@" 2>&1) || status=$?
   if [[ $report == *SECRET_SENTINEL* || $status != "$want" ]]; then
     printf 'FAIL: release setup fixture %s returned %d (expected %s) or leaked a value\n' "$test" "$status" "$want" >&2
@@ -111,6 +151,28 @@ check hidden 1
 [[ $report == *'not found or hidden'* ]]
 for test in offline malformed self reviewers branch extra blank id early other stale exclude missing-rule similar-rule inactive; do
   check "$test" 1
+done
+
+# The same sole reviewer with self-review allowed fails the default policy.
+check self 0 --owner-only
+[[ $report == *'not independent review'* && $report == *'actual approval are not verified'* ]]
+check self 0 --owner-only Example/Another-Repo
+check bad-option 2 --owner-only --owner-only
+check misplaced-option 2 owner/repo --owner-only
+check malformed-repo 2 --owner-only owner/..
+for test in repo-denied repo-empty repo-invalid org redirect wrong-owner no-id string-id unsafe-id; do
+  check "$test" 1 --owner-only
+done
+for test in bypass no-self-flag wrong-id extra-reviewer; do
+  check "$test" 1 --owner-only
+  [[ $report == *'FAIL  release-publication requires'* ]]
+done
+for test in no-bypass-flag prevent-self team wrong-login extra-rule; do
+  check "$test" 1 --owner-only
+  [[ $report == *'FAIL  release-external-drivers requires'* ]]
+done
+for test in empty reviewers branch extra denied blank stale mutable; do
+  check "$test" 1 --owner-only
 done
 
 check_review() {

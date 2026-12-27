@@ -343,6 +343,7 @@ help:
 	@printf '  %-24s %s\n' 'make release-smoke' 'Smoke-test the current-platform standalone archive'
 	@printf '  %-24s %s\n' 'make candidate-preflight' 'Require one clean, versioned immutable release candidate'
 	@printf '  %-24s %s\n' 'make release-setup-check' 'Inspect GitHub publication prerequisites (read-only, requires gh and jq)'
+	@printf '  %-24s %s\n' 'make release-setup-owner' 'Check manual approval by the personal repository owner (read-only)'
 	@printf '  %-24s %s\n' 'make check' 'Run static and no-Docker checks'
 	@printf '  %-24s %s\n' 'make test' 'Run profile and workload verification'
 	@printf '  %-24s %s\n' 'make release-check' 'Run release readiness checks'
@@ -411,6 +412,10 @@ warmup-host-test: pgworkbench
 .PHONY: release-setup-check
 release-setup-check:
 	@./scripts/release_setup_check.sh
+
+.PHONY: release-setup-owner
+release-setup-owner:
+	@./scripts/release_setup_check.sh --owner-only
 
 .PHONY: quickstart-plan
 quickstart-plan:
