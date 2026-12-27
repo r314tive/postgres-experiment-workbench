@@ -10,7 +10,9 @@
   inspection, comparison with local SQL and replay. The summary pairs row
   counts with observed values. `--compare` identifies changes to SQL,
   file paths, checks and expectations at each step. Use `--input` to edit
-  a copy of the plan.
+  a copy of the plan. `--assess` checks recorded observations against a
+  local plan. Add `--control` to test whether a deliberate SQL mistake
+  breaks the same checks.
 - Added relocatable release-evidence bundles with deterministic archives.
   Verification checks the revision chain, inventory, identity, paths, modes,
   and file contents.

@@ -51,12 +51,12 @@ func runReviewInput(root string, in sqlreview.Input, finish reviewFinish) error 
 }
 
 func loadReview(path string) (sqlreview.Result, string, string, error) {
-	return readReview(path, nil)
+	t, err := readReview(path, nil)
+	return t.Result, t.Status, t.Version, err
 }
 
-func readReview(path string, portable []byte) (sqlreview.Result, string, string, error) {
-	var r sqlreview.Result
-	var status, serverVersion string
+func readReview(path string, portable []byte) (sqlreview.Trial, error) {
+	var t sqlreview.Trial
 	err := evidencearchive.Verify(path, func(dir string) error {
 		checked, err := runverify.VerifyBundle(filepath.Dir(dir), dir)
 		if err != nil {
@@ -65,19 +65,21 @@ func readReview(path string, portable []byte) (sqlreview.Result, string, string,
 		if !checked.Valid() || checked.Verdict == nil || checked.Verdict.ExperimentSpecID != sqlreview.ID {
 			return fmt.Errorf("invalid SQL review archive: %s", strings.Join(checked.Issues, "; "))
 		}
-		status = checked.Verdict.Status
+		t.Status = checked.Verdict.Status
 		manifest, err := runartifact.LoadOptionalEnv(filepath.Join(dir, "manifest.env"))
 		if err != nil {
 			return err
 		}
-		serverVersion = manifest["postgres_server_version_num"]
-		r, err = sqlreview.Load(dir)
+		t.Version = manifest["postgres_server_version_num"]
+		t.Arch = manifest["runtime_arch"]
+		t.Commit = manifest["engine_commit"]
+		t.Result, err = sqlreview.Load(dir)
 		if err == nil && portable != nil {
-			err = checkPortableReview(portable, manifest, *checked.Verdict, r)
+			err = checkPortableReview(portable, manifest, *checked.Verdict, t.Result)
 		}
 		return err
 	})
-	return r, status, serverVersion, err
+	return t, err
 }
 
 // Export reviewed input, never execute anything directly from an archive.

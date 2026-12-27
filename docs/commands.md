@@ -37,6 +37,15 @@ The third exports an editable plan with the SQL inline. Use a new filename
 and [inspect it before replay](sql-review.md#replay-on-macos).
 See [what happens when the expectations also change](sql-review.md#the-fifth-row).
 
+To check the observations against your own expectations, use the same
+plan format and the exact SQL under review. Optionally supply a second
+archive and plan for a [deliberately wrong migration](sql-review.md#can-the-test-catch-a-mistake):
+
+```sh
+generated/bin/pgworkbench report review --handoff generated/received.json --assess proposed/plan.json
+generated/bin/pgworkbench report review --handoff generated/received.json --assess proposed/plan.json --control generated/control.json control/plan.json
+```
+
 ## Benchmarks
 
 The reference driver is `pgbench`. The runner keeps raw driver output, normalized summaries and transaction logs,

@@ -84,6 +84,12 @@ expected answers. You can [replay the same SQL with yours](docs/sql-review.md#re
 If the author changed the SQL **and** the expected answer, [try the new SQL
 with the old question](docs/sql-review.md#the-fifth-row).
 
+What would make your test fail? Try a backfill that swaps two people's
+labels. It writes the same number of rows and leaves the same set of labels.
+`--assess` checks the observations against your plan. With a second run as a
+[negative control](docs/sql-review.md#can-the-test-catch-a-mistake), it also
+shows whether your checks can tell the two migrations apart.
+
 ## Install without Docker
 
 The native runner starts and stops its own cluster. If several PostgreSQL

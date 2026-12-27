@@ -93,6 +93,23 @@ func TestHandoffArchiveLabels(t *testing.T) {
 			if out != "" || err == nil || err.Error() != want {
 				t.Fatalf("mismatch: stdout %q, error %v", out, err)
 			}
+			out, err = studyCLICapture(t, func() error { return reportHandoff([]string{archive, "--assess", edited}) })
+			if err == nil || out != "" || !strings.Contains(err.Error(), "Recorded verdict: passed") ||
+				!strings.Contains(err.Error(), "Local expectations: contradicted") || strings.Count(err.Error(), `value expected "local-only", observed "42"`) != 2 {
+				t.Fatalf("assessment: stdout %q, error %v", out, err)
+			}
+			out, err = studyCLICapture(t, func() error { return reportHandoff([]string{archive, "--assess", path}) })
+			if err != nil || !strings.Contains(out, "Expectations: unchanged\nLocal expectations: match\nNegative control: not supplied") {
+				t.Fatal(err, out)
+			}
+			for _, name := range []string{archive, "missing.json"} {
+				args := []string{archive, "--assess", path, "--control", name, path}
+				out, err = studyCLICapture(t, func() error { return reportHandoff(args) })
+				if err == nil || out != "" || !strings.Contains(err.Error(), "Local expectations: match") ||
+					!strings.Contains(err.Error(), "Negative control:") || strings.Contains(err.Error(), "Negative control: distinguished") {
+					t.Fatal("invalid control", err, out)
+				}
+			}
 		})
 	}
 }
@@ -143,9 +160,11 @@ func TestHandoffRejectInvalid(t *testing.T) {
 		if _, err := loadHandoff(path, &handoff{}); err == nil {
 			t.Fatal("invalid envelope accepted")
 		}
-		out, err := studyCLICapture(t, func() error { return reportHandoff([]string{path, "--compare", "missing.json"}) })
-		if err == nil || out != "" || strings.Contains(err.Error(), "missing.json") || strings.Contains(err.Error(), "Recorded verdict:") {
-			t.Fatalf("invalid envelope compared: %v %q", err, out)
+		for _, mode := range []string{"--compare", "--assess"} {
+			out, err := studyCLICapture(t, func() error { return reportHandoff([]string{path, mode, "missing.json"}) })
+			if err == nil || out != "" || strings.Contains(err.Error(), "missing.json") || strings.Contains(err.Error(), "Recorded verdict:") {
+				t.Fatalf("invalid envelope compared: %v %q", err, out)
+			}
 		}
 	}
 }
