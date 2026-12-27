@@ -2,14 +2,17 @@ package sqlreview
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
-	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
-	"github.com/r314tive/postgres-experiment-workbench/internal/strictjson"
 	"maps"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
+	"strings"
+
+	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
+	"github.com/r314tive/postgres-experiment-workbench/internal/strictjson"
 )
 
 // A plan is an object keyed by stable trial IDs. Trials never share state.
@@ -114,31 +117,73 @@ func (t Trials) Verify(batch string) (Plan, error) {
 	return p, nil
 }
 
+// Compare uses the execution order, not the step names, as the alignment.
+// Both plans are validated before comparison. Never print SQL or check values.
 func (p Plan) Compare(local Plan) error {
+	var differences []string
 	for _, id := range p.IDs() {
 		in := p[id]
 		other, ok := local[id]
 		if !ok {
-			return fmt.Errorf("missing trial %s", id)
+			differences = append(differences, id+": missing from local plan")
+			continue
 		}
-		if in.Question != other.Question || in.Limits != other.Limits || len(in.Steps) != len(other.Steps) {
-			return fmt.Errorf("%s: question, limits or step count changed", id)
+		if in.Question != other.Question {
+			differences = append(differences, id+": question")
 		}
-		for i, s := range in.Steps {
-			if !reflect.DeepEqual(s, other.Steps[i]) {
-				if s.Source != nil {
-					return fmt.Errorf("%s step %d (%s): SQL or declaration changed", id, i+1, s.Source.File)
-				}
-				return fmt.Errorf("%s step %d: SQL or declaration changed", id, i+1)
+		if in.Limits != other.Limits {
+			differences = append(differences, id+": limits")
+		}
+		if len(in.Steps) != len(other.Steps) {
+			differences = append(differences, fmt.Sprintf("%s: step count (recorded %d, local %d)", id, len(in.Steps), len(other.Steps)))
+		}
+		for i := range min(len(in.Steps), len(other.Steps)) {
+			s, l := in.Steps[i], other.Steps[i]
+			if !reflect.DeepEqual(s, l) {
+				differences = append(differences, fmt.Sprintf("%s step %d %q: %s", id, i+1, s.Name, changedStepFields(s, l)))
 			}
 		}
 	}
 	for _, id := range local.IDs() {
 		if _, ok := p[id]; !ok {
-			return fmt.Errorf("unexpected trial %s", id)
+			differences = append(differences, id+": only in local plan")
 		}
 	}
+	if len(differences) > 0 {
+		return errors.New(strings.Join(differences, "\n"))
+	}
 	return nil
+}
+
+// Explanations don't decide equality. In particular a file digest is derived
+// from its SQL bytes; changing the contents alone is not a path change.
+func changedStepFields(a, b Step) string {
+	var fields []string
+	add := func(name string, changed bool) {
+		if changed {
+			fields = append(fields, name)
+		}
+	}
+	add("name", a.Name != b.Name)
+	add("sql", a.SQL != b.SQL)
+	switch {
+	case a.Source == nil && b.Source != nil:
+		fields = append(fields, "sql_file (inline to file)")
+	case a.Source != nil && b.Source == nil:
+		fields = append(fields, "sql_file (file to inline)")
+	case a.Source != nil && b.Source != nil:
+		add("sql_file", a.Source.File != b.Source.File)
+	}
+	add("check", a.Check != b.Check)
+	add("expected", a.Expected != b.Expected)
+	add("expected_rows", !reflect.DeepEqual(a.ExpectedRows, b.ExpectedRows))
+	add("probe_sql", a.ProbeSQL != b.ProbeSQL)
+	add("expect_lock", a.ExpectLock != b.ExpectLock)
+	add("measure_cost", a.MeasureCost != b.MeasureCost)
+	if len(fields) == 0 {
+		return "step declaration"
+	}
+	return strings.Join(fields, ", ")
 }
 
 func (p Plan) Inline() Plan {

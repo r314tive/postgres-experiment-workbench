@@ -92,10 +92,23 @@ receive() {
         echo 'Accepted a different retention predicate' >&2
         exit 1
       fi
-      grep -F 'retention step 2 (migrations/retention.sql): SQL or declaration changed' compare.log
+      grep -Fx 'Recorded verdict: failed' compare.log
+      grep -Fx 'retention step 2 "Apply": sql' compare.log
+      grep -Fx 'retention step 3 "Repeat": sql' compare.log
       sed 's/ts < date/ts <= date/' installed/examples/review/migrations/retention.sql > proposed/migrations/retention.sql
     fi
     "$bin" report review --handoff received.json --compare "$local_plan" | grep -Fx "Recorded verdict: $expected"
+    # Keep the migration unchanged. Both expectations, not just the first,
+    # must be identified even without a second copy of the author's plan.
+    sed '/1=ada,2=lin/s/5=Manual"/5=-"/' "$local_plan" > proposed/edited.json
+    if "$bin" report review --handoff received.json --compare proposed/edited.json > edited.log 2>&1; then
+      echo 'Accepted changed expectations' >&2
+      exit 1
+    fi
+    grep -Fx "Recorded verdict: $expected" edited.log
+    grep -Fx 'backfill step 2 "Apply": expected' edited.log
+    grep -Fx 'backfill step 3 "Repeat": expected' edited.log
+    [[ "$(grep -c '^backfill step ' edited.log)" == 2 ]]
     "$bin" report review --handoff received.json --input > replay.json
     mv proposed "$work/compared-$expected"
     replay="$(run_plan replay.json "$expected")"

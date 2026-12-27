@@ -83,6 +83,16 @@ func TestHandoffArchiveLabels(t *testing.T) {
 			if err != nil || !json.Valid([]byte(out)) || strings.Count(out, "\n        \"expected\": \"42\"") != 2 || strings.Contains(out, "trial_binding") {
 				t.Fatal(err, out)
 			}
+			edited := filepath.Join(t.TempDir(), "local.json")
+			if err := os.WriteFile(edited, []byte(strings.ReplaceAll(out, `"expected": "42"`, `"expected": "local-only"`)), 0600); err != nil {
+				t.Fatal(err)
+			}
+			out, err = studyCLICapture(t, func() error { return reportHandoff([]string{archive, "--compare", edited}) })
+			want := "Handoff: verified\nComparison: mismatch\nRecorded verdict: passed\nChanged fields by position (recorded step names):\n" +
+				"first step 1 \"Fixture\": expected\nsecond step 1 \"Fixture\": expected"
+			if out != "" || err == nil || err.Error() != want {
+				t.Fatalf("mismatch: stdout %q, error %v", out, err)
+			}
 		})
 	}
 }
@@ -132,6 +142,10 @@ func TestHandoffRejectInvalid(t *testing.T) {
 		}
 		if _, err := loadHandoff(path, &handoff{}); err == nil {
 			t.Fatal("invalid envelope accepted")
+		}
+		out, err := studyCLICapture(t, func() error { return reportHandoff([]string{path, "--compare", "missing.json"}) })
+		if err == nil || out != "" || strings.Contains(err.Error(), "missing.json") || strings.Contains(err.Error(), "Recorded verdict:") {
+			t.Fatalf("invalid envelope compared: %v %q", err, out)
 		}
 	}
 }
