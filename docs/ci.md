@@ -64,13 +64,20 @@ major-pinned PostgreSQL 16 package and assert both host architecture and the
 observed run-manifest fingerprint. Every job uploads its identity, pack,
 image/version, diagnostics, manifest, and verdict evidence.
 
-On macOS, the source job also runs `bash tests/handoff_live.sh` with the
-candidate binary. It compares the SQL with the plan, replays the verified
-input, rejects modified archives and checks that a redundant backfill fails
-with the expected row counts. The trial workspaces stay on the runner.
-To repeat locally, build `generated/bin/pgworkbench` as in the
-[quick start](../README.md#quick-start) and run the script from the checkout
-root. Allow space for nine disposable clusters under `generated/`.
+On macOS, source, draft and published builds exercise [SQL handoff](sql-review.md).
+Only the portable JSON is transferred. A second workspace compares its own
+SQL, exports the input and repeats both a correct cleanup and a delete that
+loses the cutoff row. The test also rejects a redundant backfill. Trial
+workspaces stay on the runner, outside the uploaded evidence.
+
+From a checkout, build `generated/bin/pgworkbench` as in the
+[quick start](../README.md#quick-start) and run `bash tests/handoff_live.sh`.
+This also tests tampered archives with Go. From the root of an unpacked
+macOS build, run `bash tests/handoff_live.sh --archive`. This uses the
+packaged binary with Go and Git absent from PATH. Both modes run fifteen
+disposable clusters sequentially and retain their work under `generated/`.
+Published archives through 0.2.6 predate SQL handoff. Rechecking them
+runs only the earlier runtime checks.
 
 PR compatibility artifacts expire after three days. Main, manual and release
 compatibility runs and release aggregate evidence retain the 90-day window.

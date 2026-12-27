@@ -17,8 +17,9 @@ that failed to stop.
 
 Creating or replaying a handoff requires macOS, even for inline SQL.
 File-backed comparisons also require macOS. The example uses PostgreSQL
-14+ for WAL measurements. Use a source checkout; published v0.1.37
-predates SQL review. See the [build requirements](../README.md#quick-start).
+14+ for WAL measurements. Published v0.1.37 predates SQL review.
+Use a checkout or an unpacked macOS build that includes this example.
+See the [build requirements](../README.md#quick-start).
 Tested locally on macOS arm64 with PostgreSQL 17.7. From a Git checkout:
 
     make pgworkbench
@@ -106,11 +107,25 @@ local files:
 
     ./pgworkbench report review --handoff received.json --input > replay.json
 
-From a trusted checkout, run `generated/bin/pgworkbench pack init` with
-the absolute path to a new `installed` directory under the review directory.
-Return to the review directory. With native tools on PATH, run:
+Replay needs a trusted scenario pack, unlike reading the report. With the
+same macOS build unpacked alongside your review directory, run the following
+from the review directory. Replace the first path with the directory that
+contains both `pgworkbench` and `pgworkbench-pack.json`. Use a new `installed`
+directory and put Bash 5 and the native PostgreSQL tools on PATH.
 
-    PGWORKBENCH_ROOT="$PWD/installed" ./pgworkbench review --handoff replay.json
+    package=/absolute/path/to/unpacked-build
+    PGWORKBENCH_ROOT="$package" "$package/pgworkbench" pack init "$PWD/installed"
+    PGWORKBENCH_ROOT="$PWD/installed" "$package/pgworkbench" review --handoff replay.json
+
+No Go, Git or author workspace is required. With a trusted checkout instead,
+use its root for `package` and its `generated/bin/pgworkbench` binary.
+
+In the retention example, check the IDs after both deletes. With
+`ts < date '2040-01-08'`, PostgreSQL reports `DELETE 1` then `DELETE 0`; both checks
+return `{2,3,4}`. With `<=`, the first delete also removes ID 2. The retry
+still says `DELETE 0`, but both checks now return `{3,4}`. Comparing that
+failed handoff with the same inclusive SQL confirms a match and reports
+`Recorded verdict: failed`. Comparing it with the original SQL rejects it.
 
 Compare outcomes, not PIDs, timing or exact WAL values. Each replay has a
 new batch ID. A passing fixture is not deployment approval.

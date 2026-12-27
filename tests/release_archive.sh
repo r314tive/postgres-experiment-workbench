@@ -8,9 +8,15 @@ NATIVE_BINDIR="${PGWORKBENCH_NATIVE_BINDIR:-}"
 NATIVE_PORT=""
 
 cleanup() {
+  local pids
   if [[ -n "$ROOT" && -x "$ROOT/scripts/runtime.sh" && -n "$NATIVE_BINDIR" ]]; then
     POSTGRES_PORT="$NATIVE_PORT" PGWORKBENCH_RUNTIME=native PGWORKBENCH_NATIVE_BINDIR="$NATIVE_BINDIR" \
       "$ROOT/scripts/runtime.sh" down single >/dev/null 2>&1 || true
+  fi
+  # Review trials own separate clusters. The root runtime cannot stop them.
+  if ! pids="$(find "$TMP_DIR" -name postmaster.pid -print)" || [[ -n "$pids" ]]; then
+    echo "Cannot confirm PostgreSQL shutdown. Retaining $TMP_DIR for inspection." >&2
+    return 1
   fi
   rm -rf "$TMP_DIR"
 }
@@ -107,5 +113,12 @@ fi
 
 POSTGRES_PORT="$NATIVE_PORT" PGWORKBENCH_RUNTIME=native PGWORKBENCH_NATIVE_BINDIR="$NATIVE_BINDIR" \
   "$ROOT/scripts/runtime.sh" down single >/dev/null
+
+if [[ "$(uname -s)" == Darwin ]]; then
+  (
+    cd "$ROOT"
+    PGWORKBENCH_NATIVE_BINDIR="$NATIVE_BINDIR" bash tests/handoff_live.sh --archive
+  )
+fi
 
 echo "PASS: standalone release archive, native experiment, native benchmark, and relocated bundles"

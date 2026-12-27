@@ -1146,6 +1146,14 @@ if grep -Fq -- 'runs-on: macos-14' "$COMPATIBILITY_WORKFLOW"; then
   exit 1
 fi
 
+handoff_step="$(sed -n '/^      - name: Exercise SQL handoff and replay on macOS$/,/^      - name: Upload exact-cell evidence$/p' "$COMPATIBILITY_WORKFLOW")"
+require_text "$handoff_step" 'cd "$WORKBENCH_ROOT"' 'handoff must use the selected candidate root'
+require_text "$handoff_step" 'bash tests/handoff_live.sh --archive' 'Darwin archives must exercise SQL replay'
+if grep -Eq '^        if:' <<<"$handoff_step"; then
+  echo 'FAIL: SQL handoff must run for source, draft and published candidates' >&2
+  exit 1
+fi
+
 if ! command -v jq >/dev/null 2>&1; then
   echo 'FAIL: compatibility workflow graph test requires jq' >&2
   exit 1

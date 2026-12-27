@@ -1,12 +1,40 @@
 #!/usr/bin/env bash
-# Run from the checkout root with a built binary. Only replay this test's
-# own trusted fixture, never an externally supplied handoff.
+# Run from a checkout or an unpacked macOS build. Only replay our own fixture.
 set -euo pipefail
 
-bin="${PGWORKBENCH_BIN:-$PWD/generated/bin/pgworkbench}"
-plan=examples/review/handoff.json
+unset CDPATH
+root="$(pwd -P)"
+plan="$root/examples/review/handoff.json"
 mkdir -p generated
-work="$(mktemp -d "$PWD/generated/handoff-test.XXXXXXXX")"
+work="$(mktemp -d "$root/generated/handoff-test.XXXXXXXX")"
+echo "Handoff test: $work"
+
+if [[ $# == 0 ]]; then
+  bin="$(realpath "${PGWORKBENCH_BIN:-$root/generated/bin/pgworkbench}")"
+elif [[ $# == 1 && $1 == --archive ]]; then
+  [[ ! -e .git && -x ./pgworkbench ]]
+  bin="$root/pgworkbench"
+  # /usr/bin contains git on macOS. Expose just the tools needed by the pack.
+  PGWORKBENCH_NATIVE_BINDIR="${PGWORKBENCH_NATIVE_BINDIR:-$(pg_config --bindir)}"
+  export PGWORKBENCH_NATIVE_BINDIR
+  mkdir "$work/bin"
+  for tool in bash python3 realpath; do
+    ln -s "$(type -P "$tool")" "$work/bin/$tool"
+  done
+  for tool in awk basename cmp cut dirname env find grep head id mktemp readlink \
+      sed shasum sort stat tail tee touch tr uname wc xargs; do
+    ln -s "/usr/bin/$tool" "$work/bin/$tool"
+  done
+  export PATH="$work/bin:/bin"
+  if command -v go || command -v git; then
+    echo "Expected a runtime without Go or Git" >&2
+    exit 1
+  fi
+else
+  echo 'usage: bash tests/handoff_live.sh [--archive]' >&2
+  exit 2
+fi
+export PGWORKBENCH_ROOT="$root"
 
 run_plan() {
   local input="$1" expected="$2" output archive rc=0
@@ -23,12 +51,73 @@ run_plan() {
   printf '%s\n' "$archive"
 }
 
+check_report() {
+  local report="$1" expected="$2" rows="$3" ids="$4"
+  grep -Fx "# SQL change review: $expected" "$report"
+  [[ "$(grep -c '^## Trial: ' "$report")" == 3 ]]
+  grep -F '**backfill (passed)**' "$report"
+  grep -F '**contention (passed)**' "$report"
+  grep -F 'Lock expected: blocked; observed: blocked' "$report"
+  grep -F 'Lock expected: independent; observed: independent' "$report"
+  grep -F 'Rows expected: 0; observed: 0 (PostgreSQL: UPDATE 0)' "$report"
+  grep -F "**retention ($expected)**" "$report"
+  # Skip the extra detail printed for the first mismatch.
+  local steps
+  steps="$(sed -n '/^## Trial: retention$/,$p' "$report" | sed -n '/^### Step 2:/,$p')"
+  grep -F "Rows expected: 1; observed: $rows (PostgreSQL: DELETE $rows)" <<<"$steps"
+  grep -F 'Rows expected: 0; observed: 0 (PostgreSQL: DELETE 0)' <<<"$steps"
+  [[ "$(grep -Fxc "    Observed: \"$ids\"" <<<"$steps")" == 2 ]]
+}
+
+# The recipient has a trusted binary and pack, not the author's trial files.
+receive() {
+  local original="$1" expected="$2" rows="$3" ids="$4"
+  local dir="$work/recipient-$expected" replay
+  mkdir "$dir"
+  cp "$original" "$dir/received.json"
+  (
+    cd "$dir"
+    PGWORKBENCH_ROOT=/missing "$bin" report review --handoff received.json > received.md
+    check_report received.md "$expected" "$rows" "$ids"
+    "$bin" pack init "$dir/installed"
+    export PGWORKBENCH_ROOT="$dir/installed"
+    cp -R installed/examples/review proposed
+    local_plan=proposed/handoff.json
+    if [[ "$expected" == failed ]]; then
+      if "$bin" report review --handoff received.json --compare "$local_plan" > compare.log 2>&1; then
+        echo 'Accepted a different retention predicate' >&2
+        exit 1
+      fi
+      grep -F 'retention step 2 (migrations/retention.sql): SQL or declaration changed' compare.log
+      sed 's/ts < date/ts <= date/' installed/examples/review/migrations/retention.sql > proposed/migrations/retention.sql
+    fi
+    "$bin" report review --handoff received.json --compare "$local_plan" | grep -Fx "Recorded verdict: $expected"
+    "$bin" report review --handoff received.json --input > replay.json
+    mv proposed "$work/compared-$expected"
+    replay="$(run_plan replay.json "$expected")"
+    [[ "$replay" == "$dir/installed/generated/"review.*/handoff.json ]]
+    cp "$replay" replayed.json
+    "$bin" report review --handoff replayed.json --compare replay.json | grep -Fx "Recorded verdict: $expected"
+    "$bin" report review --handoff "$replay" > replay.md
+    check_report replay.md "$expected" "$rows" "$ids"
+    [[ "$(grep '^Batch: ' received.md)" != "$(grep '^Batch: ' replay.md)" ]]
+  )
+}
+
 first="$(run_plan "$plan" passed)"
-"$bin" report review --handoff "$first" --compare "$plan" | grep -Fx 'Recorded verdict: passed'
-"$bin" report review --handoff "$first" --input > "$work/replay.json"
-replay="$(run_plan "$work/replay.json" passed)"
-PGWORKBENCH_TEST_HANDOFF="$first" PGWORKBENCH_TEST_REPLAY="$replay" \
-  go test -count=1 ./cmd/pgworkbench -run '^TestHandoffArchives$'
+receive "$first" passed 1 '{2,3,4}'
+if [[ $# == 0 ]]; then
+  PGWORKBENCH_TEST_HANDOFF="$first" PGWORKBENCH_TEST_REPLAY="$work/recipient-passed/replayed.json" \
+    go test -count=1 ./cmd/pgworkbench -run '^TestHandoffArchives$'
+fi
+
+# The same empty retry can follow either a correct or an overbroad delete.
+mkdir "$work/inclusive"
+cp "$plan" "$work/inclusive/plan.json"
+cp -R examples/review/migrations "$work/inclusive/"
+sed 's/ts < date/ts <= date/' examples/review/migrations/retention.sql > "$work/inclusive/migrations/retention.sql"
+inclusive="$(run_plan "$work/inclusive/plan.json" failed)"
+receive "$inclusive" failed 2 '{3,4}'
 
 # Leave the values unchanged but rewrite the NULL source row on both passes.
 cp "$plan" "$work/plan.json"
@@ -40,4 +129,4 @@ failed="$(run_plan "$work/plan.json" failed)"
 "$bin" report review --handoff "$failed" > "$work/failed.md"
 grep -F 'Rows expected: 2; observed: 3 (PostgreSQL: UPDATE 3)' "$work/failed.md"
 grep -F 'Rows expected: 0; observed: 1 (PostgreSQL: UPDATE 1)' "$work/failed.md"
-echo 'PASS: SQL handoff, replay, archive integrity and redundant backfill'
+echo 'PASS: SQL handoff, replay, retention boundary and redundant backfill'

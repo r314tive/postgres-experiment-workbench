@@ -293,8 +293,9 @@ cd generated/release && shasum -a 256 -c "pgworkbench-${release_version}-SHA256S
 Each archive contains the binary and complete scenario pack. `release-smoke`
 extracts the current-platform archive outside the checkout and runs version,
 pack validation, experiment planning, a real isolated-native experiment, a
-real native pgbench smoke series, and relocated bundle verification before
-accepting it.
+real native pgbench smoke series, and relocated bundle verification. On
+macOS it also exercises [SQL handoff and replay](ci.md) using the unpacked
+binary without Go or Git on PATH.
 
 Archive availability and runtime support are separate contracts. The
 machine-readable [`compatibility/matrix.json`](../compatibility/matrix.json)
