@@ -41,7 +41,7 @@ func Create(root, calibrationInput string, options Options) (Result, error) {
 	if !verifiedAA.IsValid() || verifiedAA.Result == nil {
 		return Result{}, fmt.Errorf("A/A calibration is invalid: %s", strings.Join(verifiedAA.Issues, "; "))
 	}
-	profile, err := deriveNoiseProfile(root, verifiedAA)
+	profile, err := deriveNoiseProfile(root, verifiedAA, NoiseProfileSchemaVersionV2)
 	if err != nil {
 		return Result{}, fmt.Errorf("derive noise profile: %w", err)
 	}
@@ -49,11 +49,11 @@ func Create(root, calibrationInput string, options Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	v2, err := deriveDesignV2(options.DesignID, profile, profileBytes, options)
+	v3, err := deriveStudyDesign(DesignSchemaVersionV3, profile, profileBytes, options)
 	if err != nil {
 		return Result{}, fmt.Errorf("derive benchmark design: %w", err)
 	}
-	design := DesignDocument{V2: &v2}
+	design := DesignDocument{V2: &v3}
 	designBytes, err := marshalJSON(design)
 	if err != nil {
 		return Result{}, err
@@ -241,7 +241,7 @@ func verify(root, input string, allowStagingPath bool) (VerifyResult, error) {
 				addIssue(&verification, "A/A calibration verification failed: %v", verifyErr)
 			} else if !verifiedAA.IsValid() {
 				addIssue(&verification, "A/A calibration is invalid: %s", strings.Join(verifiedAA.Issues, "; "))
-			} else if derived, deriveErr := deriveNoiseProfile(artifactRoot, verifiedAA); deriveErr != nil {
+			} else if derived, deriveErr := deriveNoiseProfile(artifactRoot, verifiedAA, profile.SchemaVersion); deriveErr != nil {
 				addIssue(&verification, "noise profile cannot be independently derived: %v", deriveErr)
 			} else {
 				expectedProfile = derived

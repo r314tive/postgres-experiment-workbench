@@ -1,8 +1,6 @@
 package benchmarkab
 
 import (
-	"archive/tar"
-	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,11 +8,15 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	bundletest "github.com/r314tive/postgres-experiment-workbench/internal/artifactbundle/testfixture"
+	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkcompare"
 	metricstest "github.com/r314tive/postgres-experiment-workbench/internal/benchmarkmetrics/testfixture"
+	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkplan"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkqualify"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkrun"
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
@@ -84,6 +86,12 @@ func TestRunInitialArtifactWriteFailureLeavesNoFinalOrStagingDirectory(t *testin
 
 func TestCounterbalancedABReleaseArtifactVerifiesAfterRelocation(t *testing.T) {
 	fixture := produceCounterbalancedABFixture(t)
+	got := fixture.result
+	if got.SchemaVersion != RunSchemaVersion || got.SchedulerVersion != SchedulerVersion ||
+		got.Analysis.BootstrapMethod != benchmarkcompare.PairedBootstrapMethod || got.Decision != "equivalent-within-threshold" ||
+		got.Analysis.MedianEffectPct != 0 || got.Analysis.CILowPct != 0 || got.Analysis.CIHighPct != 0 {
+		t.Fatalf("new run did not use v4 position-balanced estimator: %+v", got.Analysis)
+	}
 	archivePath := filepath.Join(t.TempDir(), "counterbalanced-ab.tar.gz")
 	bundle, err := CreateBundle(fixture.root, fixture.result.ArtifactDir, archivePath, time.Unix(1_700_000_000, 0).UTC())
 	if err != nil {
@@ -113,7 +121,7 @@ func TestCounterbalancedABReleaseArtifactVerifiesAfterRelocation(t *testing.T) {
 		}
 	}()
 	extractRoot := t.TempDir()
-	extractABBundle(t, archivePath, extractRoot)
+	bundletest.Extract(t, archivePath, extractRoot)
 	bundleRoot := filepath.Join(extractRoot, bundle.RootName)
 	relocatedRun := filepath.Join(bundleRoot, "runs", "benchmark-ab", fixture.result.RunID)
 	verification, err := VerifyBundle(bundleRoot, relocatedRun)
@@ -322,7 +330,7 @@ func TestCounterbalancedABBundleTamperMatrixFailsClosed(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			extractRoot := t.TempDir()
-			extractABBundle(t, archivePath, extractRoot)
+			bundletest.Extract(t, archivePath, extractRoot)
 			root := filepath.Join(extractRoot, bundle.RootName)
 			runDir := filepath.Join(root, "runs", "benchmark-ab", fixture.result.RunID)
 			test.mutate(t, root, runDir)
@@ -347,6 +355,11 @@ type counterbalancedABFixture struct {
 }
 
 func produceCounterbalancedABFixture(t *testing.T) counterbalancedABFixture {
+	t.Helper()
+	return produceVersionedABFixture(t, false)
+}
+
+func produceVersionedABFixture(t *testing.T, legacy bool) counterbalancedABFixture {
 	t.Helper()
 	root := t.TempDir()
 	writeABCatalog(t, root)
@@ -389,7 +402,33 @@ func produceCounterbalancedABFixture(t *testing.T) counterbalancedABFixture {
 			VerifyRun:     runverify.Verify,
 		},
 	}
-	result, err := Run(root, catalog, "ab/baseline", "ab/candidate", options)
+	var result Result
+	var err error
+	if legacy {
+		// The protocol digest must be bound before the first synthetic
+		// trial, including in the raw effective-settings evidence.
+		options = withDefaults(options)
+		a, errA := benchmarkplan.Build(catalog, "ab/baseline")
+		b, errB := benchmarkplan.Build(catalog, "ab/candidate")
+		if errA != nil || errB != nil {
+			t.Fatal(errA, errB)
+		}
+		p, buildErr := BuildProtocol(options.RunID, options.Runtime, options.BaselineSubject, options.CandidateSubject, a, b, options)
+		if buildErr != nil {
+			t.Fatal(buildErr)
+		}
+		p.SchemaVersion, p.SchedulerVersion, p.Analysis.BootstrapMethod = ProtocolSchemaVersionV3, SchedulerVersionV3, benchmarkcompare.PairedBootstrapMethodV3
+		p.Digest, err = protocolDigest(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := VerifyProtocol(p); err != nil {
+			t.Fatal(err)
+		}
+		result, err = runProtocol(root, catalog, a, b, p, options)
+	} else {
+		result, err = Run(root, catalog, "ab/baseline", "ab/candidate", options)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -557,9 +596,18 @@ func syntheticABExperiment(root string, _ speccatalog.Catalog, input string, opt
 	if err := os.WriteFile(filepath.Join(runDir, "metrics.csv"), metrics, 0o644); err != nil {
 		return experimentrun.Result{}, err
 	}
+	// A pure second-position effect distinguishes the two estimators even
+	// after verification reconstructs every trial from raw driver evidence.
 	tps := 100.0
-	if environment["PGWORKBENCH_SOURCE_SPEC_ID"] == "ab/candidate" {
-		tps = 101.0
+	spec := environment["PGWORKBENCH_SOURCE_SPEC_ID"]
+	if spec == "ab/baseline" || spec == "ab/candidate" {
+		trial, err := strconv.Atoi(environment["PGWORKBENCH_BENCHMARK_TRIAL"])
+		if err != nil {
+			return experimentrun.Result{}, err
+		}
+		if (trial%2 == 1) == (spec == "ab/candidate") {
+			tps = 120
+		}
 	}
 	processed := int64(tps*30 + 0.5)
 	latency := 1000 * 2 / tps
@@ -817,54 +865,5 @@ func writeABFile(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func extractABBundle(t *testing.T, archivePath, destination string) {
-	t.Helper()
-	file, err := os.Open(archivePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-	gzipReader, err := gzip.NewReader(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer gzipReader.Close()
-	reader := tar.NewReader(gzipReader)
-	for {
-		header, err := reader.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		name := strings.TrimSuffix(header.Name, "/")
-		if !evidence.IsPortablePath(name) {
-			t.Fatalf("archive contains unsafe path %q", header.Name)
-		}
-		target := filepath.Join(destination, filepath.FromSlash(name))
-		switch header.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				t.Fatal(err)
-			}
-		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			output, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, copyErr := io.Copy(output, reader)
-			if closeErr := output.Close(); copyErr != nil || closeErr != nil {
-				t.Fatalf("extract %s: copy=%v close=%v", header.Name, copyErr, closeErr)
-			}
-		default:
-			t.Fatalf("archive contains unsupported entry %q type %d", header.Name, header.Typeflag)
-		}
 	}
 }

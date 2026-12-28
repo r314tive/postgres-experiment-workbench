@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkartifact"
-	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkcompare"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkplan"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkqualify"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkrun"
@@ -49,6 +48,14 @@ func Load(root, input string) (Result, error) {
 	if err := decodeStrict(filepath.Join(dir, "result.json"), &result); err != nil {
 		return Result{}, err
 	}
+	if result.ArtifactType != RunArtifactType || !validVersion(result.SchemaVersion, result.SchedulerVersion, result.Analysis.BootstrapMethod, RunSchemaVersion, RunSchemaVersionV3) {
+		return Result{}, fmt.Errorf("unsupported result schema, artifact type, scheduler, or paired bootstrap method")
+	}
+	for _, unit := range result.Analysis.UnitEffects {
+		if (unit.LogRatio != nil) != (result.SchemaVersion == RunSchemaVersion && unit.Eligible) {
+			return Result{}, fmt.Errorf("unit %d log ratio does not match estimator or eligibility", unit.UnitIndex)
+		}
+	}
 	result.ArtifactDir = dir
 	return result, nil
 }
@@ -75,8 +82,10 @@ func Verify(root, input string) (VerifyResult, error) {
 	var protocol Protocol
 	if err := decodeStrict(filepath.Join(dir, "protocol.json"), &protocol); err != nil {
 		addIssue(&verification, "protocol.json parse failed: %v", err)
+		return verification, nil
 	} else if err := VerifyProtocol(protocol); err != nil {
 		addIssue(&verification, "protocol verification failed: %v", err)
+		return verification, nil
 	}
 	checkNativeToolchainSnapshots(&verification, dir, protocol)
 	result, loadErr := Load(root, dir)
@@ -107,7 +116,7 @@ func Verify(root, input string) (VerifyResult, error) {
 		checkBlockFiles(&verification, dir, derivedBlocks)
 		checkBytes(&verification, filepath.Join(dir, "blocks.tsv"), blocksTSVBytes(derivedBlocks), "blocks.tsv")
 
-		analysis := benchmarkcompare.AnalyzePaired(pairedUnits(derivedBlocks), pairedOptions(protocol))
+		analysis := analyzeBlocks(protocol, derivedBlocks)
 		if !reflect.DeepEqual(analysis, result.Analysis) {
 			addIssue(&verification, "paired analysis does not match independent recomputation")
 		}
@@ -188,8 +197,8 @@ func checkNativeToolchainSnapshots(verification *VerifyResult, dir string, proto
 }
 
 func checkResultIdentity(verification *VerifyResult, dir string, protocol Protocol, result Result) {
-	if result.SchemaVersion != RunSchemaVersion || result.ArtifactType != RunArtifactType || result.SchedulerVersion != SchedulerVersion {
-		addIssue(verification, "unsupported result schema, artifact type, or scheduler")
+	if result.SchedulerVersion != protocol.SchedulerVersion {
+		addIssue(verification, "protocol and result versions differ")
 	}
 	if result.RunID == "" || result.RunID != protocol.RunID || filepath.Base(dir) != result.RunID || !benchmarkrun.ValidRunID(result.RunID) {
 		addIssue(verification, "result run identity mismatch")

@@ -79,6 +79,11 @@ type Preview struct {
 // calibration plan. The current catalog may be elsewhere than the relocated
 // artifact root. No environment, host probe, file write, or runtime is involved.
 func Preflight(root string, catalog speccatalog.Catalog, designInput, baselineInput, candidateInput string) (Preview, error) {
+	return preflight(root, catalog, designInput, baselineInput, candidateInput, ProtocolSchemaVersion)
+}
+
+// Reconstruction alone may reopen a design with the historical percent model.
+func preflight(root string, catalog speccatalog.Catalog, designInput, baselineInput, candidateInput, protocolVersion string) (Preview, error) {
 	verified, err := benchmarkdesign.Verify(root, designInput)
 	if err != nil {
 		return Preview{}, fmt.Errorf("verify benchmark design: %w", err)
@@ -86,9 +91,24 @@ func Preflight(root string, catalog speccatalog.Catalog, designInput, baselineIn
 	if !verified.IsValid() || verified.Design == nil || verified.Profile == nil {
 		return Preview{}, fmt.Errorf("benchmark design verification failed: %s", strings.Join(verified.Issues, "; "))
 	}
-	design, err := verified.Design.RequireV2()
+	if protocolVersion == ProtocolSchemaVersion && verified.Design.V1 != nil {
+		return Preview{}, fmt.Errorf("design v1 is planning-only; study-run requires a log-ratio design v3")
+	}
+	design, err := verified.Design.RequireStudy()
 	if err != nil {
 		return Preview{}, err
+	}
+	switch protocolVersion {
+	case ProtocolSchemaVersion:
+		if design.SchemaVersion != benchmarkdesign.DesignSchemaVersionV3 {
+			return Preview{}, fmt.Errorf("study-run requires a log-ratio design v3; regenerate the design from the retained A/A calibration")
+		}
+	case legacyProtocolSchemaVersion:
+		if design.SchemaVersion != benchmarkdesign.DesignSchemaVersionV2 {
+			return Preview{}, fmt.Errorf("historical study protocol requires a design v2")
+		}
+	default:
+		return Preview{}, fmt.Errorf("unknown study protocol version")
 	}
 	// Verify establishes runs/benchmark-design/<id> as the canonical location.
 	designDir, err := filepath.EvalSymlinks(verified.Dir)

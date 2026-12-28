@@ -37,7 +37,7 @@ func TestStudyAnalysisIndependentIntervals(t *testing.T) {
 		for i := range centers {
 			centers[i] = float64(i) - float64(n-1)/2 - 20
 		}
-		analysis, _ := AnalyzeBlocks(studyTestBlocks(centers, 10, true), n, confidence, 5)
+		analysis, _ := analyzeLegacyBlocks(studyTestBlocks(centers, 10, true), n, confidence, 5)
 		if analysis.Status != "complete" || analysis.Estimate == nil {
 			t.Fatalf("n=%d confidence=%g: %+v", n, confidence, analysis)
 		}
@@ -50,7 +50,7 @@ func TestStudyAnalysisIndependentIntervals(t *testing.T) {
 		studyAssertNear(t, "critical", got.CriticalT, critical, 2e-10)
 		studyAssertNear(t, "CI low", got.CILowPct, -20-critical*se, 1e-9)
 		studyAssertNear(t, "CI high", got.CIHighPct, -20+critical*se, 1e-9)
-		if analysis.Method != benchmarkdesign.AnalysisMethodV2 || analysis.Scope != AnalysisScope || analysis.ExpectedUnits != n || analysis.CompleteUnits != n {
+		if analysis.Method != benchmarkdesign.AnalysisMethodV2 || analysis.Scope != legacyAnalysisScope || analysis.ExpectedUnits != n || analysis.CompleteUnits != n {
 			t.Fatalf("contract fields: %+v", analysis)
 		}
 	}
@@ -60,9 +60,9 @@ func TestStudyAnalysisUsesActualOrdersAndCancelsOffsets(t *testing.T) {
 	centers := []float64{-2, -1, 0, 1, 2}
 	forward := studyTestBlocks(centers, 10, false)
 	reversed := studyTestBlocks(centers, 10, true)
-	a, diag := AnalyzeBlocks(forward, 5, .95, 5)
-	b, other := AnalyzeBlocks(reversed, 5, .95, 5)
-	plain, control := AnalyzeBlocks(studyTestBlocks(centers, 0, true), 5, .95, 5)
+	a, diag := analyzeLegacyBlocks(forward, 5, .95, 5)
+	b, other := analyzeLegacyBlocks(reversed, 5, .95, 5)
+	plain, control := analyzeLegacyBlocks(studyTestBlocks(centers, 0, true), 5, .95, 5)
 	if a.Status != "complete" || !reflect.DeepEqual(a, b) || !reflect.DeepEqual(a.Estimate, plain.Estimate) {
 		t.Fatalf("orientation or cancelling order offset changed unit-mean analysis: %+v %+v %+v", a, b, plain)
 	}
@@ -82,7 +82,7 @@ func TestStudyAnalysisUsesActualOrdersAndCancelsOffsets(t *testing.T) {
 
 func TestStudyAnalysisRegressionBoundaryAndNoAdditionalClaims(t *testing.T) {
 	blocks := studyTestBlocks([]float64{-12, -11, -10, -9, -8}, 0, true)
-	base, _ := AnalyzeBlocks(blocks, 5, .95, 5)
+	base, _ := analyzeLegacyBlocks(blocks, 5, .95, 5)
 	if base.Estimate == nil || base.Decision != "regressed" {
 		t.Fatalf("strong regression: %+v", base)
 	}
@@ -95,13 +95,13 @@ func TestStudyAnalysisRegressionBoundaryAndNoAdditionalClaims(t *testing.T) {
 		{boundary, "regression-not-established"},
 		{math.Nextafter(boundary, math.Inf(1)), "regression-not-established"},
 	} {
-		a, _ := AnalyzeBlocks(blocks, 5, .95, test.threshold)
+		a, _ := analyzeLegacyBlocks(blocks, 5, .95, test.threshold)
 		if a.Decision != test.want {
 			t.Fatalf("threshold %.17g decision %q want %q", test.threshold, a.Decision, test.want)
 		}
 	}
 	for _, center := range []float64{0, 20, -5} {
-		a, _ := AnalyzeBlocks(studyTestBlocks([]float64{center - 2, center - 1, center, center + 1, center + 2}, 0, false), 5, .95, 5)
+		a, _ := analyzeLegacyBlocks(studyTestBlocks([]float64{center - 2, center - 1, center, center + 1, center + 2}, 0, false), 5, .95, 5)
 		if a.Decision != "regression-not-established" {
 			t.Fatalf("unplanned equivalence/improvement/no-regression claim: %+v", a)
 		}
@@ -132,31 +132,31 @@ func TestStudyAnalysisRejectsIncompleteAndChangedPopulation(t *testing.T) {
 		{"zero candidate", func(b []Block) []Block { b[1].CandidateValue = studyTestFloat(0); return b }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			a, _ := AnalyzeBlocks(test.mutate(studyTestBlocks([]float64{-12, -11, -10, -9, -8}, 0, true)), 5, .95, 5)
+			a, _ := analyzeLegacyBlocks(test.mutate(studyTestBlocks([]float64{-12, -11, -10, -9, -8}, 0, true)), 5, .95, 5)
 			if a.Status != "invalid" || a.Decision != "inconclusive" || a.Estimate != nil || len(a.Reasons) == 0 {
 				t.Fatalf("invalid study issued inference: %+v", a)
 			}
 		})
 	}
 	for _, n := range []int{-1, 0, 4, 6, 51, int(^uint(0) >> 1)} {
-		a, _ := AnalyzeBlocks(studyTestBlocks([]float64{-2, -1, 0, 1, 2}, 0, false), n, .95, 5)
+		a, _ := analyzeLegacyBlocks(studyTestBlocks([]float64{-2, -1, 0, 1, 2}, 0, false), n, .95, 5)
 		if a.Estimate != nil || a.Status != "invalid" {
 			t.Fatalf("invalid expected N=%d: %+v", n, a)
 		}
 	}
 	for _, c := range []float64{0, .79, 1, math.NaN(), math.Inf(1)} {
-		a, _ := AnalyzeBlocks(studyTestBlocks([]float64{-2, -1, 0, 1, 2}, 0, false), 5, c, 5)
+		a, _ := analyzeLegacyBlocks(studyTestBlocks([]float64{-2, -1, 0, 1, 2}, 0, false), 5, c, 5)
 		if a.Estimate != nil || a.Status != "invalid" {
 			t.Fatalf("invalid confidence %g", c)
 		}
 	}
 	for _, threshold := range []float64{-1, math.NaN(), math.Inf(1)} {
-		a, _ := AnalyzeBlocks(studyTestBlocks([]float64{-2, -1, 0, 1, 2}, 0, false), 5, .95, threshold)
+		a, _ := analyzeLegacyBlocks(studyTestBlocks([]float64{-2, -1, 0, 1, 2}, 0, false), 5, .95, threshold)
 		if a.Estimate != nil || a.Status != "invalid" {
 			t.Fatalf("invalid threshold %g", threshold)
 		}
 	}
-	zero, diag := AnalyzeBlocks(studyTestBlocks([]float64{0, 0, 0, 0, 0}, 0, false), 5, .95, 5)
+	zero, diag := analyzeLegacyBlocks(studyTestBlocks([]float64{0, 0, 0, 0, 0}, 0, false), 5, .95, 5)
 	if zero.Status != "invalid" || zero.Estimate != nil || !strings.Contains(strings.Join(zero.Reasons, " "), "positive observed standard deviation") || diag.Status != "complete" {
 		t.Fatalf("zero-SD replaced with a floor or suppressed descriptive zeros: %+v %+v", zero, diag)
 	}
@@ -170,7 +170,7 @@ func TestStudyAnalysisDescriptiveSecularDriftAndMissingness(t *testing.T) {
 		blocks[i].CandidateValue = studyTestFloat(value)
 		blocks[i].EffectPct = studyTestFloat(0)
 	}
-	a, d := AnalyzeBlocks(blocks, 5, .95, 5)
+	a, d := analyzeLegacyBlocks(blocks, 5, .95, 5)
 	if a.Estimate != nil || d.TimeTrendPctPerBlock == nil || d.OrderEffectPct == nil || *d.OrderEffectPct != 0 || d.UnitTrendPctPerUnit == nil || *d.UnitTrendPctPerUnit != 0 {
 		t.Fatalf("shared drift diagnostics: %+v %+v", a, d)
 	}
@@ -179,7 +179,7 @@ func TestStudyAnalysisDescriptiveSecularDriftAndMissingness(t *testing.T) {
 	blocks[0].BaselineValue = nil
 	// AB next: missing candidate is again second-position missingness.
 	blocks[1].CandidateValue = nil
-	a, d = AnalyzeBlocks(blocks, 5, .95, 5)
+	a, d = analyzeLegacyBlocks(blocks, 5, .95, 5)
 	m := d.Missingness
 	if a.Status != "invalid" || a.CompleteUnits != 4 || m.CompleteBlocks != 8 || m.BaselineMissingBlocks != 1 || m.CandidateMissingBlocks != 1 || m.FirstMissingBlocks != 0 || m.SecondMissingBlocks != 2 || m.ABIncompleteBlocks != 1 || m.BAIncompleteBlocks != 1 || m.BaselineMissingRate != .1 || m.RoleAsymmetryRate != 0 || m.PositionAsymmetryRate != -.2 {
 		t.Fatalf("role/position missingness: %+v %+v", a, m)
@@ -216,7 +216,7 @@ func TestStudyDeriveBlocksReplaysDeclaredRolesAndDirections(t *testing.T) {
 			t.Fatalf("direction changed denominator or roles: %+v %+v", blocks[i], lower[i])
 		}
 	}
-	a, d := AnalyzeBlocks(blocks, 5, .95, 5)
+	a, d := analyzeLegacyBlocks(blocks, 5, .95, 5)
 	if a.Status != "complete" || a.CompleteUnits != 5 || d.Status != "complete" {
 		t.Fatalf("derived complete study: %+v %+v", a, d)
 	}
@@ -263,7 +263,7 @@ func TestStudyDeriveBlocksMissingFailedAndExtraTrialsCloseInference(t *testing.T
 			s, b, c := studyTestSeries()
 			test.mutate(&s, &b, &c)
 			blocks := DeriveBlocks(s, "higher", b, c)
-			a, _ := AnalyzeBlocks(blocks, 5, .95, 5)
+			a, _ := analyzeLegacyBlocks(blocks, 5, .95, 5)
 			if len(blocks) != 10 || a.Status != "invalid" || a.Estimate != nil || a.Decision != "inconclusive" {
 				t.Fatalf("failed study issued inference or lost planned tail: %+v %+v", blocks, a)
 			}
@@ -273,14 +273,14 @@ func TestStudyDeriveBlocksMissingFailedAndExtraTrialsCloseInference(t *testing.T
 		})
 	}
 	s, b, c := studyTestSeries()
-	a, _ := AnalyzeBlocks(DeriveBlocks(s, "unknown", b, c), 5, .95, 5)
+	a, _ := analyzeLegacyBlocks(DeriveBlocks(s, "unknown", b, c), 5, .95, 5)
 	if a.Estimate != nil {
 		t.Fatal("unsupported direction produced inference")
 	}
 }
 
 func TestStudyAnalysisEmptyAndExtremeDiagnosticsFailClosed(t *testing.T) {
-	a, d := AnalyzeBlocks(nil, 5, .95, 5)
+	a, d := analyzeLegacyBlocks(nil, 5, .95, 5)
 	if a.Estimate != nil || d.Status != "partial" || d.TimeTrendPctPerBlock != nil || d.OrderEffectPct != nil || d.UnitTrendPctPerUnit != nil {
 		t.Fatalf("empty data invented estimates: %+v %+v", a, d)
 	}
@@ -289,7 +289,7 @@ func TestStudyAnalysisEmptyAndExtremeDiagnosticsFailClosed(t *testing.T) {
 		blocks[i].BaselineValue = studyTestFloat(math.MaxFloat64)
 		blocks[i].CandidateValue = studyTestFloat(math.MaxFloat64)
 	}
-	_, d = AnalyzeBlocks(blocks, 5, .95, 5)
+	_, d = analyzeLegacyBlocks(blocks, 5, .95, 5)
 	if d.TimeTrendPctPerBlock == nil || *d.TimeTrendPctPerBlock != 0 {
 		t.Fatalf("finite raw metric overflow: %+v", d)
 	}
@@ -299,7 +299,7 @@ func TestStudyAnalysisEmptyAndExtremeDiagnosticsFailClosed(t *testing.T) {
 			blocks[i].EffectPct = studyTestFloat(-math.MaxFloat64)
 		}
 	}
-	a, _ = AnalyzeBlocks(blocks, 5, .95, 5)
+	a, _ = analyzeLegacyBlocks(blocks, 5, .95, 5)
 	if a.Estimate != nil || a.Status != "invalid" {
 		t.Fatalf("unrepresentable study SD passed: %+v", a)
 	}
@@ -350,5 +350,34 @@ func studyAssertNear(t *testing.T, name string, got, want, tolerance float64) {
 	t.Helper()
 	if math.IsNaN(got) || math.IsInf(got, 0) || math.Abs(got-want) > tolerance {
 		t.Fatalf("%s got %.17g want %.17g tolerance %g", name, got, want, tolerance)
+	}
+}
+
+// The fixture contains just the raw values, orders and analysis from the
+// synthetic study produced at 165b9ed. It is not a self-verifying bundle.
+func TestLegacyStudyV1AnalysisBytes(t *testing.T) {
+	data, err := os.ReadFile("testdata/legacy-study-v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Blocks   []Block         `json:"blocks"`
+		Analysis json.RawMessage `json:"analysis"`
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	for i := range fixture.Blocks {
+		b := &fixture.Blocks[i]
+		pct, err := studyNormalizedEffect(*b.BaselineValue, *b.CandidateValue, "higher")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Status, b.EffectPct = "passed", &pct
+	}
+	a, _ := analyzeLegacyBlocks(fixture.Blocks, 5, .95, 5)
+	got, err := json.MarshalIndent(a, "  ", "  ")
+	if err != nil || string(got) != string(fixture.Analysis) {
+		t.Fatalf("v1 analysis changed: %v\n%s", err, got)
 	}
 }

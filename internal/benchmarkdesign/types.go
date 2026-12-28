@@ -106,6 +106,10 @@ type NoiseProfile struct {
 	AADiagnostics    AADiagnostics  `json:"aa_diagnostics"`
 	Conclusion       string         `json:"conclusion"`
 	Digest           string         `json:"digest"`
+	// Log units replace the legacy percent units in v2. MarshalJSON and
+	// UnmarshalJSON select closed wire types so scales can never be mixed.
+	LogUnits    []LogNoiseUnit   `json:"-"`
+	LogEstimate LogNoiseEstimate `json:"-"`
 }
 
 type FileRef struct {

@@ -32,6 +32,9 @@ type SigmaPlanV2 struct {
 	UpperBoundPct          float64 `json:"upper_bound_pct"`
 	MinimumNoiseScalePct   float64 `json:"minimum_noise_scale_pct"`
 	PlanningSigmaPct       float64 `json:"planning_sigma_pct"`
+	// Log is the alternative v3 wire contract. Percent-scale sigma fields
+	// above are never populated for v3.
+	Log *SigmaPlanV3 `json:"-"`
 }
 
 type PowerCandidateV2 struct {
@@ -68,9 +71,8 @@ type AnalysisPlanV2 struct {
 	RegressionCriterion string  `json:"regression_criterion"`
 }
 
-// Design is the frozen v1 wire contract. DesignV2 intentionally has distinct
-// sample-size and analysis types: bootstrap parameters cannot masquerade as a
-// Student-t plan, nor can a v1 reader silently consume the changed semantics.
+// DesignV2 is the common Student-t design shape. SchemaVersion discriminates
+// legacy percent centers from log centers; the sigma wire formats are disjoint.
 type DesignV2 struct {
 	SchemaVersion                   string            `json:"schema_version"`
 	ArtifactType                    string            `json:"artifact_type"`
@@ -124,10 +126,13 @@ func (d *DesignDocument) UnmarshalJSON(data []byte) error {
 			return err
 		}
 		parsed.V1 = &v
-	case DesignSchemaVersionV2:
+	case DesignSchemaVersionV2, DesignSchemaVersionV3:
 		var v DesignV2
 		if err := strictjson.ParseRequired(data, &v); err != nil {
 			return err
+		}
+		if (v.SchemaVersion == DesignSchemaVersionV3) != (v.SampleSize.Noise.Log != nil) {
+			return fmt.Errorf("noise scale conflicts with benchmark-design version")
 		}
 		parsed.V2 = &v
 	default:
@@ -193,8 +198,7 @@ func (d DesignDocument) UseStatus() string {
 	return "invalid"
 }
 
-// RequireV2 prevents legacy validation success being mistaken for a current
-// statistical study contract. It does not qualify a host or enable execution.
+// RequireV2 is restricted to the legacy percent-scale Student-t contract.
 func (d DesignDocument) RequireV2() (*DesignV2, error) {
 	if d.V2 == nil || d.V1 != nil {
 		return nil, fmt.Errorf("legacy design is planning-only; a new v2 design is required")
@@ -205,12 +209,24 @@ func (d DesignDocument) RequireV2() (*DesignV2, error) {
 	return d.V2, nil
 }
 
+// RequireStudy validates either replayable Student-t contract. Fresh execution
+// must additionally require DesignSchemaVersionV3 and check applicability.
+func (d DesignDocument) RequireStudy() (*DesignV2, error) {
+	if d.V2 == nil || d.V1 != nil {
+		return nil, fmt.Errorf("legacy design is planning-only; a Student-t design is required")
+	}
+	if err := d.validate(); err != nil {
+		return nil, err
+	}
+	return d.V2, nil
+}
+
 func (d DesignDocument) validate() error {
 	if d.V1 != nil && d.V2 == nil {
 		return validateDesign(*d.V1)
 	}
 	if d.V2 != nil && d.V1 == nil {
-		return validateDesignV2(*d.V2)
+		return validateStudyDesign(*d.V2, d.V2.SchemaVersion)
 	}
 	return fmt.Errorf("benchmark design must contain exactly one supported version")
 }
@@ -218,8 +234,7 @@ func (d DesignDocument) validate() error {
 func (d DesignDocument) rederive(profile NoiseProfile, profileBytes []byte) (DesignDocument, error) {
 	if d.V2 != nil && d.V1 == nil {
 		v := d.V2
-		options := Options{DesignID: v.DesignID, MinimumDetectableEffectPct: v.Effect.MinimumDetectableEffectPct, PracticalRegressionThresholdPct: v.Effect.PracticalRegressionThresholdPct, ConfidenceLevel: v.SampleSize.ConfidenceLevel, PowerTarget: v.SampleSize.PowerTarget, RandomizationSeed: v.Randomization.Seed, MinimumNoiseScalePct: v.SampleSize.Noise.MinimumNoiseScalePct, AssumeIndependentNormalCenters: v.SampleSize.AssumptionsAcknowledged}
-		derived, err := deriveDesignV2(v.DesignID, profile, profileBytes, options)
+		derived, err := deriveStudyDesign(v.SchemaVersion, profile, profileBytes, v.options())
 		return DesignDocument{V2: &derived}, err
 	}
 	if d.V1 != nil && d.V2 == nil {

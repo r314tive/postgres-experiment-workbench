@@ -6,11 +6,13 @@ import (
 	"sort"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkdesign"
+	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkeffect"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkrun"
 )
 
 const (
-	AnalysisScope           = "conditional-on-design-v2-model"
+	legacyAnalysisScope     = "conditional-on-design-v2-model"
+	AnalysisScope           = "conditional-on-design-v3-model"
 	StudyDiagnosticsVersion = "1.0.0"
 	StudyDiagnosticsScope   = "descriptive-not-model-validation"
 	StudyOrderEffectMethod  = "median-ab-minus-median-ba-block-effect"
@@ -40,7 +42,7 @@ type Block struct {
 	EffectPct      *float64         `json:"effect_pct,omitempty"`
 }
 
-// Analysis is conditional on the frozen v2 model, not evidence that its
+// Analysis is conditional on the frozen protocol model, not evidence that its
 // assumptions hold. The caller must separately gate host, source, settings and
 // chronology evidence before promoting the statistical decision to a result.
 type Analysis struct {
@@ -54,6 +56,7 @@ type Analysis struct {
 	CompleteUnits                   int                               `json:"complete_units"`
 	Units                           []benchmarkdesign.NoiseUnit       `json:"units"`
 	Estimate                        *benchmarkdesign.UnitMeanAnalysis `json:"estimate,omitempty"`
+	LogEstimate                     *LogEstimate                      `json:"log_estimate,omitempty"`
 	Reasons                         []string                          `json:"reasons"`
 }
 
@@ -174,8 +177,27 @@ func DeriveBlocks(schedule []Unit, direction string, baseline, candidate benchma
 // AnalyzeBlocks consumes independently reconstructed block effects. It never
 // drops an incomplete unit and refits a smaller study. Diagnostics are purely
 // descriptive: neither their magnitude nor their absence changes inference.
-func AnalyzeBlocks(blocks []Block, expectedUnits int, confidence, threshold float64) (Analysis, Diagnostics) {
-	analysis := Analysis{Method: benchmarkdesign.AnalysisMethodV2, Scope: AnalysisScope, Status: "invalid", Decision: "inconclusive", ConfidenceLevel: confidence, PracticalRegressionThresholdPct: threshold, ExpectedUnits: expectedUnits, Units: []benchmarkdesign.NoiseUnit{}, Reasons: []string{}}
+func AnalyzeBlocks(blocks []Block, expectedUnits int, confidence, threshold float64, direction string) (Analysis, Diagnostics) {
+	return analyzeBlocks(blocks, expectedUnits, confidence, threshold, direction, false)
+}
+
+func analyzeLegacyBlocks(blocks []Block, expectedUnits int, confidence, threshold float64) (Analysis, Diagnostics) {
+	return analyzeBlocks(blocks, expectedUnits, confidence, threshold, "", true)
+}
+
+func analyzeBlocks(blocks []Block, expectedUnits int, confidence, threshold float64, direction string, legacy bool) (Analysis, Diagnostics) {
+	analysis := Analysis{Method: benchmarkdesign.AnalysisMethodV3, Scope: AnalysisScope, Status: "invalid", Decision: "inconclusive", ConfidenceLevel: confidence, PracticalRegressionThresholdPct: threshold, ExpectedUnits: expectedUnits, Units: []benchmarkdesign.NoiseUnit{}, Reasons: []string{}}
+	var logUnits []benchmarkdesign.LogNoiseUnit
+	boundary := threshold
+	if legacy {
+		analysis.Method, analysis.Scope = benchmarkdesign.AnalysisMethodV2, legacyAnalysisScope
+	} else {
+		var err error
+		boundary, err = benchmarkeffect.RegressionPoints(threshold, direction)
+		if err != nil {
+			analysis.Reasons = append(analysis.Reasons, err.Error())
+		}
+	}
 	if expectedUnits < benchmarkdesign.MinimumUnits || expectedUnits > benchmarkdesign.MaximumUnits {
 		analysis.Reasons = append(analysis.Reasons, "study requires 5 to 50 fixed complete units")
 	}
@@ -198,7 +220,7 @@ func AnalyzeBlocks(blocks []Block, expectedUnits int, confidence, threshold floa
 	}
 	for index := 0; index+1 < len(blocks); index += 2 {
 		pair := blocks[index : index+2]
-		var ab, ba *float64
+		var ab, ba *Block
 		valid := true
 		for position, block := range pair {
 			if block.Number != index+position+1 || block.Unit != index/2+1 || !studyCompleteBlock(block) {
@@ -210,12 +232,12 @@ func AnalyzeBlocks(blocks []Block, expectedUnits int, confidence, threshold floa
 				if ab != nil {
 					valid = false
 				}
-				ab = block.EffectPct
+				ab = &pair[position]
 			case "BA":
 				if ba != nil {
 					valid = false
 				}
-				ba = block.EffectPct
+				ba = &pair[position]
 			default:
 				valid = false
 			}
@@ -224,12 +246,23 @@ func AnalyzeBlocks(blocks []Block, expectedUnits int, confidence, threshold floa
 			analysis.Reasons = append(analysis.Reasons, fmt.Sprintf("unit %d requires exactly one complete AB and BA block", index/2+1))
 			continue
 		}
-		center := studyMidpoint(*ab, *ba)
+		var center float64
+		if legacy {
+			center = studyMidpoint(*ab.EffectPct, *ba.EffectPct)
+		} else {
+			unit, pct, err := logUnit(*ab, *ba, direction)
+			if err != nil {
+				analysis.Reasons = append(analysis.Reasons, fmt.Sprintf("unit %d: %v", index/2+1, err))
+				continue
+			}
+			logUnits = append(logUnits, unit)
+			center = pct
+		}
 		if !studyFinite(center) {
 			analysis.Reasons = append(analysis.Reasons, fmt.Sprintf("unit %d center is not finite", index/2+1))
 			continue
 		}
-		analysis.Units = append(analysis.Units, benchmarkdesign.NoiseUnit{Unit: index/2 + 1, ABEffectPct: *ab, BAEffectPct: *ba, CenterEffectPct: center})
+		analysis.Units = append(analysis.Units, benchmarkdesign.NoiseUnit{Unit: index/2 + 1, ABEffectPct: *ab.EffectPct, BAEffectPct: *ba.EffectPct, CenterEffectPct: center})
 	}
 	analysis.CompleteUnits = len(analysis.Units)
 	if analysis.CompleteUnits != expectedUnits {
@@ -237,14 +270,27 @@ func AnalyzeBlocks(blocks []Block, expectedUnits int, confidence, threshold floa
 	}
 	diagnostics := studyDeriveDiagnostics(blocks, analysis.Units)
 	if len(analysis.Reasons) == 0 {
-		estimate, err := benchmarkdesign.AnalyzeUnitCenters(analysis.Units, confidence)
+		var err error
+		var upper float64
+		if legacy {
+			var estimate benchmarkdesign.UnitMeanAnalysis
+			estimate, err = benchmarkdesign.AnalyzeUnitCenters(analysis.Units, confidence)
+			if err == nil {
+				analysis.Estimate = &estimate
+				upper = estimate.CIHighPct
+			}
+		} else {
+			analysis.LogEstimate, err = estimateLogEffect(logUnits, direction, confidence)
+			if err == nil {
+				upper = benchmarkeffect.SnapBoundary(analysis.LogEstimate.Model.CIHighLogPoints, boundary)
+			}
+		}
 		if err != nil {
 			analysis.Reasons = append(analysis.Reasons, err.Error())
 		} else {
-			analysis.Estimate = &estimate
 			analysis.Status = "complete"
 			analysis.Decision = "regression-not-established"
-			if estimate.CIHighPct < -threshold {
+			if upper < -boundary {
 				analysis.Decision = "regressed"
 			}
 		}

@@ -98,7 +98,7 @@ func BuildProtocol(runID, runtimeName, baselineSubject, candidateSubject string,
 		PrimaryMetric:       baseline.PrimaryMetric,
 		Direction:           baseline.Direction,
 		Analysis: AnalysisProtocol{
-			BootstrapMethod:    "percentile-cluster-bootstrap-of-block-median",
+			BootstrapMethod:    benchmarkcompare.PairedBootstrapMethod,
 			BootstrapResamples: options.BootstrapResamples,
 			ConfidenceLevel:    options.ConfidenceLevel,
 			Seed:               options.Seed,
@@ -129,9 +129,16 @@ func BuildProtocol(runID, runtimeName, baselineSubject, candidateSubject string,
 	return protocol, nil
 }
 
+// A digest alone does not establish that the declared estimator belongs to
+// the same version as the schema and scheduler.
+func validVersion(schema, scheduler, method, currentSchema, legacySchema string) bool {
+	return (schema == currentSchema && scheduler == SchedulerVersion && method == benchmarkcompare.PairedBootstrapMethod) ||
+		(schema == legacySchema && scheduler == SchedulerVersionV3 && method == benchmarkcompare.PairedBootstrapMethodV3)
+}
+
 func VerifyProtocol(protocol Protocol) error {
-	if protocol.SchemaVersion != ProtocolSchemaVersion || protocol.ArtifactType != ProtocolArtifactType || protocol.SchedulerVersion != SchedulerVersion {
-		return fmt.Errorf("unsupported counterbalanced benchmark protocol schema, artifact type, or scheduler")
+	if protocol.ArtifactType != ProtocolArtifactType || !validVersion(protocol.SchemaVersion, protocol.SchedulerVersion, protocol.Analysis.BootstrapMethod, ProtocolSchemaVersion, ProtocolSchemaVersionV3) {
+		return fmt.Errorf("unsupported counterbalanced benchmark protocol schema, artifact type, scheduler, or paired bootstrap method")
 	}
 	if protocol.RunID == "" || !benchmarkrun.ValidRunID(protocol.RunID) {
 		return fmt.Errorf("invalid counterbalanced benchmark run id")
@@ -187,17 +194,7 @@ func VerifyProtocol(protocol Protocol) error {
 	if protocol.Direction != "higher" && protocol.Direction != "lower" || protocol.PrimaryMetric != "pgbench.tps" && protocol.PrimaryMetric != "pgbench.latency_mean_us" || protocol.RegressionThresholdPct < 0 {
 		return fmt.Errorf("invalid protocol metric, direction, or threshold")
 	}
-	if protocol.Analysis.BootstrapMethod != "percentile-cluster-bootstrap-of-block-median" {
-		return fmt.Errorf("unsupported paired bootstrap method")
-	}
-	paired := benchmarkcompare.AnalyzePaired(nil, benchmarkcompare.PairedOptions{
-		Direction:              protocol.Direction,
-		RegressionThresholdPct: &protocol.RegressionThresholdPct,
-		MinUnits:               protocol.MinValidUnits,
-		BootstrapResamples:     protocol.Analysis.BootstrapResamples,
-		ConfidenceLevel:        protocol.Analysis.ConfidenceLevel,
-		Seed:                   protocol.Analysis.Seed,
-	})
+	paired := analyzeBlocks(protocol, nil)
 	if paired.Status == "invalid" && len(paired.Reasons) > 0 {
 		return fmt.Errorf("invalid paired analysis protocol: %v", paired.Reasons)
 	}

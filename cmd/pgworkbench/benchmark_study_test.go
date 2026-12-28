@@ -235,8 +235,8 @@ func TestBenchmarkStudyPreflightCLIRejectsConflictingStudySpecs(t *testing.T) {
 
 func TestBenchmarkStudyPreflightCLIVerifiesCompleteRetainedClosure(t *testing.T) {
 	for _, test := range []struct{ name, path string }{
-		{"malformed-design", "runs/benchmark-design/study-cli-v2/design.json"},
-		{"noise-profile", "runs/benchmark-design/study-cli-v2/noise-profile.json"},
+		{"malformed-design", "runs/benchmark-design/study-cli-v3/design.json"},
+		{"noise-profile", "runs/benchmark-design/study-cli-v3/noise-profile.json"},
 		{"calibration-plan", "runs/benchmarks/legacy-v1-aa-a/plan.json"},
 		{"linked-run", "runs/legacy-v1-aa-a-t001/verdict.json"},
 	} {
@@ -272,8 +272,8 @@ func TestBenchmarkStudyPreflightCLIRejectsVerifiedLegacyDesign(t *testing.T) {
 	output, err := studyCLICapture(t, func() error {
 		return runBenchmark(fixture.root, speccatalog.New(fixture.root), args)
 	})
-	if err == nil || !strings.Contains(err.Error(), "v2") || strings.Contains(output, "offline-plan-compatible") {
-		t.Fatalf("verified v1 design was silently consumed as v2: err=%v output=%s", err, output)
+	if err == nil || !strings.Contains(err.Error(), "v3") || strings.Contains(output, "offline-plan-compatible") {
+		t.Fatalf("verified v1 design was silently consumed as v3: err=%v output=%s", err, output)
 	}
 }
 
@@ -390,7 +390,7 @@ func newStudyCLIFixture(t *testing.T) studyCLIFixture {
 		t.Fatal(err)
 	}
 	design, err := benchmarkdesign.Create(root, "legacy-v1-aa", benchmarkdesign.Options{
-		DesignID: "study-cli-v2", MinimumDetectableEffectPct: 5, PracticalRegressionThresholdPct: 2,
+		DesignID: "study-cli-v3", MinimumDetectableEffectPct: 5, PracticalRegressionThresholdPct: 2,
 		ConfidenceLevel: 0.95, PowerTarget: 0.8, AssumeIndependentNormalCenters: true,
 		RandomizationSeed: 29, MinimumNoiseScalePct: 4,
 	})
@@ -398,8 +398,8 @@ func newStudyCLIFixture(t *testing.T) studyCLIFixture {
 		t.Fatal(err)
 	}
 	verified, err := benchmarkdesign.Verify(root, design.Dir)
-	if err != nil || !verified.IsValid() || design.Design.V2 == nil {
-		t.Fatalf("fixture did not produce fully verified v2 closure: err=%v issues=%v", err, verified.Issues)
+	if err != nil || !verified.IsValid() || design.Design.V2 == nil || design.Design.V2.SchemaVersion != benchmarkdesign.DesignSchemaVersionV3 {
+		t.Fatalf("fixture did not produce fully verified v3 closure: err=%v issues=%v", err, verified.Issues)
 	}
 	if design.Design.V2.SampleSize.FixedUnits <= 5 {
 		t.Fatal("fixture must exercise a study count different from calibration count")

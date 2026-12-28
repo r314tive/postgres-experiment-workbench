@@ -1,9 +1,9 @@
 # Fixed-design benchmark study execution
 
-`benchmark study-run` consumes a verified `pgworkbench.benchmark-design/v2`
+`benchmark study-run` consumes a verified `pgworkbench.benchmark-design/v3`
 and two prospective `pg_config` specifications. It records a new execution
-under `pgworkbench.benchmark-study-protocol/v1` and
-`pgworkbench.benchmark-study-run/v1`. The independent `study-verify` command
+under `pgworkbench.benchmark-study-protocol/v2` and
+`pgworkbench.benchmark-study-run/v2`. The independent `study-verify` command
 reconstructs that execution from its retained inputs and evidence.
 
 This page describes the current source candidate. For an installed release,
@@ -12,17 +12,16 @@ published archive is not assumed to include these commands. Start with the
 [correctness quickstart](quickstart.md) if you have not yet selected a pack
 and disposable runtime.
 
-The closed JSON schemas cover the [protocol](../schemas/benchmark-study-protocol.schema.json),
+The closed JSON schemas cover the [protocol](../schemas/benchmark-study-protocol-v2.schema.json),
 [execution journal](../schemas/benchmark-study-execution.schema.json), and
-[result](../schemas/benchmark-study-run.schema.json). Schema validation checks
+[result](../schemas/benchmark-study-run-v2.schema.json). Schema validation checks
 the wire shape; it does not replace full independent evidence verification.
 The separate [bundle inventory](../schemas/benchmark-study-bundle.schema.json)
 binds the archive's complete extracted tree.
 
-This is the M2.3b local execution contract. It does not change design v2, the
-[offline preflight](benchmark-study.md), or [A/B v3](benchmark-ab.md). In
-particular, a study uses the design's complete-unit mean and Student-t
-interval, not the A/B v3 block-median/bootstrap analysis. A successfully
+The [offline preflight](benchmark-study.md) checks the study inputs.
+[A/B v4](benchmark-ab.md) has its own schedule and estimates a median;
+a study estimates the mean on the log scale. A successfully
 verified artifact is not external attestation, real-host method qualification,
 proof of achieved power, or a release acceptance record.
 
@@ -43,7 +42,7 @@ both, and all other bound protocol dimensions agree. The calibration remains
 `design-only-not-outcome`. Existing calibration, A/B, or ordinary series cannot
 be submitted as fresh study outcomes.
 
-Calibration compatibility follows the literal v2 contract: the exact runtime,
+Calibration compatibility follows the v3 design contract: the exact runtime,
 complete qualification policy, storage label, client placement, and compatible
 plans remain bound. Native execution additionally requires equality with
 calibration's bounded toolchain digest. This is byte identity, not source/build
@@ -86,9 +85,11 @@ This is command syntax, not a ready-to-run calibration policy. Prepare both
 prospective specs using the exact count and threshold from `design-show` and
 the [preflight guide](benchmark-study.md#cli); its example spec names are
 operator-created inputs, not shipped presets. The order is verified A/A
-calibration → design v2 → study specs → preflight → execution → verification.
-`ab-run` is a different, unchanged protocol and is not the next command for
-consuming a v2 design.
+calibration → design v3 → study specs → preflight → execution → verification.
+For existing study v1 evidence, verification reopens the original design v2
+and reproduces the arithmetic mean of block percentages, including its
+position bias. Do not mix v1 and v2 results. New runs require a v3 design
+regenerated from the A/A closure; the old design is never converted in place.
 
 Use [preflight](benchmark-study.md#cli) to inspect the prospective schedule
 before requesting execution. `study-preflight` itself remains offline and
@@ -199,37 +200,46 @@ study decision. Config byte inequality alone is not an observed GUC effect.
 
 ## Analysis and bounded decisions
 
-Block effects use the declared primary metric and direction:
+Each complete unit supplies two positive ratios, `r_AB = B_AB/A_AB` and
+`r_BA = B_BA/A_BA`, where B always denotes the candidate. A common
+second-position multiplier within a unit cancels: `(m p)(m/p) = m²`.
+Different multipliers in the two blocks leave a factor of `sqrt(p_AB/p_BA)`
+in the estimated ratio. The design does not correct arbitrary carryover.
+
+For direction `s = +1` (higher is better) or `-1` (lower is better), the
+independent observations are complete units, not individual transactions,
+trials or blocks. T is the practical regression threshold in percent.
 
 ```text
-higher-is-better: 100 * (candidate / baseline - 1)
-lower-is-better:  100 * (1 - candidate / baseline)
-unit_center = (AB_effect_pct + BA_effect_pct) / 2
+x = s * 50 * (log(r_AB) + log(r_BA))
+ci_log = mean(x) +/- t_quantile((1+confidence)/2, N-1) * sample_sd(x) / sqrt(N)
+boundary = s * 100 * log1p(-s * T / 100)
+regressed iff ci_log.upper < boundary
+percent(y) = s * 100 * expm1(s * y / 100)
 ```
 
-Positive effects mean improvement, negative effects mean regression. The
-independent observations are complete unit centers, not individual
-transactions, trials, or blocks. The verifier groups each unit's effects by
-its actual declared `AB` and `BA` orders and computes the existing v2 analysis:
-
-```text
-ci = mean(unit_centers) +/- t_quantile((1+confidence)/2, N-1)
-     * sample_sd(unit_centers) / sqrt(N)
-regression criterion: ci.upper < -practical_regression_threshold_pct
-```
+The comparison occurs in log points, before rounding to ordinary percent;
+equality does not establish a regression. The implementation treats a
+difference within eight floating-point steps of the boundary as equality.
+`analysis.log_estimate.model` retains the log mean, SD, SE, critical t and
+interval. `mean_effect_pct`, `ci_low_pct` and `ci_high_pct` transform the
+mean and each endpoint separately. A positive effect means improvement.
+The unit's `center_effect_pct` is `percent(x)`; individual block percentages
+are descriptive and never averaged to fit the model.
 
 The interval and decision are conditional on the acknowledged independent
-normal unit-center model and its calibration/study assumptions. A zero or
-unrepresentable observed sample SD fails closed. A planned power target is
+normal log-unit model and its calibration/study assumptions. An observed sample SD at or below
+numerical resolution (16 machine epsilons times the larger of 100 and the
+absolute log-point mean), or an unrepresentable interval, fails closed. A planned power target is
 not a measured achieved-power result; source and host checks cannot establish
 independence, normality, or common variance.
 
-The terminal decision vocabulary is deliberately narrower than A/B v3:
+The terminal decision vocabulary is deliberately narrower than A/B v4:
 
 | Evidence and interval | Decision | Meaning |
 | --- | --- | --- |
-| Every execution, identity, qualification, settings, and fixed-size analysis gate passes; `ci.upper < -T` | `regressed` | The model-conditional regression criterion is met for this metric and threshold |
-| All gates pass; `ci.upper >= -T` | `regression-not-established` | This study did not establish the declared regression; absence of regression is not established |
+| Every execution, identity, qualification, settings, and fixed-size analysis gate passes; `ci_log.upper < boundary` | `regressed` | The model-conditional regression criterion is met for this metric and threshold |
+| All gates pass; `ci_log.upper >= boundary` | `regression-not-established` | This study did not establish the declared regression; absence of regression is not established |
 | Any required gate is unavailable, incomplete, or invalid | `inconclusive` | No model-conditional performance decision is available |
 
 Execution status and statistical decision are separate. `completed` means all

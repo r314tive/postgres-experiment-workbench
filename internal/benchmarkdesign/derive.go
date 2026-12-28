@@ -26,7 +26,7 @@ const (
 	canonicalPlanningScale    = 1_000_000_000_000
 )
 
-func deriveNoiseProfile(artifactRoot string, verified benchmarkaa.VerifyResult) (NoiseProfile, error) {
+func deriveNoiseProfile(artifactRoot string, verified benchmarkaa.VerifyResult, schema string) (NoiseProfile, error) {
 	if !verified.IsValid() || verified.Result == nil {
 		return NoiseProfile{}, fmt.Errorf("A/A calibration is not independently valid")
 	}
@@ -71,14 +71,6 @@ func deriveNoiseProfile(artifactRoot string, verified benchmarkaa.VerifyResult) 
 		return NoiseProfile{}, fmt.Errorf("read A/A result: %w", err)
 	}
 
-	units, err := deriveUnits(result.Blocks)
-	if err != nil {
-		return NoiseProfile{}, err
-	}
-	estimate, err := deriveEstimate(units)
-	if err != nil {
-		return NoiseProfile{}, err
-	}
 	diagnostics, err := copyAADiagnostics(result.Diagnostics)
 	if err != nil {
 		return NoiseProfile{}, err
@@ -88,8 +80,7 @@ func deriveNoiseProfile(artifactRoot string, verified benchmarkaa.VerifyResult) 
 		return NoiseProfile{}, fmt.Errorf("A/A calibration must use canonical artifact-root-relative path %s", runRef)
 	}
 	profile := NoiseProfile{
-		SchemaVersion: NoiseProfileSchemaVersion, ArtifactType: NoiseProfileArtifactType,
-		EstimatorVersion: NoiseEstimatorVersion, ProfileID: result.RunID,
+		SchemaVersion: schema, ArtifactType: NoiseProfileArtifactType, ProfileID: result.RunID,
 		Calibration: CalibrationRef{
 			RunID: result.RunID, RunRef: runRef,
 			ResultFileDigest: evidence.DigestBytes(resultBytes), ResultDigest: result.Digest,
@@ -103,8 +94,27 @@ func deriveNoiseProfile(artifactRoot string, verified benchmarkaa.VerifyResult) 
 			ClientPlacement:        protocol.Qualification.ClientPlacement,
 			EffectiveSettingsNames: append([]string(nil), protocol.EffectiveSettings.Names...),
 		},
-		Units: units, Estimate: estimate, AADiagnostics: diagnostics,
-		Conclusion: NoiseProfileConclusion,
+		AADiagnostics: diagnostics,
+		Conclusion:    NoiseProfileConclusion,
+	}
+	switch schema {
+	case NoiseProfileSchemaVersion:
+		profile.EstimatorVersion = NoiseEstimatorVersion
+		profile.Units, err = deriveUnits(result.Blocks)
+		if err == nil {
+			profile.Estimate, err = deriveEstimate(profile.Units)
+		}
+	case NoiseProfileSchemaVersionV2:
+		profile.EstimatorVersion = NoiseEstimatorVersionV2
+		profile.LogUnits, err = deriveLogUnits(result.Blocks, protocol.Direction)
+		if err == nil {
+			profile.LogEstimate, err = deriveLogEstimate(profile.LogUnits, protocol.Direction)
+		}
+	default:
+		return NoiseProfile{}, fmt.Errorf("unsupported noise profile schema version %q", schema)
+	}
+	if err != nil {
+		return NoiseProfile{}, err
 	}
 	profile.Digest, err = profileDigest(profile)
 	if err != nil {
@@ -222,6 +232,9 @@ func copyAADiagnostics(input benchmarkaa.Diagnostics) (AADiagnostics, error) {
 }
 
 func deriveDesign(designID string, profile NoiseProfile, profileBytes []byte, options Options) (Design, error) {
+	if profile.SchemaVersion != NoiseProfileSchemaVersion {
+		return Design{}, fmt.Errorf("legacy design requires a v1 noise profile")
+	}
 	if !benchmarkrun.ValidRunID(designID) {
 		return Design{}, fmt.Errorf("invalid benchmark design id %q", designID)
 	}
@@ -296,7 +309,7 @@ func deriveDesign(designID string, profile NoiseProfile, profileBytes []byte, op
 }
 
 func validateNoiseProfile(profile NoiseProfile) error {
-	if profile.SchemaVersion != NoiseProfileSchemaVersion || profile.ArtifactType != NoiseProfileArtifactType || profile.EstimatorVersion != NoiseEstimatorVersion || profile.Conclusion != NoiseProfileConclusion {
+	if profile.ArtifactType != NoiseProfileArtifactType || profile.Conclusion != NoiseProfileConclusion {
 		return fmt.Errorf("unsupported noise-profile schema, artifact type, estimator, or conclusion")
 	}
 	if profile.ProfileID == "" || profile.ProfileID != profile.Calibration.RunID || !benchmarkrun.ValidRunID(profile.ProfileID) {
@@ -313,14 +326,24 @@ func validateNoiseProfile(profile NoiseProfile) error {
 	if err := validatePopulation(profile.Population); err != nil {
 		return err
 	}
-	if len(profile.Units) < MinimumUnits || len(profile.Units) > MaximumUnits || profile.Estimate.UnitsN != len(profile.Units) {
-		return fmt.Errorf("noise profile unit population is incomplete")
+	var units int
+	switch profile.SchemaVersion {
+	case NoiseProfileSchemaVersion:
+		units = len(profile.Units)
+		derived, err := deriveEstimate(profile.Units)
+		if profile.EstimatorVersion != NoiseEstimatorVersion || err != nil || !reflect.DeepEqual(derived, profile.Estimate) {
+			return fmt.Errorf("noise estimate does not match its unit population")
+		}
+	case NoiseProfileSchemaVersionV2:
+		units = len(profile.LogUnits)
+		derived, err := deriveLogEstimate(profile.LogUnits, profile.Population.Direction)
+		if profile.EstimatorVersion != NoiseEstimatorVersionV2 || err != nil || derived != profile.LogEstimate {
+			return fmt.Errorf("log noise estimate does not match its unit population")
+		}
+	default:
+		return fmt.Errorf("unsupported noise profile schema version")
 	}
-	derived, err := deriveEstimate(profile.Units)
-	if err != nil || !reflect.DeepEqual(derived, profile.Estimate) {
-		return fmt.Errorf("noise estimate does not match its unit population")
-	}
-	if profile.AADiagnostics.Missingness.PlannedBlocks != 2*len(profile.Units) || profile.AADiagnostics.Missingness.CompleteBlocks != 2*len(profile.Units) || hasMissingness(profile.AADiagnostics.Missingness) {
+	if profile.AADiagnostics.Missingness.PlannedBlocks != 2*units || profile.AADiagnostics.Missingness.CompleteBlocks != 2*units || hasMissingness(profile.AADiagnostics.Missingness) {
 		return fmt.Errorf("noise profile diagnostics contain missingness")
 	}
 	for _, value := range []float64{profile.AADiagnostics.MedianEffectPct, profile.AADiagnostics.CILowPct, profile.AADiagnostics.CIHighPct, profile.AADiagnostics.CIWidthPct, profile.AADiagnostics.DispersionMADPct, profile.AADiagnostics.OrderEffectPct, profile.AADiagnostics.TimeTrendPctPerBlock} {

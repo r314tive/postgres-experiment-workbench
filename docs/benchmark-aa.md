@@ -59,7 +59,8 @@ diagnostics require at least five AB/BA units. Transactions, individual blocks,
 and observations within a block are not additional independent units.
 
 The runner reuses A/B scheduling, qualification, and effective-settings code
-without changing the A/B v3 artifact contract. Both A/A roles must retain the
+but keeps its historical diagnostic-only block estimator. Design v3 derives
+new log contrasts directly from retained raw A/A observations. Both A/A roles must retain the
 same plan, comparison key, PostgreSQL configuration, runtime fingerprint,
 server version, and stable effective `pg_settings` values. Their series and
 trial run IDs must be distinct.

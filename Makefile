@@ -268,7 +268,7 @@ help:
 	@printf '  %-24s %s\n' 'make benchmark-design-verify' 'Verify BENCHMARK_DESIGN artifact'
 	@printf '  %-24s %s\n' 'make benchmark-design-verify-bundle' 'Verify an extracted benchmark-design bundle'
 	@printf '  %-24s %s\n' 'make benchmark-design-bundle' 'Bundle BENCHMARK_DESIGN and A/A source closure'
-	@printf '  %-24s %s\n' 'make benchmark-study-preflight' 'Check design v2 and prospective study specifications'
+	@printf '  %-24s %s\n' 'make benchmark-study-preflight' 'Check design v3 and prospective study specifications'
 	@printf '  %-24s %s\n' 'make benchmark-study-run' 'Execute the fixed design-bound study'
 	@printf '  %-24s %s\n' 'make benchmark-study-verify' 'Verify complete local study evidence'
 	@printf '  %-24s %s\n' 'make benchmark-study-verify-bundle' 'Verify an extracted study bundle root'

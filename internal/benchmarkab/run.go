@@ -52,7 +52,11 @@ func Run(root string, catalog speccatalog.Catalog, baselineInput, candidateInput
 	if err != nil {
 		return Result{}, err
 	}
+	return runProtocol(root, catalog, baselinePlan, candidatePlan, protocol, options)
+}
 
+func runProtocol(root string, catalog speccatalog.Catalog, baselinePlan, candidatePlan benchmarkplan.Plan, protocol Protocol, options Options) (Result, error) {
+	runID := protocol.RunID
 	abParent, err := pathguard.EnsureDirectory(root, filepath.Join("runs", "benchmark-ab"), 0o755)
 	if err != nil {
 		return Result{}, fmt.Errorf("prepare counterbalanced benchmark artifact parent: %w", err)
@@ -230,14 +234,18 @@ func buildResult(root, abDir string, protocol Protocol, before, after benchmarkq
 		return Result{}, err
 	}
 	blocks := DeriveBlocks(protocol, baseline, candidate)
-	analysis := benchmarkcompare.AnalyzePaired(pairedUnits(blocks), pairedOptions(protocol))
+	analysis := analyzeBlocks(protocol, blocks)
 	assessment := assessQualification(protocol, before, after, baseline, candidate)
 	effectiveSettings := assessEffectiveSettings(protocol, baseline, candidate)
 	status, decision, reasons := deriveTerminal(protocol, baseline, candidate, blocks, assessment, effectiveSettings, analysis)
+	runSchema := RunSchemaVersion
+	if protocol.SchemaVersion == ProtocolSchemaVersionV3 {
+		runSchema = RunSchemaVersionV3
+	}
 	result := Result{
-		SchemaVersion:    RunSchemaVersion,
+		SchemaVersion:    runSchema,
 		ArtifactType:     RunArtifactType,
-		SchedulerVersion: SchedulerVersion,
+		SchedulerVersion: protocol.SchedulerVersion,
 		RunID:            protocol.RunID,
 		RunDir:           ".",
 		ProtocolRef:      protocolRef,
@@ -311,6 +319,9 @@ func DeriveBlocks(protocol Protocol, baseline, candidate benchmarkrun.Series) []
 				block.BaselineValue = cloneFloat(left.PrimaryValue)
 				block.CandidateValue = cloneFloat(right.PrimaryValue)
 				effect, effectErr := normalizedEffect(*left.PrimaryValue, *right.PrimaryValue, protocol.Direction)
+				if protocol.SchemaVersion == ProtocolSchemaVersion && (*left.PrimaryValue <= 0 || *right.PrimaryValue <= 0) {
+					effectErr = fmt.Errorf("block primary values must be positive")
+				}
 				if effectErr == nil {
 					block.EffectPct = &effect
 					block.Status = "passed"
@@ -329,6 +340,14 @@ func DeriveBlocks(protocol Protocol, baseline, candidate benchmarkrun.Series) []
 		blocks[index] = block
 	}
 	return blocks
+}
+
+// Dispatch only from the verified protocol, never the claimed result.
+func analyzeBlocks(protocol Protocol, blocks []Block) benchmarkcompare.PairedAnalysis {
+	if protocol.SchemaVersion == ProtocolSchemaVersionV3 {
+		return benchmarkcompare.ReplayPairedV3(pairedUnits(blocks), pairedOptions(protocol))
+	}
+	return benchmarkcompare.AnalyzePaired(pairedUnits(blocks), pairedOptions(protocol))
 }
 
 func pairedUnits(blocks []Block) []benchmarkcompare.CounterbalanceUnit {
@@ -427,6 +446,15 @@ func deriveTerminal(protocol Protocol, baseline, candidate benchmarkrun.Series, 
 	if len(blocks) != protocol.BlocksPlanned {
 		invalid = append(invalid, "recorded block count differs from protocol")
 	}
+	if protocol.SchemaVersion == ProtocolSchemaVersion {
+		for _, block := range blocks {
+			// Two reported metrics that cannot form a finite contrast are
+			// malformed evidence, not an ordinary missing execution.
+			if block.Status == "invalid" && block.BaselineValue != nil && block.CandidateValue != nil {
+				invalid = append(invalid, fmt.Sprintf("block %d: invalid primary values or effect", block.Number))
+			}
+		}
+	}
 	if analysis.Status == "invalid" {
 		invalid = append(invalid, analysis.Reasons...)
 	}
@@ -514,10 +542,16 @@ func summaryBytes(result Result) []byte {
 	if len(result.EffectiveSettings.EffectiveDifferences) > 0 {
 		fmt.Fprintf(&out, "- Effective setting differences: `%s`\n", strings.Join(result.EffectiveSettings.EffectiveDifferences, ", "))
 	}
-	if result.Analysis.UnitsN > 0 {
+	if result.SchemaVersion == RunSchemaVersion {
+		fmt.Fprintf(&out, "- Estimator: `%s`\n", result.Analysis.BootstrapMethod)
+		if result.Analysis.HasEstimate() {
+			fmt.Fprintf(&out, "- Normalized median unit effect: `%g%%`\n", result.Analysis.MedianEffectPct)
+			fmt.Fprintf(&out, "- Confidence interval: `[%g%%, %g%%]`\n", result.Analysis.CILowPct, result.Analysis.CIHighPct)
+		}
+	} else if result.Analysis.UnitsN > 0 {
 		fmt.Fprintf(&out, "- Normalized median effect: `%g%%`\n", result.Analysis.MedianEffectPct)
 	}
-	if result.Analysis.Status == "passed" || result.Analysis.Status == "failed" {
+	if result.SchemaVersion == RunSchemaVersionV3 && (result.Analysis.Status == "passed" || result.Analysis.Status == "failed") {
 		fmt.Fprintf(&out, "- Confidence interval: `[%g%%, %g%%]`\n", result.Analysis.CILowPct, result.Analysis.CIHighPct)
 	}
 	if len(result.Reasons) > 0 {
