@@ -161,6 +161,25 @@ func TestEffectiveSettingsGateRejectsEquivalentDriftPendingAndVersionMismatch(t 
 	}
 }
 
+func TestIndependentSeriesCheckBindsMinimumUnits(t *testing.T) {
+	left, right := testPlanPairWithConfigs(t)
+	left.Trials, right.Trials = 14, 14
+	left.MinValidTrials, right.MinValidTrials = 11, 11
+	p, err := BuildProtocol("ab-minimum", "native", "baseline", "candidate", left, right, testOptions())
+	if err != nil || p.MinValidUnits != 6 {
+		t.Fatalf("minimum=%d, err=%v", p.MinValidUnits, err)
+	}
+	for _, tc := range []struct{ units, trials int }{{5, 11}, {6, 12}} {
+		p.MinValidUnits = tc.units
+		right.MinValidTrials = tc.trials
+		var v VerifyResult
+		checkSeriesProtocol(&v, p, testSeries("ab-minimum-a", 100, 14), testSeries("ab-minimum-b", 101, 14), left, right)
+		if !reasonContains(v.Issues, "minimum valid units") {
+			t.Errorf("missed minimum mismatch for %+v: %v", tc, v.Issues)
+		}
+	}
+}
+
 func TestIndependentSeriesCheckBindsDeclaredClientPlacement(t *testing.T) {
 	baselinePlan, candidatePlan := testPlanPairWithConfigs(t)
 	protocol, err := BuildProtocol("ab-placement", "native", "baseline", "candidate", baselinePlan, candidatePlan, testOptions())

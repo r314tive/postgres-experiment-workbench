@@ -84,6 +84,28 @@ func TestRunInitialArtifactWriteFailureLeavesNoFinalOrStagingDirectory(t *testin
 	}
 }
 
+func TestABVerifierRequiresOneDecision(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		fixture := produceVersionedABFixture(t, legacy)
+		dir := fixture.result.ArtifactDir
+		path := filepath.Join(dir, "result.json")
+		original := string(readABFile(t, path))
+		if v, err := Verify(fixture.root, dir); err != nil || !v.Valid {
+			t.Fatalf("unmodified result: %v, %v", err, v.Issues)
+		}
+		for _, key := range []string{"decision", "Decision"} {
+			// A last-wins decoder recovers the original decision and digest.
+			changed := strings.Replace(original, "{", `{"`+key+`":"regressed",`, 1)
+			writeABFile(t, path, changed)
+			v, err := Verify(fixture.root, dir)
+			if err != nil || v.Valid || !strings.Contains(strings.Join(v.Issues, " "), "result.json parse failed") {
+				t.Errorf("%s accepted conflicting %q or failed outside parsing: valid=%t issues=%v err=%v",
+					fixture.result.SchemaVersion, key, v.Valid, v.Issues, err)
+			}
+		}
+	}
+}
+
 func TestCounterbalancedABReleaseArtifactVerifiesAfterRelocation(t *testing.T) {
 	fixture := produceCounterbalancedABFixture(t)
 	got := fixture.result

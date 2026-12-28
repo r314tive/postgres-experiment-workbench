@@ -18,6 +18,7 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarksettings"
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
 	"github.com/r314tive/postgres-experiment-workbench/internal/nativetoolchain"
+	"github.com/r314tive/postgres-experiment-workbench/internal/strictjson"
 )
 
 const maxABJSONBytes = 16 << 20
@@ -349,6 +350,9 @@ func checkSeriesProtocol(verification *VerifyResult, protocol Protocol, baseline
 	if baseline.EngineBinaryDigest != candidate.EngineBinaryDigest {
 		addIssue(verification, "baseline and candidate benchmark engine binary digests differ")
 	}
+	if baselinePlan.MinValidTrials != candidatePlan.MinValidTrials || protocol.MinValidUnits != minimumUnits(baselinePlan.MinValidTrials) {
+		addIssue(verification, "minimum valid units do not match both trial plans")
+	}
 	if baselinePlan.ClientPlacement != protocol.Qualification.ClientPlacement || candidatePlan.ClientPlacement != protocol.Qualification.ClientPlacement {
 		addIssue(verification, "series client-placement declarations differ from the qualified protocol gate")
 	}
@@ -480,23 +484,7 @@ func checkBytes(verification *VerifyResult, path string, want []byte, label stri
 }
 
 func decodeStrict(path string, value any) error {
-	content, err := readRegularLimited(path, maxABJSONBytes)
-	if err != nil {
-		return err
-	}
-	decoder := json.NewDecoder(bytes.NewReader(content))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(value); err != nil {
-		return err
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		if err == nil {
-			return fmt.Errorf("unexpected trailing JSON value")
-		}
-		return err
-	}
-	return nil
+	return strictjson.LoadFileRequired(path, maxABJSONBytes, value)
 }
 
 func readRegularLimited(path string, maximum int64) ([]byte, error) {

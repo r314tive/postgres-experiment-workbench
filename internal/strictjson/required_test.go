@@ -19,6 +19,28 @@ type requiredNested struct {
 	Label string `json:"label,omitempty"`
 }
 
+func TestRequiredNamesMatchExactly(t *testing.T) {
+	type record struct {
+		requiredNested
+		Labels map[string]requiredNested `json:"labels"`
+	}
+	var result record
+	// Field names are fixed, but user-defined map keys are case sensitive.
+	valid := `{"zero":0,"labels":{"X":{"zero":1},"x":{"zero":2}}}`
+	if err := ParseRequired([]byte(valid), &result); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{
+		`{"zero":0,"Zero":1,"labels":{}}`,
+		`{"zero":0,"LABEL":"x","labels":{}}`,
+		`{"zero":0,"labels":{"X":{"Zero":1,"zero":2}}}`,
+	} {
+		if err := ParseRequired([]byte(invalid), &result); err == nil {
+			t.Errorf("accepted alias in %s", invalid)
+		}
+	}
+}
+
 func TestParseRequiredRetainsExplicitZeroValuesAndRecurses(t *testing.T) {
 	content := []byte(`{"count":0,"enabled":false,"nested":{"zero":0},"items":[{"zero":0},{"zero":1}]}`)
 	var target requiredFixture

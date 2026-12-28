@@ -27,7 +27,8 @@ func LoadFileRequired(path string, maxBytes int64, target any) error {
 // the input bytes, so an omitted numeric, boolean, or string field cannot be
 // confused with a field explicitly encoded with its zero value. Nested
 // structs and every element of arrays, slices, and maps are checked
-// recursively.
+// recursively. Struct keys must match the declared spelling, even if a
+// case-insensitive alias appears alongside the real key.
 func ParseRequired(content []byte, target any) error {
 	if err := Parse(content, target); err != nil {
 		return err
@@ -66,31 +67,18 @@ func validateRequiredFields(value any, targetType reflect.Type, path string) err
 		if !ok {
 			return nil // Parse already reports JSON/Go type mismatches.
 		}
-		for index := 0; index < targetType.NumField(); index++ {
-			field := targetType.Field(index)
-			if field.PkgPath != "" && !field.Anonymous {
-				continue
+		if err := checkObjectFields(object, targetType, path); err != nil {
+			return err
+		}
+		// encoding/json accepts case-insensitive aliases. Every key in this
+		// second decode must instead have matched one exact field name.
+		if len(object) > 0 {
+			keys := make([]string, 0, len(object))
+			for key := range object {
+				keys = append(keys, key)
 			}
-			name, omitEmpty, ignored, explicitName := requiredJSONField(field)
-			if ignored {
-				continue
-			}
-			if field.Anonymous && !explicitName && embeddedJSONStruct(field.Type) {
-				if err := validateRequiredFields(value, field.Type, path); err != nil {
-					return err
-				}
-				continue
-			}
-			child, exists := object[name]
-			if !exists {
-				if omitEmpty {
-					continue
-				}
-				return fmt.Errorf("%s.%s: required property is missing", path, name)
-			}
-			if err := validateRequiredFields(child, field.Type, path+"."+name); err != nil {
-				return err
-			}
+			sort.Strings(keys)
+			return fmt.Errorf("%s: unexpected property %q", path, keys[0])
 		}
 	case reflect.Array, reflect.Slice:
 		array, ok := value.([]any)
@@ -120,6 +108,41 @@ func validateRequiredFields(value any, targetType reflect.Type, path string) err
 			if err := validateRequiredFields(child, targetType.Elem(), path+"."+key); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// Embedded fields consume keys from the same object as their parent.
+func checkObjectFields(object map[string]any, targetType reflect.Type, path string) error {
+	for targetType.Kind() == reflect.Pointer {
+		targetType = targetType.Elem()
+	}
+	for index := 0; index < targetType.NumField(); index++ {
+		field := targetType.Field(index)
+		if field.PkgPath != "" && !field.Anonymous {
+			continue
+		}
+		name, omitEmpty, ignored, explicitName := requiredJSONField(field)
+		if ignored {
+			continue
+		}
+		if field.Anonymous && !explicitName && embeddedJSONStruct(field.Type) {
+			if err := checkObjectFields(object, field.Type, path); err != nil {
+				return err
+			}
+			continue
+		}
+		child, exists := object[name]
+		if !exists {
+			if omitEmpty {
+				continue
+			}
+			return fmt.Errorf("%s.%s: required property is missing", path, name)
+		}
+		delete(object, name)
+		if err := validateRequiredFields(child, field.Type, path+"."+name); err != nil {
+			return err
 		}
 	}
 	return nil

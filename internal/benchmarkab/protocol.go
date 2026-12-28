@@ -78,10 +78,6 @@ func BuildProtocol(runID, runtimeName, baselineSubject, candidateSubject string,
 		return Protocol{}, fmt.Errorf("derive counterbalanced effective pg_settings protocol: %w", err)
 	}
 	orders := benchmarkpaired.FixedOrders(baseline.Trials)
-	minimumUnits := (baseline.MinValidTrials + 1) / 2
-	if minimumUnits < benchmarkcompare.MinimumPairedUnits {
-		minimumUnits = benchmarkcompare.MinimumPairedUnits
-	}
 	protocol := Protocol{
 		SchemaVersion:       ProtocolSchemaVersion,
 		ArtifactType:        ProtocolArtifactType,
@@ -93,7 +89,7 @@ func BuildProtocol(runID, runtimeName, baselineSubject, candidateSubject string,
 		Candidate:           subject("candidate", candidateSubject, candidate, candidateToolchain),
 		ComparisonKeyDigest: baseline.ComparisonKeyDigest,
 		BlocksPlanned:       baseline.Trials,
-		MinValidUnits:       minimumUnits,
+		MinValidUnits:       minimumUnits(baseline.MinValidTrials),
 		Orders:              orders,
 		PrimaryMetric:       baseline.PrimaryMetric,
 		Direction:           baseline.Direction,
@@ -222,6 +218,10 @@ func VerifyProtocol(protocol Protocol) error {
 		return fmt.Errorf("counterbalanced benchmark protocol digest mismatch")
 	}
 	return nil
+}
+
+func minimumUnits(minTrials int) int {
+	return max(benchmarkcompare.MinimumPairedUnits, (minTrials+1)/2)
 }
 
 func validatePlanPair(baseline, candidate benchmarkplan.Plan, subjectDimension string) error {

@@ -30,6 +30,17 @@ func TestStudyVerifyRejectsTamperedClosuresAndRecomputedClaims(t *testing.T) {
 		{"decision", func(t *testing.T, dir string) {
 			mutateResult(t, dir, func(r *Result) { r.Decision = "regression-not-established" })
 		}},
+		{"decision-alias", func(t *testing.T, dir string) {
+			path := filepath.Join(dir, "result.json")
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			alias := strings.Replace(string(b), "{", `{"Decision":"regression-not-established",`, 1)
+			if err := os.WriteFile(path, []byte(alias), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
 		{"diagnostic", func(t *testing.T, dir string) {
 			mutateResult(t, dir, func(r *Result) { value := 99.0; r.Diagnostics.OrderEffectPct = &value })
 		}},
