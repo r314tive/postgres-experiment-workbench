@@ -4,6 +4,8 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export GOCACHE="${GO_CACHE:-$REPO_DIR/.tmp/go-cache}"
+export GOMODCACHE="${GO_MOD_CACHE:-$REPO_DIR/.tmp/go-mod-cache}"
 mkdir -p "$REPO_DIR/.tmp"
 FIXTURE="$(mktemp -d "$REPO_DIR/.tmp/report.XXXXXXXX")"
 trap 'rm -rf -- "$FIXTURE"' EXIT
@@ -50,18 +52,17 @@ if "$REPO_DIR/scripts/report_run.sh" "$RUN_DIR" "$RUN_DIR/report.md" >/dev/null 
   exit 1
 fi
 
-GO_OUT="$(cd "$REPO_DIR" && GOCACHE="$REPO_DIR/.tmp/go-cache" GOMODCACHE="$REPO_DIR/.tmp/go-mod-cache" go run ./cmd/pgworkbench report run "$RUN_DIR")"
+GO_OUT="$(cd "$REPO_DIR" && go run ./cmd/pgworkbench report run "$RUN_DIR")"
 grep -q '# Experiment Run Report' <<< "$GO_OUT"
 grep -q '| Status | `passed` |' <<< "$GO_OUT"
 grep -q '| `wal_bytes` | `100` | `250` | `150` |' <<< "$GO_OUT"
 
-(cd "$REPO_DIR" && GOCACHE="$REPO_DIR/.tmp/go-cache" GOMODCACHE="$REPO_DIR/.tmp/go-mod-cache" \
-  go run ./cmd/pgworkbench report run "$RUN_DIR" "$REPORT_DIR/report-go.md") >/dev/null
+(cd "$REPO_DIR" && go run ./cmd/pgworkbench report run "$RUN_DIR" "$REPORT_DIR/report-go.md") >/dev/null
 grep -q '# Experiment Run Report' "$REPORT_DIR/report-go.md"
 
 mkdir "$FIXTURE/no-metrics"
 printf 'metrics_enabled="0"\nmetrics_samples="2"\n' > "$FIXTURE/no-metrics/manifest.env"
-GO_OUT="$(cd "$REPO_DIR" && GOCACHE="$REPO_DIR/.tmp/go-cache" GOMODCACHE="$REPO_DIR/.tmp/go-mod-cache" go run ./cmd/pgworkbench report run "$FIXTURE/no-metrics")"
+GO_OUT="$(cd "$REPO_DIR" && go run ./cmd/pgworkbench report run "$FIXTURE/no-metrics")"
 grep -q 'Metrics collection was disabled' <<< "$GO_OUT"
 grep -q '| Assertion exit | `not recorded` |' <<< "$GO_OUT"
 SHELL_OUT="$("$REPO_DIR/scripts/report_run.sh" "$FIXTURE/no-metrics")"
@@ -102,8 +103,7 @@ for tool in bash dirname cat; do
   ln -s "$(command -v "$tool")" "$FIXTURE/tools/$tool"
 done
 ln -s "$RUN_DIR" "$pack/alias"
-GOCACHE="$REPO_DIR/.tmp/go-cache" GOMODCACHE="$REPO_DIR/.tmp/go-mod-cache" \
-  go -C "$REPO_DIR" build -o "$pack/pgworkbench" ./cmd/pgworkbench
+go -C "$REPO_DIR" build -o "$pack/pgworkbench" ./cmd/pgworkbench
 ln -s "$pack/pgworkbench" "$FIXTURE/tools/pgworkbench"
 (
   cd "$FIXTURE"

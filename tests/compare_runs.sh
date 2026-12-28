@@ -2,6 +2,8 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export GOCACHE="${GO_CACHE:-$REPO_DIR/.tmp/go-cache}"
+export GOMODCACHE="${GO_MOD_CACHE:-$REPO_DIR/.tmp/go-mod-cache}"
 BASE="$REPO_DIR/.tmp/compare/base"
 CAND="$REPO_DIR/.tmp/compare/candidate"
 
@@ -38,13 +40,13 @@ grep -q 'WAL bytes delta' <<< "$OUT"
 grep -q '`60`' <<< "$OUT"
 grep -q '`120`' <<< "$OUT"
 
-GO_OUT="$(cd "$REPO_DIR" && GOCACHE="$REPO_DIR/.tmp/go-cache" GOMODCACHE="$REPO_DIR/.tmp/go-mod-cache" go run ./cmd/pgworkbench report compare "$BASE" "$CAND")"
+GO_OUT="$(cd "$REPO_DIR" && go run ./cmd/pgworkbench report compare "$BASE" "$CAND")"
 grep -q '# Run Comparison' <<< "$GO_OUT"
 grep -q 'WAL bytes delta' <<< "$GO_OUT"
 grep -q '`60`' <<< "$GO_OUT"
 grep -q '`120`' <<< "$GO_OUT"
 
-GO_RAW_OUT="$(cd "$REPO_DIR" && GOCACHE="$REPO_DIR/.tmp/go-cache" GOMODCACHE="$REPO_DIR/.tmp/go-mod-cache" go run ./cmd/pgworkbench report compare --raw "$BASE" "$CAND")"
+GO_RAW_OUT="$(cd "$REPO_DIR" && go run ./cmd/pgworkbench report compare --raw "$BASE" "$CAND")"
 if [[ "$OUT" != "$GO_RAW_OUT" ]]; then
   printf 'shell compare and Go raw compare outputs differ\n' >&2
   printf 'shell output:\n%s\n' "$OUT" >&2
