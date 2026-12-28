@@ -1,6 +1,7 @@
 package benchmarkab
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,7 +18,8 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/speccatalog"
 )
 
-func TestRunNativeToolchainABRetainsVerifiableSeriesLocalSnapshots(t *testing.T) {
+func nativeRunFixture(t *testing.T) (string, Options) {
+	t.Helper()
 	root := t.TempDir()
 	writeABCatalog(t, root)
 	benchmarkPath := filepath.Join(root, "benchmarks", "ab", "baseline.env")
@@ -29,14 +31,6 @@ func TestRunNativeToolchainABRetainsVerifiableSeriesLocalSnapshots(t *testing.T)
 
 	baselineBindir := fakeNativeToolchain(t, "run-baseline", "19devel")
 	candidateBindir := fakeNativeToolchain(t, "run-candidate", "19devel")
-	baselineInstallation, err := nativetoolchain.Inspect(baselineBindir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	candidateInstallation, err := nativetoolchain.Inspect(candidateBindir)
-	if err != nil {
-		t.Fatal(err)
-	}
 	options := testOptions()
 	options.Runtime = "native"
 	options.SubjectDimension = SubjectNativeToolchain
@@ -56,6 +50,39 @@ func TestRunNativeToolchainABRetainsVerifiableSeriesLocalSnapshots(t *testing.T)
 		Getenv:        func(string) string { return "" },
 		RunExperiment: syntheticABExperiment,
 		VerifyRun:     runverify.Verify,
+	}
+	return root, options
+}
+
+func TestABLastStopFailure(t *testing.T) {
+	root, options := nativeRunFixture(t)
+	stopErr := errors.New("stop after final trial")
+	stops := 0
+	options.StopNativeRuntime = func(string, string, func(string) string, io.Writer, io.Writer) error {
+		stops++
+		if stops == 20 { // two arms, ten blocks
+			return stopErr
+		}
+		return nil
+	}
+	result, err := Run(root, speccatalog.New(root), "ab/baseline", "ab/baseline", options)
+	if stops != 20 || !errors.Is(err, stopErr) || result.Status == "passed" {
+		t.Fatalf("stop count %d, status %q, err %v", stops, result.Status, err)
+	}
+	if _, err := os.Stat(filepath.Join(result.ArtifactDir, "result.json")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected terminal A/B result: %v", err)
+	}
+}
+
+func TestRunNativeToolchainABRetainsVerifiableSeriesLocalSnapshots(t *testing.T) {
+	root, options := nativeRunFixture(t)
+	baselineInstallation, err := nativetoolchain.Inspect(options.BaselineNativeBindir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidateInstallation, err := nativetoolchain.Inspect(options.CandidateNativeBindir)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	result, err := Run(root, speccatalog.New(root), "ab/baseline", "ab/baseline", options)

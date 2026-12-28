@@ -173,6 +173,11 @@ func runProtocol(root string, catalog speccatalog.Catalog, baselinePlan, candida
 
 	baselineSeries, baselineFinishErr := baselineExecution.Finish()
 	candidateSeries, candidateFinishErr := candidateExecution.Finish()
+	// A failed final stop or toolchain recheck is not part of either
+	// trial. Even two complete series cannot certify that schedule.
+	if scheduleErr != nil && baselineSeries.Passed() && candidateSeries.Passed() {
+		return Result{RunID: runID, ArtifactDir: abDir}, errors.Join(scheduleErr, baselineFinishErr, candidateFinishErr)
+	}
 	// A non-passing series is represented by the terminal A/B result. Only an
 	// absent result.json means finalization itself failed and cannot be verified.
 	if !regularFile(filepath.Join(baselineSeries.ArtifactDir, "result.json")) {
@@ -207,7 +212,7 @@ func runProtocol(root string, catalog speccatalog.Catalog, baselinePlan, candida
 		return result, fmt.Errorf("produced counterbalanced benchmark is invalid: %s", strings.Join(verification.Issues, "; "))
 	}
 	if result.Status != "passed" {
-		return result, fmt.Errorf("counterbalanced benchmark ended with status %s and decision %s", result.Status, result.Decision)
+		return result, errors.Join(scheduleErr, fmt.Errorf("counterbalanced benchmark ended with status %s and decision %s", result.Status, result.Decision))
 	}
 	return result, nil
 }
