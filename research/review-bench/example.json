@@ -1,0 +1,61 @@
+{
+  "arms": [
+    "manual",
+    "second"
+  ],
+  "cases": [
+    {
+      "series": "synthetic-delete",
+      "snapshot": "042896dc1966b8a6214e5383aba5b8b931cfa049d17aafa37eb8a77c859b95da",
+      "cutoff": "2026-01-02T00:00:00Z",
+      "runs": {
+        "manual": {
+          "reader": "A",
+          "snapshot": "042896dc1966b8a6214e5383aba5b8b931cfa049d17aafa37eb8a77c859b95da",
+          "sealed": "2026-01-01T10:00:00Z",
+          "minutes": 20,
+          "findings": [
+            "boundary",
+            "known"
+          ]
+        },
+        "second": {
+          "reader": "B",
+          "snapshot": "042896dc1966b8a6214e5383aba5b8b931cfa049d17aafa37eb8a77c859b95da",
+          "sealed": "2026-01-01T10:05:00Z",
+          "minutes": 12,
+          "findings": [
+            "boundary",
+            "boundary",
+            "lock",
+            "null",
+            "cost"
+          ]
+        }
+      },
+      "labels": {
+        "boundary": {
+          "prior": false,
+          "verdict": "tp"
+        },
+        "known": {
+          "prior": true,
+          "verdict": "tp"
+        },
+        "lock": {
+          "prior": false,
+          "verdict": "unresolved"
+        },
+        "null": {
+          "prior": false,
+          "verdict": "tp",
+          "change_ref": "synthetic-fix"
+        },
+        "cost": {
+          "prior": false,
+          "verdict": "fp"
+        }
+      }
+    }
+  ]
+}

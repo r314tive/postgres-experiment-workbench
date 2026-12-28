@@ -107,6 +107,8 @@ and [platform matrix](docs/compatibility-matrix.md) for runtime requirements.
 
 ## Other experiments
 
+- [Who read the second table?](research/review-bench/OBSERVATIONS.md)
+  Two runs, identical EXPLAIN output, different answers.
 - [Compare query plans](docs/query.md) with `make try-query` or
   [inspect warm-up](docs/warmup.md) with `make try-warmup`.
 - [Write an experiment](docs/authoring-tutorial.md) or

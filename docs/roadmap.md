@@ -7,6 +7,10 @@ The [development queue](post-v0.2-roadmap.md#development-queue) defines
 the order and acceptance cases. The milestone map below is background,
 not a second backlog.
 
+A parallel [engineering review benchmark](../research/review-bench/README.md)
+tests which parts of patch review benefit from the same evidence model.
+It is not a prerequisite for the DBA workflow.
+
 The `v0.2.7` release track is separate. Release evidence is bound to one
 full commit; changing source or documentation creates a new candidate and
 requires another run of the candidate gates.

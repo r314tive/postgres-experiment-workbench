@@ -5,6 +5,7 @@ every block: some commands reset fixtures or start services. For a first
 run, see [SQL review](sql-review.md) or the [smoke test](try-workbench.md).
 
 - [SQL change review](#sql-change-review)
+- [Read a saved EXPLAIN](#read-a-saved-explain)
 - [Benchmarks](#benchmarks) and [profiles](#profiles)
 - [Workloads](#workloads), [utility tests](#utility-tests) and [topologies](#topologies)
 - [Experiments](#experiments), [datasets](#datasets) and [metrics](#metrics)
@@ -50,6 +51,20 @@ generated/bin/pgworkbench report review --handoff generated/received.json --asse
 The JSON decision identifies both the received archive and the local plan,
 including the SQL read from files. A nonzero exit alone does not mean the
 migration contradicted your expectations. See the [decision rules](sql-review.md#can-the-test-catch-a-mistake).
+
+## Read a saved EXPLAIN
+
+Inspect a plan without connecting to a server. Number children under each
+`Plans` array starting at 1. The root is `1`. The [example](../research/review-bench/OBSERVATIONS.md)
+includes two traces for the same plan.
+
+```sh
+generated/bin/pgworkbench report query --explain research/review-bench/parallel-append/plan.json --node 1.1.1.1.2
+```
+
+Add `--show-conditions` to print expressions, which may contain private
+values. Add `--json` last for machine-readable output. See the [limits
+of worker attribution](query.md#did-a-worker-execute-this-node).
 
 ## Benchmarks
 

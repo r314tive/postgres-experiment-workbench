@@ -62,6 +62,9 @@ for variant in submitted corrected; do
 done
 test -s "$ROOT/examples/review/regions/submitted/author.json"
 test -s "$ROOT/examples/review/regions/compare.sql"
+test -s "$ROOT/research/review-bench/OBSERVATIONS.md"
+"$BIN" report query --explain "$ROOT/research/review-bench/parallel-append/plan.json" \
+  --node 1.1.1.1.2 | grep -Fx 'Worker executed this node: unknown'
 for migration in backfill credit delete fill purge retention; do
   test -s "$ROOT/examples/review/migrations/$migration.sql"
 done

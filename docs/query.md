@@ -150,9 +150,10 @@ one loop over a particular table under Parallel Append, and an empty
 worker list on that scan. In two runs of the same query, a worker read
 all 320 rows of that table in one run and the leader read all 320 in the
 other. The complete JSON was byte-for-byte identical. The correct answer
-for that scan from either file alone is `unknown`.
+for that scan from either file alone is `unknown`. [Inspect the plan and
+both traces](../research/review-bench/OBSERVATIONS.md) without a server.
 
-For example, a single pass through `Gather` directly over a sequential
+By contrast, a single pass through `Gather` directly over a sequential
 scan can show two scan loops but no per-worker detail. If the leader
 could scan only once, at least one loop came from a worker. That argument
 depends on the plan shape: a nested loop can rescan its inner child.

@@ -10,6 +10,21 @@ import (
 	"testing"
 )
 
+func TestParallelAppendExample(t *testing.T) {
+	const plan = "../../research/review-bench/parallel-append/plan.json"
+	var out strings.Builder
+	if err := reportQueryCoverage(&out, []string{"--explain", plan, "--node", "1.1.1.1.2", "--json"}); err != nil {
+		t.Fatal(err)
+	}
+	var result map[string]string
+	if err := json.Unmarshal([]byte(out.String()), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result["relation"] != "part1" || result["executed"] != "yes" || result["worker"] != "unknown" {
+		t.Fatalf("the same plan has both a worker and a leader trace: %s", out.String())
+	}
+}
+
 func TestDetachedPlanCoverage(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "plan.json")

@@ -1433,6 +1433,7 @@ schema-check:
 
 .PHONY: check
 check: schema-check
+	python3 -IB -m unittest discover -s research/review-bench
 	bash -n scripts/*.sh tests/*.sh profiles/*/scripts/*.sh
 	@if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then git diff --check; fi
 	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(GO) test ./...

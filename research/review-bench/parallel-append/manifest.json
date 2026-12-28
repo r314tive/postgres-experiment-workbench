@@ -1,0 +1,52 @@
+{
+  "arms": [
+    "any_launch",
+    "empty_array",
+    "workbench"
+  ],
+  "question": "Did a worker execute this scan at least once?",
+  "runs": [
+    {
+      "id": "w1-brief",
+      "input": {
+        "path": "plan.json",
+        "sha256": "c19a8a612aaef7fb394ad9ae1e8f49f3ea7f16def7c5359f759a250f5f1737cf"
+      },
+      "targets": {
+        "1.1.1.1.2": {
+          "answers": {
+            "any_launch": "yes",
+            "empty_array": "no",
+            "workbench": "unknown"
+          },
+          "observed": "yes"
+        }
+      },
+      "trace": {
+        "path": "w1.csv",
+        "sha256": "85caf6c50c5e2262c164efa8d3c2733de65a2f7d0302d6446b913db9a25b991d"
+      }
+    },
+    {
+      "id": "w2-brief",
+      "input": {
+        "path": "plan.json",
+        "sha256": "c19a8a612aaef7fb394ad9ae1e8f49f3ea7f16def7c5359f759a250f5f1737cf"
+      },
+      "targets": {
+        "1.1.1.1.2": {
+          "answers": {
+            "any_launch": "yes",
+            "empty_array": "no",
+            "workbench": "unknown"
+          },
+          "observed": "no"
+        }
+      },
+      "trace": {
+        "path": "w2.csv",
+        "sha256": "082d6c7dc3332113039c1325620a784b0a208c1a6c53cc6c2942d89e32dc7744"
+      }
+    }
+  ]
+}

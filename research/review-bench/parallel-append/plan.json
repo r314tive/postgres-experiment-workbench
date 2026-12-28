@@ -1,0 +1,141 @@
+[
+  {
+    "Plan": {
+      "Node Type": "Aggregate",
+      "Strategy": "Plain",
+      "Partial Mode": "Finalize",
+      "Parallel Aware": false,
+      "Async Capable": false,
+      "Actual Rows": 1,
+      "Actual Loops": 1,
+      "Plans": [
+        {
+          "Node Type": "Gather",
+          "Parent Relationship": "Outer",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Actual Rows": 3,
+          "Actual Loops": 1,
+          "Workers Planned": 2,
+          "Workers Launched": 2,
+          "Single Copy": false,
+          "Plans": [
+            {
+              "Node Type": "Aggregate",
+              "Strategy": "Plain",
+              "Partial Mode": "Partial",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Actual Rows": 1,
+              "Actual Loops": 3,
+              "Workers": [
+              ],
+              "Plans": [
+                {
+                  "Node Type": "Append",
+                  "Parent Relationship": "Outer",
+                  "Parallel Aware": true,
+                  "Async Capable": false,
+                  "Actual Rows": 640,
+                  "Actual Loops": 3,
+                  "Workers": [
+                  ],
+                  "Subplans Removed": 0,
+                  "Plans": [
+                    {
+                      "Node Type": "Seq Scan",
+                      "Parent Relationship": "Member",
+                      "Parallel Aware": false,
+                      "Async Capable": false,
+                      "Relation Name": "part0",
+                      "Alias": "part0",
+                      "Actual Rows": 320,
+                      "Actual Loops": 1,
+                      "Filter": "(observe('part0'::text, i) > 0)",
+                      "Rows Removed by Filter": 0,
+                      "Workers": [
+                      ]
+                    },
+                    {
+                      "Node Type": "Seq Scan",
+                      "Parent Relationship": "Member",
+                      "Parallel Aware": false,
+                      "Async Capable": false,
+                      "Relation Name": "part1",
+                      "Alias": "part1",
+                      "Actual Rows": 320,
+                      "Actual Loops": 1,
+                      "Filter": "(observe('part1'::text, i) > 0)",
+                      "Rows Removed by Filter": 0,
+                      "Workers": [
+                      ]
+                    },
+                    {
+                      "Node Type": "Seq Scan",
+                      "Parent Relationship": "Member",
+                      "Parallel Aware": false,
+                      "Async Capable": false,
+                      "Relation Name": "part2",
+                      "Alias": "part2",
+                      "Actual Rows": 320,
+                      "Actual Loops": 1,
+                      "Filter": "(observe('part2'::text, i) > 0)",
+                      "Rows Removed by Filter": 0,
+                      "Workers": [
+                      ]
+                    },
+                    {
+                      "Node Type": "Seq Scan",
+                      "Parent Relationship": "Member",
+                      "Parallel Aware": false,
+                      "Async Capable": false,
+                      "Relation Name": "part3",
+                      "Alias": "part3",
+                      "Actual Rows": 320,
+                      "Actual Loops": 1,
+                      "Filter": "(observe('part3'::text, i) > 0)",
+                      "Rows Removed by Filter": 0,
+                      "Workers": [
+                      ]
+                    },
+                    {
+                      "Node Type": "Seq Scan",
+                      "Parent Relationship": "Member",
+                      "Parallel Aware": false,
+                      "Async Capable": false,
+                      "Relation Name": "part4",
+                      "Alias": "part4",
+                      "Actual Rows": 320,
+                      "Actual Loops": 1,
+                      "Filter": "(observe('part4'::text, i) > 0)",
+                      "Rows Removed by Filter": 0,
+                      "Workers": [
+                      ]
+                    },
+                    {
+                      "Node Type": "Seq Scan",
+                      "Parent Relationship": "Member",
+                      "Parallel Aware": false,
+                      "Async Capable": false,
+                      "Relation Name": "part5",
+                      "Alias": "part5",
+                      "Actual Rows": 320,
+                      "Actual Loops": 1,
+                      "Filter": "(observe('part5'::text, i) > 0)",
+                      "Rows Removed by Filter": 0,
+                      "Workers": [
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "Triggers": [
+    ]
+  }
+]
