@@ -45,14 +45,14 @@ fi
 first_archive="$temporary_root/benchmark-first.tar.gz"
 second_archive="$temporary_root/benchmark-second.tar.gz"
 cli benchmark run-bundle "$series_dir" "$first_archive" >/dev/null
-cli benchmark run-bundle "$series_dir" "$second_archive" >/dev/null
+(umask 077; cli benchmark run-bundle "$series_dir" "$second_archive" >/dev/null)
 if ! cmp -s "$first_archive" "$second_archive"; then
   echo "FAIL: identical benchmark bundles are not byte-reproducible" >&2
   exit 1
 fi
 
 mkdir "$temporary_root/extracted"
-tar -C "$temporary_root/extracted" -xzf "$first_archive"
+tar -C "$temporary_root/extracted" -xpzf "$first_archive"
 bundle_root="$temporary_root/extracted/pgworkbench-benchmark-$run_id"
 cli benchmark run-verify --bundle "$bundle_root/runs/benchmarks/$run_id"
 
@@ -70,13 +70,13 @@ cli benchmark history-verify "$history_dir"
 history_first="$temporary_root/history-first.tar.gz"
 history_second="$temporary_root/history-second.tar.gz"
 cli benchmark history-bundle "$history_dir" "$history_first" >/dev/null
-cli benchmark history-bundle "$history_dir" "$history_second" >/dev/null
+(umask 077; cli benchmark history-bundle "$history_dir" "$history_second" >/dev/null)
 if ! cmp -s "$history_first" "$history_second"; then
   echo "FAIL: identical benchmark history bundles are not byte-reproducible" >&2
   exit 1
 fi
 mkdir "$temporary_root/extracted-history"
-tar -C "$temporary_root/extracted-history" -xzf "$history_first"
+tar -C "$temporary_root/extracted-history" -xpzf "$history_first"
 history_bundle_root="$temporary_root/extracted-history/pgworkbench-benchmark-history-$history_id"
 cli benchmark history-verify --bundle \
   "$history_bundle_root/runs/benchmark-history/$history_id"

@@ -1,11 +1,8 @@
 package operationbench
 
 import (
-	"archive/tar"
-	"compress/gzip"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/r314tive/postgres-experiment-workbench/internal/artifactbundle"
+	bundletest "github.com/r314tive/postgres-experiment-workbench/internal/artifactbundle/testfixture"
 	"github.com/r314tive/postgres-experiment-workbench/internal/envfile"
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
 	"github.com/r314tive/postgres-experiment-workbench/internal/experimentplan"
@@ -499,7 +498,7 @@ func TestRunVerifyBundleRelocateAndDetectTampering(t *testing.T) {
 		t.Fatalf("unexpected bundle: %#v", bundle)
 	}
 	extracted := t.TempDir()
-	rootName := extractArchive(t, archive, extracted)
+	rootName := bundletest.Extract(t, archive, extracted)
 	bundleRoot := filepath.Join(extracted, rootName)
 	relocatedSeries := filepath.Join(bundleRoot, "runs", "operation-benchmarks", series.RunID)
 	// Bundle mode must derive its artifact root from the relocated series, not
@@ -512,7 +511,7 @@ func TestRunVerifyBundleRelocateAndDetectTampering(t *testing.T) {
 		t.Fatalf("relocated bundle failed: %v", relocated.Issues)
 	}
 	outsideSeries := filepath.Join(t.TempDir(), "series-copy")
-	if err := copyTree(relocatedSeries, outsideSeries); err != nil {
+	if err := artifactbundle.StageBenchmarkTree(relocatedSeries, outsideSeries); err != nil {
 		t.Fatal(err)
 	}
 	outside, err := VerifyBundle(bundleRoot, outsideSeries)
@@ -667,7 +666,7 @@ func TestRunVerifyBundleRelocateAndDetectTampering(t *testing.T) {
 	for _, test := range tamperCases {
 		t.Run(test.name, func(t *testing.T) {
 			extracted := t.TempDir()
-			rootName := extractArchive(t, archive, extracted)
+			rootName := bundletest.Extract(t, archive, extracted)
 			bundleRoot := filepath.Join(extracted, rootName)
 			seriesDir := filepath.Join(bundleRoot, "runs", "operation-benchmarks", series.RunID)
 			test.mutate(t, bundleRoot, seriesDir)
@@ -688,7 +687,7 @@ func TestRunVerifyBundleRelocateAndDetectTampering(t *testing.T) {
 func verifyLegacyOperationSeriesV1Compatibility(t *testing.T, sourceRoot string, current Series) {
 	t.Helper()
 	legacyRoot := filepath.Join(t.TempDir(), "legacy-root")
-	if err := copyTree(sourceRoot, legacyRoot); err != nil {
+	if err := artifactbundle.StageBenchmarkTree(sourceRoot, legacyRoot); err != nil {
 		t.Fatal(err)
 	}
 	seriesDir := filepath.Join(legacyRoot, "runs", "operation-benchmarks", current.RunID)
@@ -854,63 +853,6 @@ func readTestFile(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return content
-}
-
-func extractArchive(t *testing.T, archivePath, destination string) string {
-	t.Helper()
-	file, err := os.Open(archivePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-	gzipReader, err := gzip.NewReader(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer gzipReader.Close()
-	reader := tar.NewReader(gzipReader)
-	rootName := ""
-	for {
-		header, err := reader.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		name := strings.TrimSuffix(header.Name, "/")
-		if name == "" {
-			continue
-		}
-		if rootName == "" {
-			rootName = strings.Split(name, "/")[0]
-		}
-		target := filepath.Join(destination, filepath.FromSlash(name))
-		switch header.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				t.Fatal(err)
-			}
-		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			output, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := io.Copy(output, reader); err != nil {
-				_ = output.Close()
-				t.Fatal(err)
-			}
-			if err := output.Close(); err != nil {
-				t.Fatal(err)
-			}
-		default:
-			t.Fatalf("unsupported archive entry type %d", header.Typeflag)
-		}
-	}
-	return rootName
 }
 
 func issuesContain(issues []string, fragment string) bool {

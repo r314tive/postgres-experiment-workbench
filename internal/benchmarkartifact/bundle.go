@@ -2,7 +2,6 @@ package benchmarkartifact
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/r314tive/postgres-experiment-workbench/internal/artifactbundle"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkrun"
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
 	"github.com/r314tive/postgres-experiment-workbench/internal/pathguard"
@@ -114,7 +114,7 @@ func createBundle(root string, input string, output string, epoch time.Time, bef
 	if err != nil {
 		return BundleResult{}, fmt.Errorf("resolve bundle series destination: %w", err)
 	}
-	if err := copyTree(seriesDir, seriesDestination); err != nil {
+	if err := artifactbundle.StageBenchmarkTree(seriesDir, seriesDestination); err != nil {
 		return BundleResult{}, err
 	}
 	for _, linked := range linkedSources {
@@ -122,7 +122,7 @@ func createBundle(root string, input string, output string, epoch time.Time, bef
 		if err != nil {
 			return BundleResult{}, fmt.Errorf("resolve linked run %s destination: %w", linked.runID, err)
 		}
-		if err := copyTree(linked.source, destination); err != nil {
+		if err := artifactbundle.StageBenchmarkTree(linked.source, destination); err != nil {
 			return BundleResult{}, fmt.Errorf("copy linked run %s: %w", linked.runID, err)
 		}
 	}
@@ -210,59 +210,6 @@ func VerifyBundle(root string, input string) (VerifyResult, error) {
 	}
 	result.Valid = result.IsValid()
 	return result, nil
-}
-
-func copyTree(source string, destination string) error {
-	info, err := os.Lstat(source)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("source must be a real directory: %s", source)
-	}
-	return filepath.WalkDir(source, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		rel, err := filepath.Rel(source, path)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(destination, rel)
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("bundle source must not contain symlink: %s", path)
-		}
-		if entry.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("bundle source must contain regular files only: %s", path)
-		}
-		input, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			_ = input.Close()
-			return err
-		}
-		output, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-		if err != nil {
-			_ = input.Close()
-			return err
-		}
-		_, copyErr := io.Copy(output, input)
-		inputCloseErr := input.Close()
-		closeErr := output.Close()
-		if copyErr != nil {
-			return copyErr
-		}
-		return errors.Join(inputCloseErr, closeErr)
-	})
 }
 
 func bundleFiles(root string) ([]BundleFile, int64, error) {

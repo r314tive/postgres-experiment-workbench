@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/r314tive/postgres-experiment-workbench/internal/artifactbundle"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkrun"
 	"github.com/r314tive/postgres-experiment-workbench/internal/pathguard"
 	"github.com/r314tive/postgres-experiment-workbench/internal/pgbenchresult"
@@ -200,7 +201,7 @@ func TestBundleCopyRejectsSymlink(t *testing.T) {
 	if err := os.Symlink("file", filepath.Join(source, "link")); err != nil {
 		t.Fatal(err)
 	}
-	if err := copyTree(source, filepath.Join(root, "destination")); err == nil {
+	if err := artifactbundle.StageBenchmarkTree(source, filepath.Join(root, "destination")); err == nil {
 		t.Fatal("bundle copied a symlink")
 	}
 }

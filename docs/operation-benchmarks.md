@@ -29,9 +29,11 @@ pgworkbench benchmark operation verify <series-id>
 pgworkbench benchmark operation bundle \
   <series-id> generated/bulk-load-operation.tar.gz
 
-# After extraction, require the closed inventory.
+# Preserve native snapshot modes when relocating your own bundle.
+mkdir relocated-operation
+tar -xpzf generated/bulk-load-operation.tar.gz -C relocated-operation
 pgworkbench benchmark operation verify --bundle \
-  <extracted-root>/runs/operation-benchmarks/<series-id>
+  relocated-operation/pgworkbench-operation-benchmark-<series-id>/runs/operation-benchmarks/<series-id>
 ```
 
 The executable catalog currently covers:

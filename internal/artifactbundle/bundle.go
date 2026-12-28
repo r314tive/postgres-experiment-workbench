@@ -175,7 +175,7 @@ func copyBundleDirectory(source, destination, reference string, budget *scanBudg
 				_ = handle.Close()
 				return err
 			}
-			if err := copyRegularFile(sourcePath, destinationPath, info); err != nil {
+			if err := copyRegularFile(sourcePath, destinationPath, info, strictSource); err != nil {
 				_ = handle.Close()
 				return err
 			}
@@ -580,7 +580,14 @@ func prepareDestinationRoot(sourceRoot, destination string) (string, []string, e
 	return resolved, created, nil
 }
 
-func copyRegularFile(source, destination string, expected os.FileInfo) error {
+type sourcePolicy uint8
+
+const (
+	strictSource sourcePolicy = iota
+	benchmarkSource
+)
+
+func copyRegularFile(source, destination string, expected os.FileInfo, policy sourcePolicy) error {
 	input, err := openReadOnlyNoFollow(source)
 	if err != nil {
 		return err
@@ -590,7 +597,8 @@ func copyRegularFile(source, destination string, expected os.FileInfo) error {
 		_ = input.Close()
 		return err
 	}
-	if !openedInfo.Mode().IsRegular() || hasSpecialBits(openedInfo.Mode()) || fileHasMultipleLinks(openedInfo) || !os.SameFile(expected, openedInfo) {
+	if !openedInfo.Mode().IsRegular() || !os.SameFile(expected, openedInfo) ||
+		policy == strictSource && (hasSpecialBits(openedInfo.Mode()) || fileHasMultipleLinks(openedInfo)) {
 		_ = input.Close()
 		return fmt.Errorf("artifact bundle source file changed identity: %s", source)
 	}

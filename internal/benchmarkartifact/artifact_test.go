@@ -1,14 +1,11 @@
 package benchmarkartifact
 
 import (
-	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	bundletest "github.com/r314tive/postgres-experiment-workbench/internal/artifactbundle/testfixture"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkcontrol"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkmetrics"
 	metricstest "github.com/r314tive/postgres-experiment-workbench/internal/benchmarkmetrics/testfixture"
@@ -1182,7 +1180,7 @@ func TestBenchmarkBundleIsReproducibleAndVerifiesAfterRelocation(t *testing.T) {
 	}
 
 	extractRoot := t.TempDir()
-	extractBenchmarkBundle(t, firstPath, extractRoot)
+	bundletest.Extract(t, firstPath, extractRoot)
 	bundleRoot := filepath.Join(extractRoot, first.RootName)
 	relocatedSeries := filepath.Join(bundleRoot, "runs", "benchmarks", first.SeriesRunID)
 	verification, err := VerifyBundle(bundleRoot, relocatedSeries)
@@ -1945,54 +1943,4 @@ func containsArtifactIssue(issues []string, want string) bool {
 		}
 	}
 	return false
-}
-
-func extractBenchmarkBundle(t *testing.T, archivePath string, destination string) {
-	t.Helper()
-	file, err := os.Open(archivePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-	gzipReader, err := gzip.NewReader(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer gzipReader.Close()
-	reader := tar.NewReader(gzipReader)
-	for {
-		header, err := reader.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		name := strings.TrimSuffix(header.Name, "/")
-		if !evidence.IsPortablePath(name) {
-			t.Fatalf("archive contains unsafe path: %s", header.Name)
-		}
-		target := filepath.Join(destination, filepath.FromSlash(name))
-		switch header.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				t.Fatal(err)
-			}
-		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			output, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, copyErr := io.Copy(output, reader)
-			closeErr := output.Close()
-			if copyErr != nil || closeErr != nil {
-				t.Fatalf("extract %s: copy=%v close=%v", header.Name, copyErr, closeErr)
-			}
-		default:
-			t.Fatalf("archive contains unsupported entry type %d", header.Typeflag)
-		}
-	}
 }

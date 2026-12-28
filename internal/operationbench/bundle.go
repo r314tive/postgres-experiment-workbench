@@ -1,7 +1,6 @@
 package operationbench
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/r314tive/postgres-experiment-workbench/internal/artifactbundle"
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
 	"github.com/r314tive/postgres-experiment-workbench/internal/pathguard"
 	"github.com/r314tive/postgres-experiment-workbench/internal/releasearchive"
@@ -61,7 +61,7 @@ func CreateBundle(root, input, output string, epoch time.Time) (BundleResult, er
 	if err != nil {
 		return BundleResult{}, err
 	}
-	if err := copyTree(seriesDir, seriesDestination); err != nil {
+	if err := artifactbundle.StageBenchmarkTree(seriesDir, seriesDestination); err != nil {
 		return BundleResult{}, err
 	}
 	seen := map[string]bool{}
@@ -78,7 +78,7 @@ func CreateBundle(root, input, output string, epoch time.Time) (BundleResult, er
 		if err != nil {
 			return BundleResult{}, err
 		}
-		if err := copyTree(source, destination); err != nil {
+		if err := artifactbundle.StageBenchmarkTree(source, destination); err != nil {
 			return BundleResult{}, err
 		}
 	}
@@ -215,54 +215,6 @@ func compareBundleFiles(recorded, actual []BundleFile) []string {
 	}
 	sort.Strings(issues)
 	return issues
-}
-
-func copyTree(source, destination string) error {
-	info, err := os.Lstat(source)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("bundle source must be a real directory: %s", source)
-	}
-	return filepath.WalkDir(source, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		rel, err := filepath.Rel(source, path)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(destination, rel)
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("bundle source contains symlink: %s", path)
-		}
-		if entry.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("bundle source contains non-regular path: %s", path)
-		}
-		input, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			_ = input.Close()
-			return err
-		}
-		output, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, info.Mode().Perm())
-		if err != nil {
-			_ = input.Close()
-			return err
-		}
-		_, copyErr := io.Copy(output, input)
-		return errors.Join(copyErr, input.Close(), output.Close())
-	})
 }
 
 func RenderBundle(writer io.Writer, result BundleResult) error {
