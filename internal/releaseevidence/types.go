@@ -106,6 +106,8 @@ type EvidenceRecord struct {
 	// pilots. It lets later attachments reject a second pilot by the same
 	// external participant without recording a mutable free-form note.
 	Subject string `json:"subject,omitempty"`
+	// Reviewer is the other starter participant, only on v2 authoring.
+	Reviewer string `json:"reviewer,omitempty"`
 }
 
 // EvidenceAssurance separates record/content verification from remote

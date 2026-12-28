@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/r314tive/postgres-experiment-workbench/schemas/adoption-pilot-record.schema.json",
-  "title": "pgworkbench adoption pilot record v1",
-  "description": "Bounded external-user adoption evidence. It is not benchmark qualification or a production-safety claim.",
+  "title": "pgworkbench starter pilot v1 and independent authoring review v2",
+  "description": "Bounded external-user adoption evidence, not benchmark qualification or a production-safety claim. The v1 format includes historical starters. New starter attachments also require the exact tagged authoring tutorial and release asset fingerprint.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -21,7 +21,7 @@
     "assurance"
   ],
   "properties": {
-    "schema_version": {"const": "pgworkbench.adoption-pilot-record/v1"},
+    "schema_version": {"enum": ["pgworkbench.adoption-pilot-record/v1", "pgworkbench.adoption-pilot-record/v2"]},
     "artifact_type": {"const": "pgworkbench.adoption-pilot-record"},
     "record_status": {"enum": ["template", "completed"]},
     "pilot_id": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
@@ -85,6 +85,30 @@
         "maintainer_verification": {"$ref": "#/$defs/evidence"}
       }
     },
+    "independent_review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reviewer", "reviewed_bundle_digest", "review_evidence",
+        "seeded_defect", "seeded_defect_found", "limitations",
+        "private_logs_used", "author_intervention", "author_checkout_used",
+        "relocated_bundle_verified", "local_sql_matched", "replayed_after_inspection"
+      ],
+      "properties": {
+        "reviewer": {"$ref": "#/$defs/review_participant"},
+        "reviewed_bundle_digest": {"$ref": "#/$defs/digest"},
+        "review_evidence": {"$ref": "#/$defs/evidence"},
+        "seeded_defect": {"type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 2000},
+        "seeded_defect_found": {"type": "boolean"},
+        "limitations": {"type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 2000},
+        "private_logs_used": {"const": false},
+        "author_intervention": {"const": false},
+        "author_checkout_used": {"const": false},
+        "relocated_bundle_verified": {"type": "boolean"},
+        "local_sql_matched": {"type": "boolean"},
+        "replayed_after_inspection": {"type": "boolean"}
+      }
+    },
     "unresolved_friction": {
       "type": "array",
       "items": {
@@ -109,6 +133,38 @@
     }
   },
   "allOf": [
+    {
+      "if": {"properties": {"schema_version": {"const": "pgworkbench.adoption-pilot-record/v2"}}},
+      "then": {
+        "required": ["independent_review"],
+        "properties": {
+          "candidate": {"required": ["asset_fingerprint"]},
+          "participant": {"$ref": "#/$defs/review_participant"},
+          "execution": {"properties": {"authored_or_modified_scenario": {"const": true}}}
+        },
+        "if": {"properties": {"result": {"properties": {"status": {"const": "passed"}}}}},
+        "then": {
+          "properties": {
+            "execution": {
+              "properties": {
+                "guide_ref": {"pattern": "^docs/sql-review\\.md@v[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?$"},
+                "runtime": {"const": "native"},
+                "os": {"const": "darwin"}
+              }
+            },
+            "independent_review": {
+              "properties": {
+                "seeded_defect_found": {"const": true},
+                "relocated_bundle_verified": {"const": true},
+                "local_sql_matched": {"const": true},
+                "replayed_after_inspection": {"const": true}
+              }
+            }
+          }
+        }
+      },
+      "else": {"not": {"required": ["independent_review"]}}
+    },
     {
       "if": {
         "properties": {"record_status": {"const": "completed"}},
@@ -145,6 +201,10 @@
     }
   ],
   "$defs": {
+    "review_participant": {
+      "$ref": "#/properties/participant",
+      "properties": {"identifier": {"pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"}}
+    },
     "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "semver": {
       "type": "string",
@@ -157,7 +217,8 @@
       "properties": {
         "version": {"$ref": "#/$defs/semver"},
         "git_commit": {"type": "string", "pattern": "^(?!(?:0{40}|0{64})$)(?:[0-9a-f]{40}|[0-9a-f]{64})$"},
-        "pack_digest": {"$ref": "#/$defs/digest"}
+        "pack_digest": {"$ref": "#/$defs/digest"},
+        "asset_fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
       }
     },
     "evidence": {

@@ -40,6 +40,9 @@ test -f "$ROOT/go.mod"
 test -f "$ROOT/go.sum"
 test -f "$ROOT/evidence/templates/release-evidence-index.json"
 test -f "$ROOT/evidence/templates/adoption-pilot-record.json"
+test -f "$ROOT/evidence/templates/adoption-review-record.json"
+test -s "$ROOT/docs/authoring-tutorial.md"
+test -s "$ROOT/docs/sql-review.md"
 test -f "$ROOT/evidence/templates/critical-finding-review.json"
 test -f "$ROOT/third_party/go-modules.json"
 test -f "$ROOT/third_party/licenses/github.com/dlclark/regexp2/v1.11.0/LICENSE"
@@ -106,7 +109,7 @@ fi
     "$ROOT/generated/release-native-benchmark-smoke.tar.gz"
   mkdir -p "$TMP_DIR/relocated-benchmark-bundle"
   tar -C "$TMP_DIR/relocated-benchmark-bundle" \
-    -xzf "$ROOT/generated/release-native-benchmark-smoke.tar.gz"
+    -xpzf "$ROOT/generated/release-native-benchmark-smoke.tar.gz"
   "$BIN" benchmark run-verify --bundle \
     "$TMP_DIR/relocated-benchmark-bundle/pgworkbench-benchmark-release-native-benchmark-smoke/runs/benchmarks/release-native-benchmark-smoke"
 )

@@ -33,6 +33,23 @@ older correctness-only archive. Replay must reproduce the check semantics,
 not identical timing or WAL values. The report must separate author-defined
 expectations from observations. It cannot grant deployment approval.
 
+For the [local assessment](sql-review.md#can-the-test-catch-a-mistake), change
+the migration and the author's expected answer together. Keep an independent
+plan with the same SQL. A swap that preserves counts and the set of values
+must contradict the independent key-to-value check. If the run saved only
+the set, the answer is not comparable. A failed workload, log scan failure
+or abnormal probe exit makes the assessment inconclusive even when an
+assertion failed too. After moving
+the inputs, require the same decision and both input digests. Changing a
+referenced SQL file must change the plan digest even if the plan JSON did not
+change.
+
+Exercise a negative control with the same two rows and cutoff under MDY
+and DMY. For ambiguous dates, changing the setting alone can change the
+deleted IDs. Reject different setup or initial settings even if both seed
+counts match. Require a real distinction for a fixed ISO boundary under
+one setup. Keep older handoffs readable without inferring their conditions.
+
 ## Required local and CI gates
 
 1. `make check` passes from a clean checkout.
@@ -93,8 +110,8 @@ archive and relocation checks; and the declared tamper/fault tests. This proves
 the local artifact contract only.
 
 M2.1 remains acceptance-pending until the exact-SHA native and Docker Linux gate
-above is recorded. A/B v3 is unchanged and does not consume the M2.2a artifacts.
-M2.3a [offline preflight](benchmark-study.md) checks verified v2 designs and
+above is recorded. A/B v4 uses a bootstrap of paired log medians independently of M2.2a.
+M2.3a [offline preflight](benchmark-study.md) checks verified v3 designs and
 prospective `pg_config` specs and previews a balanced seeded schedule. It does
 not execute a study or qualify a host. M2.3b adds a separate
 [study runner and independent verifier](benchmark-study-execution.md), binding
@@ -181,10 +198,14 @@ completes the entire contract; the workflow does not silently rewrite assets.
 
 - Across the two external pilots, cover both author and reviewer roles in
   the change rehearsal above. Record whether the reviewer found the seeded
-  defect and its limits without private logs or author intervention. Local
-  or automated rehearsals do not count as external users.
+  defect and its limits without private logs or author intervention. Attach
+  the [independent review](release-evidence.md#adoption-and-review-boundaries)
+  of the author's exact bundle separately from both starter runs. A missed
+  defect fails that review even if the starter runs passed. Local or
+  automated rehearsals do not count as external users.
 - Two external users execute a bounded starter scenario from the released
-  authoring guide.
+  [authoring guide](authoring-tutorial.md). Each record identifies the exact
+  tagged guide and the candidate's asset fingerprint.
 - At least one user authors or modifies a scenario without maintainer shell
   access and produces a bundle that the maintainer verifies independently.
 - Each pilot records candidate version, pack digest, runtime, PostgreSQL major,

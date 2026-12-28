@@ -37,6 +37,13 @@ func VerifyFile(path string) (Verification, error) {
 // Verify independently evaluates candidate identity, evidence references,
 // readiness requirements, and the stored lifecycle decision.
 func Verify(index Index) Verification {
+	return verifyIndex(index, true)
+}
+
+// Historical revisions retain their original canonical decision reasons.
+// Only exact byte reconstruction may omit the current adoption requirements;
+// every public verification of a v3 index evaluates it.
+func verifyIndex(index Index, currentReadiness bool) Verification {
 	result := Verification{
 		RecordedDecision:    index.Decision.Status,
 		OpenGates:           make([]string, 0),
@@ -91,6 +98,24 @@ func Verify(index Index) Verification {
 	states, qualifications, readinessValid := validateReadinessRequirements(add, index.Gates, index.PreventiveControls)
 	if !readinessValid {
 		integrityOK = false
+	}
+	const authoringGate = "independent_authoring_reproduction"
+	if currentReadiness && index.SchemaVersion == SchemaVersionV3 && states[authoringGate] == StatusPassed && !reviewedAuthoring(index.Gates.IndependentAuthoringReproduction) {
+		states[authoringGate] = StatusOpen
+		result.Warnings = append(result.Warnings, "historical authoring evidence lacks independent review; a new handoff is required for current readiness")
+	}
+	if currentReadiness && index.SchemaVersion == SchemaVersionV3 {
+		for i, pilot := range []Gate{index.Gates.AdoptionPilot1, index.Gates.AdoptionPilot2} {
+			name := fmt.Sprintf("adoption_pilot_%d", i+1)
+			if states[name] == StatusPassed && !boundStarter(pilot) {
+				states[name] = StatusOpen
+				result.Warnings = append(result.Warnings, name+": historical starter did not require a released guide and asset fingerprint; attach fresh evidence in a new chain")
+			}
+		}
+		if states[authoringGate] == StatusPassed && (states["adoption_pilot_1"] != StatusPassed || states["adoption_pilot_2"] != StatusPassed) {
+			states[authoringGate] = StatusOpen
+			result.Warnings = append(result.Warnings, "historical review requires two release-bound starter pilots for current readiness")
+		}
 	}
 
 	for name, state := range states {
@@ -208,7 +233,18 @@ func validatePilotCrossRecord(add func(string, ...any), gates Gates) bool {
 		add("independent authoring evidence participant must match an attached adoption pilot")
 		return false
 	}
+	if reviewedAuthoring(gates.IndependentAuthoringReproduction) {
+		record := gates.IndependentAuthoringReproduction.Evidence.Record
+		if !matchPilotRoles(gates, record.Subject, record.Reviewer, gates.IndependentAuthoringReproduction.Evidence.CapturedAt) {
+			add("independent review must bind the author and reviewer to the two distinct passed starter pilots")
+			return false
+		}
+	}
 	return true
+}
+
+func reviewedAuthoring(gate Gate) bool {
+	return gate.Evidence != nil && gate.Evidence.Record != nil && gate.Evidence.Record.Adapter == IndependentAuthoringPilotAdapterV2
 }
 
 func pilotSubject(gate Gate) string {
@@ -763,9 +799,19 @@ func validateEvidenceRecord(add func(string, ...any), recordPath, evidencePath s
 		adapterRequired = true
 	case "gates.adoption_pilot_1.evidence", "gates.adoption_pilot_2.evidence":
 		wantSchema, wantType, wantAdapter = AdoptionPilotSchema, AdoptionPilotType, AdoptionPilotAdapter
+		if record.Adapter == BoundStarterAdapter {
+			wantAdapter = BoundStarterAdapter
+			if !validLength(record.Subject, 1, 128) {
+				add("%s.subject must contain 1 to 128 characters", recordPath)
+				return false
+			}
+		}
 		adapterRequired, subjectRequired = true, true
 	case "gates.independent_authoring_reproduction.evidence":
 		wantSchema, wantType, wantAdapter = AdoptionPilotSchema, AdoptionPilotType, IndependentAuthoringPilotAdapter
+		if record.SchemaVersion == AdoptionPilotSchemaV2 {
+			wantSchema, wantAdapter = AdoptionPilotSchemaV2, IndependentAuthoringPilotAdapterV2
+		}
 		adapterRequired, subjectRequired = true, true
 	}
 	if wantSchema != "" {
@@ -787,6 +833,15 @@ func validateEvidenceRecord(add func(string, ...any), recordPath, evidencePath s
 			valid = false
 		} else if !subjectRequired && record.Subject != "" {
 			add("%s.subject is reserved for adoption-pilot evidence", recordPath)
+			valid = false
+		}
+		if wantAdapter == IndependentAuthoringPilotAdapterV2 {
+			if !criticalReviewIDPattern.MatchString(record.Reviewer) || !validLength(record.Reviewer, 1, 128) || !validLength(record.Subject, 1, 128) || record.Reviewer == record.Subject {
+				add("%s.reviewer must be a distinct canonical external participant identity", recordPath)
+				valid = false
+			}
+		} else if record.Reviewer != "" {
+			add("%s.reviewer is reserved for independent authoring review evidence", recordPath)
 			valid = false
 		}
 		return valid

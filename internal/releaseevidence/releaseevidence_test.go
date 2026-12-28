@@ -72,7 +72,9 @@ func TestV3StoresOnlyNoGoUntilAProofBackedAssuranceClassExists(t *testing.T) {
 	}
 	index := completeV3NoGoIndex()
 	verification := Verify(index)
-	if !verification.Valid || verification.Status != StatusOpen || verification.Decision != DecisionNoGo || verification.ReadinessDecision != DecisionGo || verification.AssuranceStatus != AssuranceLegacyUnspecified || len(verification.UnqualifiedEvidence) != 16 {
+	if !verification.Valid || verification.Status != StatusOpen || verification.Decision != DecisionNoGo || verification.ReadinessDecision != DecisionNoGo ||
+		!sortStringsEqual(verification.OpenGates, []string{"adoption_pilot_1", "adoption_pilot_2", "independent_authoring_reproduction"}) ||
+		!sliceContainsSubstring(verification.Warnings, "lacks independent review") || verification.AssuranceStatus != AssuranceLegacyUnspecified || len(verification.UnqualifiedEvidence) != 16 {
 		t.Fatalf("v3 unqualified no-go = %+v", verification)
 	}
 	for _, name := range []string{
