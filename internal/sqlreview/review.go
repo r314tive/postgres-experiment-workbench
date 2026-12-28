@@ -52,6 +52,14 @@ type Result struct {
 	CommandTags map[string]string       `json:"command_tags,omitempty"`
 	Locks       map[string]LockEvidence `json:"locks,omitempty"`
 	Costs       map[string]CostEvidence `json:"costs,omitempty"`
+	Conditions  *Conditions             `json:"conditions,omitempty"`
+}
+
+// Conditions deliberately omits the generated experiment spec, which changes
+// even on a repeat of the same SQL. Only handoff trials record these checks.
+type Conditions struct {
+	Setup    string `json:"setup_digest"`
+	Settings string `json:"settings_digest"`
 }
 
 func printable(s string, max int) bool {
@@ -154,6 +162,9 @@ EXPERIMENT_ASSERT_SHELL='"$PGWORKBENCH_BIN" __review_probe ` + evidence.DigestBy
 func (r Result) Matches() (bool, error) {
 	if err := r.Input.Validate(); err != nil {
 		return false, err
+	}
+	if c := r.Conditions; c != nil && (r.Input.TrialBinding == "" || !evidence.IsDigest(c.Setup) || !evidence.IsDigest(c.Settings)) {
+		return false, fmt.Errorf("invalid review conditions")
 	}
 	if len(r.Actual) != len(r.Input.Steps) {
 		return false, fmt.Errorf("need one observation per step")

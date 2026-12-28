@@ -22,6 +22,9 @@ func Render(w io.Writer, r Result, status, serverVersion string) error {
 	if n, err := strconv.Atoi(serverVersion); err == nil && n >= 100000 {
 		fmt.Fprintf(&b, "\nPostgreSQL %d.%d · disposable native cluster\n", n/10000, n%10000)
 	}
+	if c := r.Conditions; c != nil {
+		fmt.Fprintf(&b, "\nSetup files: %s\n\nInitial session settings: %s\n", c.Setup, c.Settings)
+	}
 	block(r.Input.Question)
 	if len(r.Locks) > 0 {
 		b.WriteString("Controlled transaction hold, not production wait time. Source: artifacts/review.json, locks by step name.\n\n")

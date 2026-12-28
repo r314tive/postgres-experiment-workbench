@@ -56,6 +56,8 @@ check_report() {
   local report="$1" expected="$2" rows="$3" ids="$4"
   grep -Fx "# SQL change review: $expected" "$report"
   [[ "$(grep -c '^## Trial: ' "$report")" == 3 ]]
+  [[ "$(grep -Ec '^Setup files: sha256:[0-9a-f]{64}$' "$report")" == 3 ]]
+  [[ "$(grep -Ec '^Initial session settings: sha256:[0-9a-f]{64}$' "$report")" == 3 ]]
   grep -F '**backfill (passed)**' "$report"
   grep -F '**contention (passed)**' "$report"
   grep -F 'Lock expected: blocked; observed: blocked' "$report"
@@ -142,6 +144,9 @@ receive() {
     "$bin" report review --handoff "$replay" > replay.md
     check_report replay.md "$expected" "$rows" "$ids"
     [[ "$(grep '^Batch: ' received.md)" != "$(grep '^Batch: ' replay.md)" ]]
+    for label in 'Setup files' 'Initial session settings'; do
+      [[ "$(grep "^$label: " received.md)" == "$(grep "^$label: " replay.md)" ]]
+    done
   )
 }
 

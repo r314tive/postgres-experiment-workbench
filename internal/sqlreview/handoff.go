@@ -2,7 +2,6 @@ package sqlreview
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -84,6 +83,8 @@ type Trial struct {
 	Version string
 	Arch    string
 	Commit  string
+	// A workload, log scan or probe failure can coexist with a mismatch.
+	FailedOutsideChecks bool
 }
 
 type Trials map[string]Trial
@@ -97,7 +98,8 @@ func (t Trials) Verify(batch string) (Plan, error) {
 	for id, trial := range t {
 		r := trial.Result
 		match, err := r.Matches()
-		if err != nil || (trial.Status != "passed" && trial.Status != "failed") || (!match && trial.Status == "passed") {
+		if err != nil || (trial.Status != "passed" && trial.Status != "failed") ||
+			(trial.Status == "passed" && (!match || trial.FailedOutsideChecks)) {
 			return nil, fmt.Errorf("%s: invalid verdict or observations", id)
 		}
 		if trial.Version == "" || (version != "" && version != trial.Version) {
@@ -125,25 +127,45 @@ func (p Plan) Compare(local Plan) error {
 	return p.compare(local, nil)
 }
 
+// PlanMismatch keeps the fields safe for a receipt separate from the
+// human-readable explanation, which may contain a private step name.
+type PlanMismatch struct {
+	lines  []string
+	fields []string
+}
+
+func (m *PlanMismatch) Error() string { return strings.Join(m.lines, "\n") }
+
+func (m *PlanMismatch) Fields() []string {
+	fields := slices.Clone(m.fields)
+	slices.Sort(fields)
+	return slices.Compact(fields)
+}
+
+func (m *PlanMismatch) add(line string, fields ...string) {
+	m.lines = append(m.lines, line)
+	m.fields = append(m.fields, fields...)
+}
+
 // Project only differences allowed for a specific comparison. Never edit
 // the slices shared by a verified plan and the underlying trial results.
 func (p Plan) compare(local Plan, align func(i int, recorded, other Step) Step) error {
-	var differences []string
+	var diff PlanMismatch
 	for _, id := range p.IDs() {
 		in := p[id]
 		other, ok := local[id]
 		if !ok {
-			differences = append(differences, id+": missing from local plan")
+			diff.add(id+": missing from local plan", "trials")
 			continue
 		}
 		if in.Question != other.Question {
-			differences = append(differences, id+": question")
+			diff.add(id+": question", "question")
 		}
 		if in.Limits != other.Limits {
-			differences = append(differences, id+": limits")
+			diff.add(id+": limits", "limits")
 		}
 		if len(in.Steps) != len(other.Steps) {
-			differences = append(differences, fmt.Sprintf("%s: step count (recorded %d, local %d)", id, len(in.Steps), len(other.Steps)))
+			diff.add(fmt.Sprintf("%s: step count (recorded %d, local %d)", id, len(in.Steps), len(other.Steps)), "steps")
 		}
 		for i := range min(len(in.Steps), len(other.Steps)) {
 			s, l := in.Steps[i], other.Steps[i]
@@ -151,37 +173,41 @@ func (p Plan) compare(local Plan, align func(i int, recorded, other Step) Step) 
 				l = align(i, s, l)
 			}
 			if !reflect.DeepEqual(s, l) {
-				differences = append(differences, fmt.Sprintf("%s step %d %q: %s", id, i+1, s.Name, changedStepFields(s, l)))
+				fields, detail := changedStepFields(s, l)
+				diff.add(fmt.Sprintf("%s step %d %q: %s", id, i+1, s.Name, detail), fields...)
 			}
 		}
 	}
 	for _, id := range local.IDs() {
 		if _, ok := p[id]; !ok {
-			differences = append(differences, id+": only in local plan")
+			diff.add(id+": only in local plan", "trials")
 		}
 	}
-	if len(differences) > 0 {
-		return errors.New(strings.Join(differences, "\n"))
+	if len(diff.lines) > 0 {
+		return &diff
 	}
 	return nil
 }
 
 // Explanations don't decide equality. In particular a file digest is derived
 // from its SQL bytes; changing the contents alone is not a path change.
-func changedStepFields(a, b Step) string {
-	var fields []string
+func changedStepFields(a, b Step) ([]string, string) {
+	var fields, notes []string
 	add := func(name string, changed bool) {
 		if changed {
 			fields = append(fields, name)
+			notes = append(notes, name)
 		}
 	}
 	add("name", a.Name != b.Name)
 	add("sql", a.SQL != b.SQL)
 	switch {
 	case a.Source == nil && b.Source != nil:
-		fields = append(fields, "sql_file (inline to file)")
+		fields = append(fields, "sql_file")
+		notes = append(notes, "sql_file (inline to file)")
 	case a.Source != nil && b.Source == nil:
-		fields = append(fields, "sql_file (file to inline)")
+		fields = append(fields, "sql_file")
+		notes = append(notes, "sql_file (file to inline)")
 	case a.Source != nil && b.Source != nil:
 		add("sql_file", a.Source.File != b.Source.File)
 	}
@@ -192,9 +218,9 @@ func changedStepFields(a, b Step) string {
 	add("expect_lock", a.ExpectLock != b.ExpectLock)
 	add("measure_cost", a.MeasureCost != b.MeasureCost)
 	if len(fields) == 0 {
-		return "step declaration"
+		return []string{"step"}, "step declaration"
 	}
-	return strings.Join(fields, ", ")
+	return fields, strings.Join(notes, ", ")
 }
 
 func (p Plan) Inline() Plan {

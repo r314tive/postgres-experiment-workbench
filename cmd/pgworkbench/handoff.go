@@ -28,11 +28,13 @@ type handoff struct {
 	Batch    string                   `json:"batch"`
 	Status   string                   `json:"status"`
 	Archives map[string]archivedTrial `json:"archives"`
+	digest   string                   // computed from the verified envelope, never read from it
 }
 
 const (
 	legacyHandoffFormat = "pgworkbench-review-handoff-v1"
-	handoffFormat       = "pgworkbench-review-handoff-v2"
+	portableV2Format    = "pgworkbench-review-handoff-v2"
+	handoffFormat       = "pgworkbench-review-handoff-v3"
 )
 
 func runHandoff(root, path string, runTrial func(string, sqlreview.Input, reviewFinish) error) error {
@@ -114,8 +116,13 @@ func loadHandoff(path string, h *handoff) (sqlreview.Trials, error) {
 		return nil, err
 	}
 	canonical, err := json.Marshal(h)
-	if err != nil || !bytes.Equal(data, canonical) || (h.Format != handoffFormat && h.Format != legacyHandoffFormat) || len(h.Archives) < 1 || len(h.Archives) > sqlreview.MaxTrials {
+	if err != nil || !bytes.Equal(data, canonical) || len(h.Archives) < 1 || len(h.Archives) > sqlreview.MaxTrials {
 		return nil, fmt.Errorf("invalid handoff envelope")
+	}
+	switch h.Format {
+	case handoffFormat, portableV2Format, legacyHandoffFormat:
+	default:
+		return nil, fmt.Errorf("unsupported handoff format")
 	}
 	dir, err := os.MkdirTemp("", "review-verify-")
 	if err != nil {
@@ -134,12 +141,15 @@ func loadHandoff(path string, h *handoff) (sqlreview.Trials, error) {
 			return nil, err
 		}
 		var portable []byte
-		if h.Format == handoffFormat {
+		if h.Format != legacyHandoffFormat {
 			portable = raw
 		}
 		trial, err := readReview(file, portable)
 		if err != nil {
 			return nil, fmt.Errorf("trial %q unavailable or invalid: %w", id, err)
+		}
+		if (trial.Result.Conditions != nil) != (h.Format == handoffFormat) {
+			return nil, fmt.Errorf("trial %q: review conditions do not match handoff format", id)
 		}
 		trials[id] = trial
 	}
@@ -149,11 +159,13 @@ func loadHandoff(path string, h *handoff) (sqlreview.Trials, error) {
 	if h.Status != trials.Status() {
 		return nil, fmt.Errorf("handoff verdict differs from verified trials")
 	}
+	h.digest = evidence.DigestBytes(data)
 	return trials, nil
 }
 
 func reportHandoff(args []string) error {
-	assess := (len(args) == 3 || len(args) == 6 && args[3] == "--control") && args[1] == "--assess"
+	assess := len(args) >= 3 && args[1] == "--assess" &&
+		(len(args) == 3 || len(args) == 4 && args[3] == "--json" || len(args) == 6 && args[3] == "--control")
 	if !(len(args) == 1 || len(args) == 2 && args[1] == "--input" || len(args) == 3 && args[1] == "--compare" || assess) {
 		return fmt.Errorf("usage: %s", handoffUsage)
 	}
@@ -164,12 +176,12 @@ func reportHandoff(args []string) error {
 	}
 	if h.Format == legacyHandoffFormat {
 		if assess && len(args) == 6 {
-			return fmt.Errorf("negative control comparison requires two portable v2 handoffs")
+			return fmt.Errorf("negative control comparison requires two portable v3 handoffs")
 		}
 		fmt.Fprintln(os.Stderr, "Legacy v1 handoff may contain local paths and logs. Inspect before sharing.")
 	}
 	if assess {
-		return assessHandoff(trials, h.Batch, args[2], args[3:])
+		return assessHandoff(trials, h, args[2], args[3:])
 	}
 	p, err := trials.Verify(h.Batch)
 	if err != nil {
