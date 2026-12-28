@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.2.7] - 2026-12-27
+## [0.2.7] - Unreleased
 
 ### Added
 
@@ -27,7 +27,16 @@
   index bundles and original record replay. Archive integrity and the recorded
   experiment or release decision are reported separately.
 - Added versioned study preflight, execution, replay and portable bundles.
-  The existing A/B v3 commands keep their original protocol.
+- Added two [saved backfills](examples/review/regions/README.md) with
+  different expectations for a manual value. Reassess the original run
+  without PostgreSQL or check the same SQL in psql. A probe or workload
+  failure is inconclusive, even if an assertion also failed.
+- Inspect execution of a single node in a saved JSON plan with
+  `report query --explain`. The [Parallel Append example](research/review-bench/OBSERVATIONS.md)
+  shows why a worker assignment can be unknowable.
+- Track the review of a migration separately from the starter runs of
+  the two participants. Neither a starter run nor a local rehearsal is
+  evidence of an independent review.
 - Added remote release-record observations, offline replay of attached records
   and a read-only GitHub setup check. Use `make release-setup-owner` to
   check manual approval by a personal repository owner. Neither check
@@ -43,12 +52,15 @@
   reports outside the immutable run.
 - Pin CI and packaging to Go 1.26.12. Keep routine PR artifacts for three
   days without shortening the release evidence retention window.
-- Versioned benchmark study designs as v2 to align calibration noise, sample
-  planning, and analysis on the mean of complete AB/BA unit centers. Planning
-  enumerates finite-sample Student-t power with a calibration sigma upper bound
-  under an explicitly acknowledged independent-normal, common-variance model.
-  Existing v1 artifacts retain byte-preserving reading and verification but
-  are marked legacy planning-only; A/B v3 is unchanged.
+- Fixed a false regression when the second run is consistently slower
+  in both orders. [A/B v4](docs/benchmark-ab.md) bootstraps the median
+  of complete AB/BA log ratios. [Design v3](docs/benchmark-design.md)
+  and [study v2](docs/benchmark-study-execution.md) use the mean on the
+  same scale and a Student-t model. Verification keeps the original
+  arithmetic for A/B v3, designs v1 and v2, and studies v1.
+- Reject ambiguous decisions in saved results. A failed last runtime
+  stop cannot produce a passing A/B result. Benchmark bundles retain
+  the expected modes even when created under `umask 077`.
 - Added independent statistical reference values, reproducible coverage/power
   checks and order-effect counterexamples, and retained v1 bundle fixtures.
   This is local method evidence, not M2.1 Linux acceptance or study execution.
