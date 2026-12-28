@@ -200,11 +200,8 @@ func prepareRun(root string, catalog speccatalog.Catalog, designInput, baselineI
 		return preparedRun{}, err
 	}
 	defer os.RemoveAll(stage)
-	if err := os.Chmod(stage, 0o755); err != nil {
-		return preparedRun{}, err
-	}
 	for _, name := range []string{"inputs", "evidence", "qualification"} {
-		if _, err := pathguard.EnsureDirectory(stage, name, 0o755); err != nil {
+		if _, err := stageDirectory(stage, name); err != nil {
 			return preparedRun{}, err
 		}
 	}
@@ -286,6 +283,22 @@ func calibrationClosure(root string, preview Preview) (benchmarkaa.Protocol, []b
 	return protocol, series, refs, nil
 }
 
+// Only for descendants of this preparation's private staging directory.
+// The inventory requires 0755 even if the caller's umask is more restrictive.
+// Never change the permissions of the stage itself or the source catalog.
+func stageDirectory(root, relative string) (string, error) {
+	dir, err := pathguard.EnsureDirectory(root, relative, artifactbundle.DirectoryMode)
+	if err != nil {
+		return "", err
+	}
+	for path := relative; path != "."; path = filepath.Dir(path) {
+		if err := os.Chmod(filepath.Join(root, path), artifactbundle.DirectoryMode); err != nil {
+			return "", err
+		}
+	}
+	return dir, nil
+}
+
 func snapshotInputs(root, destination string, plans ...benchmarkplan.Plan) error {
 	seen := map[string]string{}
 	for _, plan := range plans {
@@ -327,7 +340,7 @@ func snapshotInputs(root, destination string, plans ...benchmarkplan.Plan) error
 				}
 				continue
 			}
-			parent, err := pathguard.EnsureDirectory(destination, filepath.Dir(filepath.FromSlash(input.relative)), 0o755)
+			parent, err := stageDirectory(destination, filepath.Dir(filepath.FromSlash(input.relative)))
 			if err != nil {
 				return err
 			}
