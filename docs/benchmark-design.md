@@ -104,8 +104,9 @@ and both ordered directed endpoints back to report the geometric change in
 percent. SD and SE stay in log points. Calibration and analysis treat SD at
 or below `16 * 2^-52 * max(100, abs(mean_log_points))` as zero, so rounding
 residue from cancelling multipliers cannot establish measurable variance.
-Calibration then requires a positive declared floor; the study itself rejects
-zero observed SD and non-finite or unrepresentable intervals.
+Calibration then requires a positive declared floor. Planning sigma must
+exceed the same resolution evaluated at the target effect. The study
+itself rejects zero observed SD and non-finite or unrepresentable intervals.
 The offline analysis kernel does not execute a study or issue a
 runtime decision. See [NIST's mean confidence limits](https://www.itl.nist.gov/div898/handbook/eda/section3/eda352.htm).
 
@@ -145,6 +146,8 @@ requested study power is an unconditional guarantee of achieved power.
 The power assertion is conditional on the model and the true study sigma
 being no larger than planning sigma. A positive declared floor may increase
 the scale, but is not a measured property. Zero SD with zero floor is rejected.
+Power is for the ideal t test. It does not account for a realized sample
+failing the resolution check, missing trials or an unqualified host.
 
 `noncentral-t-log-ratio-unit-mean-enumeration/v3` enumerates every integer n from 5 to 50
 and selects the first supported candidate meeting the power target. It records

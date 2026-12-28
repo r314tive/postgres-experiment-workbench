@@ -222,12 +222,42 @@ func analyzePaired(units []CounterbalanceUnit, options PairedOptions, method str
 
 	if method == PairedBootstrapMethod {
 		threshold := *options.RegressionThresholdPct
-		analysis.MedianEffectPct = benchmarkeffect.SnapBoundary(analysis.MedianEffectPct, threshold)
-		analysis.CILowPct = benchmarkeffect.SnapBoundary(analysis.CILowPct, threshold)
-		analysis.CIHighPct = benchmarkeffect.SnapBoundary(analysis.CIHighPct, threshold)
+		adverse, favorable := pairedLogBounds(threshold, options.Direction)
+		// Compare before expm1 loses the remaining ratio near total loss.
+		// Snap the displayed percent only for a tie on the log scale.
+		snap := func(points float64, pct *float64) float64 {
+			bound := favorable
+			if points < 0 {
+				bound = -adverse
+			}
+			v := benchmarkeffect.SnapBoundary(points, bound)
+			if v != 0 && math.Abs(v) == bound {
+				*pct = math.Copysign(threshold, v)
+			}
+			return v
+		}
+		snap(computed.medianPoints, &analysis.MedianEffectPct)
+		low := snap(computed.lowPoints, &analysis.CILowPct)
+		high := snap(computed.highPoints, &analysis.CIHighPct)
+		analysis.Status, analysis.Decision, analysis.Reasons = decideBetween(low, high, adverse, favorable)
+	} else {
+		analysis.Status, analysis.Decision, analysis.Reasons = DecideInterval(analysis.CILowPct, analysis.CIHighPct, *options.RegressionThresholdPct)
 	}
-	analysis.Status, analysis.Decision, analysis.Reasons = DecideInterval(analysis.CILowPct, analysis.CIHighPct, *options.RegressionThresholdPct)
 	return finishPaired(analysis)
+}
+
+// A symmetric percent band becomes asymmetric in directed log points.
+// For a reduction of 100% or more no positive ratio can cross that side.
+func pairedLogBounds(threshold float64, direction string) (float64, float64) {
+	gain := 100 * math.Log1p(threshold/100)
+	loss := math.Inf(1)
+	if threshold < 100 {
+		loss, _ = benchmarkeffect.RegressionPoints(threshold, "higher")
+	}
+	if direction == "lower" {
+		return -gain, loss
+	}
+	return -loss, gain
 }
 
 // AnalyzePairedDiagnostics computes the paired population and confidence
@@ -265,14 +295,15 @@ func AnalyzePairedDiagnostics(units []CounterbalanceUnit, options PairedDiagnost
 }
 
 type pairedComputation struct {
-	UnitsN          int
-	BlocksN         int
-	UnitEffects     []PairedUnitEffect
-	MedianEffectPct *float64
-	CILowPct        *float64
-	CIHighPct       *float64
-	Status          string
-	Reasons         []string
+	medianPoints, lowPoints, highPoints float64
+	UnitsN                              int
+	BlocksN                             int
+	UnitEffects                         []PairedUnitEffect
+	MedianEffectPct                     *float64
+	CILowPct                            *float64
+	CIHighPct                           *float64
+	Status                              string
+	Reasons                             []string
 }
 
 func analyzePairedCore(units []CounterbalanceUnit, options PairedDiagnosticOptions, method string) pairedComputation {
@@ -359,6 +390,10 @@ func analyzePairedCore(units []CounterbalanceUnit, options PairedDiagnosticOptio
 		return computed
 	}
 	if method == PairedBootstrapMethod {
+		computed.medianPoints, computed.lowPoints, computed.highPoints = 100*median, 100*low, 100*high
+		if options.Direction == "lower" {
+			computed.medianPoints, computed.lowPoints, computed.highPoints = -100*median, -100*high, -100*low
+		}
 		median, err = benchmarkeffect.Percent(median, options.Direction)
 		if err != nil {
 			computed.Reasons = append(computed.Reasons, "paired effect median: "+err.Error())

@@ -227,6 +227,18 @@ func TestLogPlanningDispatchAndRederivation(t *testing.T) {
 	}
 }
 
+func TestPlanningRejectsUnmeasurableSigma(t *testing.T) {
+	o := independentDesignOptions(.95, .8, 1e-14)
+	o.MinimumNoiseScalePct = 1e-14
+	o.PracticalRegressionThresholdPct = 0
+	for _, direction := range []string{"higher", "lower"} {
+		p, err := deriveStudySampleSize(DesignSchemaVersionV3, direction, 0, 5, o)
+		if err == nil {
+			t.Errorf("%s: selected %d units at a sigma that analysis treats as zero", direction, p.FixedUnits)
+		}
+	}
+}
+
 func TestLogPlanningRejectsUnrepresentableTargets(t *testing.T) {
 	for _, bad := range []float64{100, 101, math.MaxFloat64, math.SmallestNonzeroFloat64} {
 		o := independentDesignOptions(.95, .8, bad)

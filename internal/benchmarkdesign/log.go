@@ -184,11 +184,15 @@ func deriveLogEstimate(units []LogNoiseUnit, direction string) (LogNoiseEstimate
 	// A fixed geometric effect can still produce a few ulps of spread when
 	// opposing position multipliers cancel. Use one resolution rule: calibration
 	// needs a declared positive floor; observed study variance cannot be imputed.
-	const machineEpsilon = 0x1p-52
-	if sd <= 16*machineEpsilon*math.Max(100, math.Abs(mean)) {
+	if sd <= logResolution(mean) {
 		sd = 0
 	}
 	return LogNoiseEstimate{UnitDefinition: UnitDefinition, CenterMethod: UnitCenterMethodV3, UnitsN: len(units), MeanLogPoints: mean, SampleStddevLogPoints: sd}, nil
+}
+
+func logResolution(mean float64) float64 {
+	const machineEpsilon = 0x1p-52
+	return 16 * machineEpsilon * math.Max(100, math.Abs(mean))
 }
 
 // SigmaPlanV3 records the conversion of the declared percentages to the
@@ -280,12 +284,16 @@ func logPlan(sd float64, m int, quantile, upper float64, o Options, direction st
 	if err != nil {
 		return nil, err
 	}
+	sigma := math.Max(upper, floor)
+	if sigma > 0 && sigma <= logResolution(mde) {
+		return nil, fmt.Errorf("planning noise does not exceed the study resolution at the target effect")
+	}
 	return &SigmaPlanV3{
 		Method: sigmaMethodV3, CalibrationUnits: m, DegreesOfFreedom: m - 1,
 		SampleStddevLogPoints: sd, UpperBoundCoverage: SigmaBoundCoverageV2,
 		ChiSquareLowerQuantile: quantile, UpperBoundLogPoints: upper,
 		MinimumNoiseScalePct: o.MinimumNoiseScalePct, MinimumNoiseScaleLogPoints: floor,
-		PlanningSigmaLogPoints: math.Max(upper, floor), MinimumDetectableRegressionLogPoints: mde,
+		PlanningSigmaLogPoints: sigma, MinimumDetectableRegressionLogPoints: mde,
 		PracticalRegressionThresholdLogPoints: threshold, BoundarySeparationLogPoints: mde - threshold,
 	}, nil
 }

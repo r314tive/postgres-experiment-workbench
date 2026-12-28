@@ -95,6 +95,11 @@ func RegressionPoints(pct float64, direction string) (float64, error) {
 		if pct >= 100 {
 			return 0, fmt.Errorf("higher-is-better regression must be below 100 percent")
 		}
+		// Near total loss, dividing first discards significant bits of
+		// the remaining ratio. Subtraction is exact on [50, 100).
+		if pct >= 50 {
+			return -100 * math.Log((100-pct)/100), nil
+		}
 		return -100 * math.Log1p(-pct/100), nil
 	case "lower":
 		return 100 * math.Log1p(pct/100), nil

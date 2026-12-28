@@ -118,6 +118,23 @@ func TestPairedThresholdWithPositionMultiplier(t *testing.T) {
 	}
 }
 
+func TestPairedNearTotalLoss(t *testing.T) {
+	// Eight representable steps in percent can span an order of magnitude
+	// in B/A. A 1e-16 ratio is below the roughly 1e-15 minimum.
+	o := validPairedOptions("higher")
+	*o.RegressionThresholdPct = 99.9999999999999
+	for _, tc := range []struct {
+		ratio float64
+		want  string
+	}{{1e-16, "regressed"}, {1e-14, "equivalent-within-threshold"}} {
+		block := PairedBlock{true, 1, tc.ratio}
+		got := AnalyzePaired(repeatedPairedUnits(5, block, block), o)
+		if got.Decision != tc.want {
+			t.Errorf("B/A=%g: got %s, want %s", tc.ratio, got.Decision, tc.want)
+		}
+	}
+}
+
 func TestLegacyAnalysisRejectsNullLogContrast(t *testing.T) {
 	a := ReplayPairedV3(repeatedPairedUnits(5, PairedBlock{true, 100, 120}, PairedBlock{true, 120, 100}), validPairedOptions("lower"))
 	data, err := json.Marshal(a)

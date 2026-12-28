@@ -133,7 +133,10 @@ flags, and other runtime dependencies are not captured or attested. Execution
 uses the original installation so its adjacent layout remains available. The
 runner revalidates the original seven bytes before and after every arm, removes
 duplicate ambient bindir entries, and stops the owned runtime using that arm's
-`pg_ctl` before switching. Version output never becomes provenance: both
+`pg_ctl` before switching. An error on the very last stop or identity check
+can leave two complete series but no terminal A/B result. Keep the error:
+the series alone do not prove the schedule completed.
+Version output never becomes provenance: both
 `source_commit` and `build_provenance` remain `unattested`.
 
 Selecting a bindir authorizes the runner to execute all seven selected local
@@ -245,10 +248,16 @@ and take the median of their `z` values. Compute the two equal-tail percentiles
 of these medians. Medians and percentile interpolation use type 7 on the log
 scale. Transform the original median and each endpoint with `100 * expm1(z)`
 for `higher`, or `-100 * expm1(z)` for `lower`, reversing the endpoints in
-the latter case. The result retains exact zero estimates. To avoid a false
-boundary crossing from a floating-point round trip, nonzero percentages
-within eight representable steps (measured toward zero at the positive
-threshold) of either nonzero threshold boundary are set to that boundary.
+the latter case. The result retains exact zero estimates.
+
+Compare on the log scale before converting to percent. Near 100% loss,
+very different remaining ratios can round to the same percent. With
+`s = 1` for higher and `s = -1` for lower, map each percent boundary
+`p = ±T` to `s * 100 * log(1 + s*p/100)` and compare it with `s * 100 * z`.
+A boundary requiring a nonpositive ratio is unreachable. Treat a difference
+of at most eight floating-point steps toward zero at a nonzero boundary
+as equality; report that exact boundary in percent. This rule uses the
+recorded floating-point values, not the original decimal strings.
 
 The confidence level is **nominal**. Resampling assumes independent,
 identically distributed units; the fixed schedule does not ensure this.
@@ -300,7 +309,9 @@ A performance verdict is possible only when all of these conditions hold:
 1. Protocol and run artifacts independently verify and their digests bind.
 2. The exact predeclared block order was executed without substituted or
    overlapping series populations.
-3. At least `min_valid_units` complete AB/BA units are eligible.
+3. Both plans agree on the minimum valid trial count. At least
+   `min_valid_units = max(5, ceil(min_valid_trials / 2))` complete AB/BA
+   units are eligible.
 4. Every series is measurement-class, passed, mutually comparable, and uses the
    declared runtime, comparison key, metric direction, and allowed subject
    difference.
@@ -310,8 +321,8 @@ A performance verdict is possible only when all of these conditions hold:
 6. The paired analysis is recomputed from referenced series rather than trusted
    from stored summary fields.
 7. Every trial's narrow effective `pg_settings` evidence independently
-   re-parses, remains stable within its arm, and has no pending restart. The
-   both subjects prove one cross-arm server version; `pg_config` also proves a
+   re-parses, remains stable within its arm, and has no pending restart.
+   Both subjects prove one cross-arm server version; `pg_config` also proves a
    value-and-unit difference, while `native_toolchain` instead proves
    role-bound seven-file executable bytes with matching observed versions for
    all seven tools.

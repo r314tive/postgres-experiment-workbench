@@ -178,14 +178,18 @@ func Compare(root string, baselineInput string, candidateInput string, options O
 // The independent-series path never calls it; the counterbalanced paired path
 // may call it only after its execution and qualification gates pass.
 func DecideInterval(low, high, threshold float64) (status, decision string, reasons []string) {
+	return decideBetween(low, high, -threshold, threshold)
+}
+
+func decideBetween(low, high, adverse, favorable float64) (status, decision string, reasons []string) {
 	switch {
-	case high < -threshold:
+	case high < adverse:
 		return "failed", "regressed", nil
-	case low >= -threshold:
+	case low >= adverse:
 		switch {
 		case low > 0:
 			return "passed", "improved", nil
-		case high <= threshold:
+		case high <= favorable:
 			return "passed", "equivalent-within-threshold", nil
 		default:
 			return "passed", "no-regression", nil
