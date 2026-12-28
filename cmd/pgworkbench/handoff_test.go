@@ -18,6 +18,53 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/sqlreview"
 )
 
+func TestRegionsHandoffExample(t *testing.T) {
+	const root = "../../examples/review/regions/"
+	const submitted = root + "submitted/handoff.json"
+	const corrected = root + "corrected/handoff.json"
+	// Reading the recorded rows needs neither PostgreSQL nor the original pack.
+	for _, tc := range []struct{ file, value, tag string }{
+		{submitted, "101/7=5,102/2=5,102/7=7", "UPDATE 2"},
+		{corrected, "101/7=88,102/2=5,102/7=7", "UPDATE 1"},
+	} {
+		trials, err := loadHandoff(tc.file, &handoff{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := trials["assigned"].Result
+		if trials.Status() != "passed" || len(r.Actual) != 3 || r.Actual[0] != "101/7=88,102/2=5,102/7=-" ||
+			r.Actual[1] != tc.value || r.Actual[2] != tc.value || r.CommandTags["Apply"] != tc.tag || r.CommandTags["Retry"] != "UPDATE 0" {
+			t.Fatalf("unexpected observations in %s: %v, %v", tc.file, r.Actual, r.CommandTags)
+		}
+	}
+	if runtime.GOOS != "darwin" {
+		return // Only macOS can resolve the file-backed plans.
+	}
+	assess := func(plan string, want string, changes int) assessmentSummary {
+		t.Helper()
+		out, err := studyCLICapture(t, func() error {
+			return reportHandoff([]string{submitted, "--assess", root + "submitted/" + plan, "--json"})
+		})
+		var got assessmentSummary
+		if (err == nil) != (want == "match") || json.Unmarshal([]byte(out), &got) != nil ||
+			got.RecordedVerdict != "passed" || got.Decision != want || got.DifferingFields == nil || *got.DifferingFields != changes {
+			t.Fatalf("%s: %s (%v)", plan, out, err)
+		}
+		return got
+	}
+	a, b := assess("author.json", "match", 0), assess("reviewer.json", "contradicted", 3)
+	if a.HandoffDigest != b.HandoffDigest || a.LocalPlanDigest == b.LocalPlanDigest {
+		t.Fatal("only the local expectations should differ")
+	}
+	out, err := studyCLICapture(t, func() error {
+		return reportHandoff([]string{corrected, "--assess", root + "corrected/reviewer.json",
+			"--control", submitted, root + "submitted/reviewer.json"})
+	})
+	if err != nil || !strings.Contains(out, "Negative control: distinguished") {
+		t.Fatalf("%s: %v", out, err)
+	}
+}
+
 func TestAssessmentSummaryKeepsRecordedFailureSeparate(t *testing.T) {
 	a := sqlreview.Assessment{Changed: true}
 	s := summarizeAssessment("failed", a, true)

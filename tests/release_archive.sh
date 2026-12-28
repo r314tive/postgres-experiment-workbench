@@ -54,6 +54,14 @@ test -f "$ROOT/cmd/pgworkbench/main.go"
 test -f "$ROOT/internal/scenariopack/pack.go"
 test -f "$ROOT/Makefile"
 test -f "$ROOT/examples/review/handoff.json"
+for variant in submitted corrected; do
+  for file in handoff.json reviewer.json backfill.sql; do
+    test -s "$ROOT/examples/review/regions/$variant/$file"
+  done
+  "$BIN" report review --handoff "$ROOT/examples/review/regions/$variant/handoff.json" >/dev/null
+done
+test -s "$ROOT/examples/review/regions/submitted/author.json"
+test -s "$ROOT/examples/review/regions/compare.sql"
 for migration in backfill credit delete fill purge retention; do
   test -s "$ROOT/examples/review/migrations/$migration.sql"
 done

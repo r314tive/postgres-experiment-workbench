@@ -135,6 +135,10 @@ or a switch between a file and inline SQL. Either breaks a match.
 
 ### Can the test catch a mistake?
 
+Try the [three-row backfill](../examples/review/regions/README.md) with
+two saved handoffs and a separate psql check. One update replaces a manual
+value, the other leaves it alone.
+
 Suppose I accidentally assign Ada's label to Lin and Lin's to Ada. A check
 that sorts the labels without their IDs still gets the right answer. What
 would convince you that your check catches this mistake?
