@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import json
 import subprocess
@@ -72,6 +73,43 @@ class Replay(unittest.TestCase):
         arm = score(self.data)["arms"]["manual"]
         self.assertIsNone(arm["precision"])
         self.assertEqual(arm["empty"], 1)
+
+    def test_one_snapshot_is_one_series(self):
+        extra = copy.deepcopy(self.case)
+        extra["series"] = "renamed-delete"
+        self.data["cases"].append(extra)
+        with self.assertRaisesRegex(ValueError, "duplicate snapshot"):
+            score(self.data)
+
+        # Finding IDs are local to the series. Two different inputs may
+        # both have a "boundary" issue.
+        extra["snapshot"] = hashlib.sha256(b"fixture-2").hexdigest()
+        for run in extra["runs"].values():
+            run["snapshot"] = extra["snapshot"]
+        report = score(self.data)
+        self.assertEqual(report["series"], 2)
+        self.assertEqual(report["arms"]["second"]["unique"], 2)
+
+    def test_active_minutes_budget(self):
+        self.case["runs"]["manual"]["minutes"] = 60
+        self.assertEqual(score(self.data)["arms"]["manual"]["minutes"], 60)
+        self.case["runs"]["manual"]["minutes"] = 61
+        with self.assertRaises(ValueError):
+            score(self.data)
+
+    def test_seal_time_is_a_real_instant_before_cutoff(self):
+        run = self.case["runs"]["manual"]
+        # Offset and UTC spellings of the same instant are a tie.
+        for bad in ("2026-01-02T03:00:00+03:00", "2026-01-01T10:00:00+00:60",
+                    "2026-01-01T10:00:00+03:00:01", "2026-01-01T10:00:00",
+                    "2026-01-01T10:00:00.1234567Z", "2026-01-01T10:00:00-00:00"):
+            run["sealed"] = bad
+            with self.subTest(value=bad), self.assertRaises(ValueError):
+                score(self.data)
+        run["sealed"] = "2026-01-02T02:59:59.999999+03:00"
+        self.assertEqual(score(self.data)["series"], 1)
+        run["sealed"] = "2026-01-01T23:59:59.1Z"
+        self.assertEqual(score(self.data)["series"], 1)
 
     def test_same_question_without_an_independent_reproducer(self):
         self.case["runs"]["manual"]["findings"].append("null")

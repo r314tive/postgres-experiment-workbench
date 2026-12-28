@@ -34,6 +34,7 @@ def score(data):
     counts = {a: dict(tp=0, fp=0, unresolved=0, unique=0, changed=0,
                       minutes=0, empty=0, excluded=0, prior_unknown=0) for a in arms}
     seen = set()
+    snapshots = set()
     for case in data["cases"]:
         fields(case, "series", "cutoff", "snapshot", "runs", "labels")
         fields(case["runs"], *arms)
@@ -44,6 +45,8 @@ def score(data):
         cutoff = instant(case["cutoff"])
         require(isinstance(case["snapshot"], str) and re.fullmatch("[0-9a-f]{64}", case["snapshot"]),
                 "expected snapshot SHA-256")
+        require(case["snapshot"] not in snapshots, "duplicate snapshot")
+        snapshots.add(case["snapshot"])
         owners = defaultdict(list)
         readers = set()
         for arm, run in case["runs"].items():
@@ -54,8 +57,8 @@ def score(data):
             if run["snapshot"] != case["snapshot"] or instant(run["sealed"]) >= cutoff:
                 raise ValueError("mismatched or contaminated run")
             c = counts[arm]
-            if type(run["minutes"]) is not int or run["minutes"] < 0:
-                raise ValueError("invalid cost")
+            require(type(run["minutes"]) is int and 0 <= run["minutes"] <= 60,
+                    "expected 0 to 60 active minutes per arm")
             c["minutes"] += run["minutes"]
             ids = run["findings"]
             require(isinstance(ids, list) and

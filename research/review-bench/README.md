@@ -36,6 +36,9 @@ The JSON is an invented scorer test. Neither file measures reviewer quality.
    discussion, tool versions, model settings and reference index under one
    manifest digest. Record the first withheld reply as cutoff. If an arm saw
    later context, move the whole comparison to observational history.
+   Use timestamps with seconds, at most six fractional digits and a known
+   UTC offset, e.g. `2026-01-02T03:00:00+03:00` or `2026-01-02T00:00:00Z`.
+   A submission at the cutoff is too late.
 2. Compare independent human, automated reviewer, campaign without and with
    prior automated findings. The last is an assisted workflow, not evidence
    of independent discovery. Compare proposal critiques separately. Rotate
@@ -50,7 +53,10 @@ The JSON is an invented scorer test. Neither file measures reviewer quality.
 4. Use example.json as the scoring contract. Give each independent arm a
    distinct reader per series. Use the lowercase SHA-256 of the frozen
    manifest for every snapshot (in the toy example, hash the nine bytes
-   `fixture-1`). Only explicit `prior: false` enters scoring. Use `null` if
+   `fixture-1`). A second series name cannot make the same snapshot an
+   independent replicate. The scorer rejects repeated digests and more than
+   60 active minutes per arm. Check elapsed time and compute spend separately.
+   Only explicit `prior: false` enters scoring. Use `null` if
    unknown; `prior_unknown` is part of `excluded`. Unique means confirmed in
    exactly one supplied arm, not novel in the literature. Use one ID per
    mechanism and the same verdict for all matching reports. If the second

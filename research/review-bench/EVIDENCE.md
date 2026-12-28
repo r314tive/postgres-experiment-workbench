@@ -125,8 +125,10 @@ hashes and budget. Verify its referenced inputs separately; the checker
 does not follow nested manifests. Give the same input to two different
 readers. Record nonnegative integer seconds even for explicit abstentions
 (`result: null`). A missing run is not an abstention. Both submissions must
-be sealed before the first withheld reply. Move contaminated cases to a
-separate archive. The report retains paired decisions and per-arm stage
+be sealed before the first withheld reply. Use the same timestamp format
+as in the [discovery protocol](README.md#prospective-protocol).
+Move contaminated cases to a separate archive. The report retains paired
+decisions and per-arm stage
 costs; a difference between two readers alone does not isolate a tool effect.
 The checker does not enforce equal budgets or score correct decisions:
 `null` records abstention, and `unresolved` concerns the contribution,

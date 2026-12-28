@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import re
 from datetime import datetime
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
@@ -36,9 +37,13 @@ def label(value):
 
 def instant(value):
     label(value)
-    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    require(dt.tzinfo is not None, "timezone required")
-    return dt
+    # fromisoformat accepts offsets such as +00:60 and normalizes them.
+    # A seal may cross the cutoff if an offset is silently repaired.
+    require(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+                         r"(?:\.[0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])", value)
+            and not value.endswith("-00:00"), "timestamp with a known UTC offset required")
+    fmt = "%Y-%m-%dT%H:%M:%S" + (".%f" if "." in value else "") + "%z"
+    return datetime.strptime(value, fmt)
 
 
 def digest(blob):
