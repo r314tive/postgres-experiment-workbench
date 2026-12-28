@@ -19,19 +19,27 @@ func validNumber(raw any, fractional bool) bool {
 
 // Inspect the raw EXPLAIN tree, not the derived presentation. PostgreSQL may
 // add other fields across majors; these counters are requested by the probe.
-func validatePlan(plan json.RawMessage, workMemKB int) error {
+func decodePlan(plan json.RawMessage) (map[string]any, error) {
 	var entries []map[string]any
 	decoder := json.NewDecoder(bytes.NewReader(plan))
 	decoder.UseNumber()
 	if err := decoder.Decode(&entries); err != nil || len(entries) != 1 || !json.Valid(plan) {
-		return fmt.Errorf("expected a single EXPLAIN plan")
+		return nil, fmt.Errorf("expected a single EXPLAIN plan")
 	}
-	if !validNumber(entries[0]["Execution Time"], true) {
+	return entries[0], nil
+}
+
+func validatePlan(plan json.RawMessage, workMemKB int) error {
+	entry, err := decodePlan(plan)
+	if err != nil {
+		return err
+	}
+	if !validNumber(entry["Execution Time"], true) {
 		return fmt.Errorf("missing execution time")
 	}
 	// SETTINGS omits default values. When PostgreSQL records work_mem, it
 	// must refer to this variant, including after offline transport.
-	if raw, found := entries[0]["Settings"]; found {
+	if raw, found := entry["Settings"]; found {
 		settings, ok := raw.(map[string]any)
 		if !ok {
 			return fmt.Errorf("invalid plan settings")
@@ -43,7 +51,7 @@ func validatePlan(plan json.RawMessage, workMemKB int) error {
 			}
 		}
 	}
-	return validateNode(entries[0]["Plan"], 0)
+	return validateNode(entry["Plan"], 0)
 }
 
 func validateNode(raw any, depth int) error {

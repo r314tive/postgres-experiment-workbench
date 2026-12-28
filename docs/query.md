@@ -81,6 +81,98 @@ first plan and marks the check failed. SQL errors identify the setting and
 stage when available. Replaying a verified archive regenerates the comparison from EXPLAIN,
 including for earlier query archives. No server or network is needed.
 
+## Did a worker execute this node?
+
+An expected row can come from the leader even when the plan calls for
+parallel workers. If you already have the JSON output of a single
+`EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON)`, inspect the node in that
+execution. For example, if the root is Gather and its first child is the
+scan in question:
+
+    pgworkbench report query --explain plan.json --node 1.1
+
+The root is `1`. Each subsequent number selects a child of `Plans`,
+starting at 1. A path is local to one plan. Swap the arms of a
+`UNION ALL` under a `LIMIT` and the first scan can still run once on
+the same table with the same alias, but for `k > 120` instead of `k <= 8`.
+Check which branch you are reading:
+
+    pgworkbench report query --explain plan.json --node 1.1 --show-conditions
+
+This prints the selected node's alias and any `Index Cond`, `Recheck Cond`,
+`Hash Cond`, `Merge Cond`, `Join Filter`, `Filter`, `One-Time Filter` or
+`TID Cond`. Add `--json` last for structured output. These expressions
+can contain private values, so the default report omits them. Other
+nodes may also restrict rows. Even matching conditions don't identify
+a branch uniquely or prove that PostgreSQL evaluated an expression.
+
+- **Executed** refers to loops, not rows. An empty scan can still run.
+- **Worker executed this node: yes** usually comes from a positive loop
+  count in that node's worker detail. The report labels the inference
+  below separately. A worker launched elsewhere does not count.
+- **No** requires evidence such as zero loops at the node, or a single
+  execution of its enclosing Gather with no workers launched.
+- **Unknown** means the available counters and plan structure don't settle
+  the question. Aggregate loops alone don't identify the executor. A
+  launch count after a rescan need not describe the earlier scans. A shared
+  SubPlan can appear under just one of its callers, so the report does
+  not use that caller's launch count to rule out worker participation.
+
+One case doesn't need a per-worker counter. A root `Gather` with
+`Single Copy: true` runs its input in the leader only if no worker launches.
+If it ran once, planned and launched one worker, and its direct, non-parallel-aware
+`Seq Scan` ran once, the worker ran the scan. The report can infer this
+even with `"Workers": []`. That same empty array can appear when no worker
+launched. Check the launch count, not the array alone.
+
+There are two more ways to rule out a worker for an ordinary scan in a
+complete, top-level PostgreSQL plan. In both, the Gather ran once:
+
+- Under a parallel Append, the parent can report both leader and worker
+  loops while a child shows `"Workers": []`. The detail on the parent
+  establishes that PostgreSQL printed worker loops. The empty list on the
+  scan then rules out worker execution there. An absent list is not an
+  empty list. With I/O reporting, an unused slot can contain just a
+  `Worker Number`; that alone is not evidence of execution.
+- A nested loop can take its outer input from Gather and rescan its inner
+  relation in the leader. A scan outside all Gather branches does not
+  inherit the workers of its sibling. The report checks for explicit
+  worker loops below the separate Gather before using this rule.
+
+These inferences require the original, unabridged JSON. They do not cross
+an InitPlan or SubPlan edge. An empty list without verbose counters, or
+a plan without a visible Gather, is insufficient: PostgreSQL can hide
+both the top Gather and worker detail. A worker can also initialize a
+scan without executing it. No execution does not imply no buffer access.
+
+For example, the same non-verbose plan can show two workers launched,
+one loop over a particular table under Parallel Append, and an empty
+worker list on that scan. In two runs of the same query, a worker read
+all 320 rows of that table in one run and the leader read all 320 in the
+other. The complete JSON was byte-for-byte identical. The correct answer
+for that scan from either file alone is `unknown`.
+
+For example, a single pass through `Gather` directly over a sequential
+scan can show two scan loops but no per-worker detail. If the leader
+could scan only once, at least one loop came from a worker. That argument
+depends on the plan shape: a nested loop can rescan its inner child.
+The report leaves attribution open in both cases. Adding `VERBOSE` to
+a later run gives a new observation, not details of the earlier run.
+
+Use the complete JSON from PostgreSQL 14 or newer. The reader rejects
+duplicate keys, including repeated `Workers` groups in some older plans.
+The command reads a regular file up to 8 MiB. It never connects to
+PostgreSQL. The digest identifies the bytes, not their origin. This is
+an observation from a supplied plan, not a verified archive or a test of
+which process returned a particular row. The built-in scalar check still
+disables parallelism and records its plan in a separate execution.
+
+Append `--json` for the node path, counters and explanation. A successful
+command means the report was produced; check `worker` for `yes`, `no` or
+`unknown`. Invalid paths and contradictory counters on the selected node
+are errors. Missing or inconsistent supporting evidence in another node
+can leave the result unknown.
+
 ## Results and failures
 
 The command prints its private directory under `generated/query.*`. It
