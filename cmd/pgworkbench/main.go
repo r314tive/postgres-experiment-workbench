@@ -3181,7 +3181,7 @@ func runBenchmark(root string, catalog speccatalog.Catalog, args []string) error
 				return renderErr
 			}
 		} else if result.RunID != "" {
-			if renderErr := benchmarkab.Render(os.Stdout, result); renderErr != nil {
+			if renderErr := benchmarkab.RenderReport(os.Stdout, result); renderErr != nil {
 				return renderErr
 			}
 		}
@@ -3204,7 +3204,7 @@ func runBenchmark(root string, catalog speccatalog.Catalog, args []string) error
 		if jsonOutput {
 			return benchmarkab.RenderJSON(os.Stdout, result)
 		}
-		return benchmarkab.Render(os.Stdout, result)
+		return benchmarkab.RenderReport(os.Stdout, result)
 	case "ab-verify":
 		jsonOutput, requireBundle, inputs, err := parseBenchmarkVerifyArgs(args[1:])
 		if err != nil {

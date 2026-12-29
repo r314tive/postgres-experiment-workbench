@@ -302,6 +302,28 @@ latency estimate is −1.67% (a regression at a 1% threshold). The v4 estimate
 is zero. Obtain new evidence under v4 instead of relabeling historical runs.
 The decision-free A/A v1 diagnostics keep their original block calculation.
 
+## When the median and average disagree
+
+A passing v4 median can coexist with higher average latency. Suppose each
+order has baseline latency 100. In 19 of 27 units B takes 98, while in
+eight it takes 118. The typical unit improves by 2%, but the arithmetic
+mean of trial latencies increases by 3.93%. These describe different
+properties of the same observations.
+
+For a passing v4 result, the text output of `ab-run` and `ab-show` also
+reports the signed change between the arithmetic means of the two arms.
+Each eligible unit contributes two trial values per arm. Each trial has
+equal weight, regardless of transaction count. Positive means better.
+An observed loss strictly larger than the declared threshold prints a
+warning. Inspect the distribution and the individual blocks before
+drawing conclusions about average cost or tail latency.
+
+This comparison is descriptive. It has no separate confidence interval
+and cannot establish a population regression. It does not calculate
+pooled transaction latency or p99. The stored decision, JSON, versioned
+summary and exit status are unchanged. Use `ab-verify` to validate a
+stored result before interpreting it.
+
 ## Fail-closed decision gate
 
 A performance verdict is possible only when all of these conditions hold:
