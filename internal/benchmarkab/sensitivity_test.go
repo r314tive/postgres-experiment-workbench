@@ -27,3 +27,24 @@ func TestSevenUnitSensitivity(t *testing.T) {
 	}
 	t.Log(out.String())
 }
+
+// The probability of resampling at least eight of the four adverse units
+// in fifteen draws is 0.0254503754, close to the lower percentile cutoff.
+func TestSensitivityAcrossBootstrapSeeds(t *testing.T) {
+	units := make([]benchmarkcompare.CounterbalanceUnit, 15)
+	for i := range units {
+		candidate := 102.
+		if i < 4 {
+			candidate = 96
+		}
+		b := benchmarkcompare.PairedBlock{Valid: true, Baseline: 100, Candidate: candidate}
+		units[i] = benchmarkcompare.CounterbalanceUnit{AB: b, BA: b}
+	}
+	threshold := 3.
+	for seed, want := range map[uint64]string{1: "inconclusive", 2: "improved"} {
+		a := benchmarkcompare.AnalyzePaired(units, benchmarkcompare.PairedOptions{Direction: "higher", RegressionThresholdPct: &threshold, MinUnits: 5, BootstrapResamples: 10000, ConfidenceLevel: .95, Seed: seed})
+		if a.Decision != want || !strings.Contains(a.MedianSensitivity(), "central ranks 4..12 of 15 at >=95% nominal coverage, inconclusive") {
+			t.Errorf("seed %d: %s, %s", seed, a.Decision, a.MedianSensitivity())
+		}
+	}
+}
