@@ -268,6 +268,23 @@ draws reduce simulation noise, not this coverage error. Identical units
 produce a point interval, which still enters the A/B decision rule; it does
 not establish zero population variance.
 
+For a terminal v4 pass or failure, the text output of `ab-run` and
+`ab-show` also checks how the classification changes with a central
+order-statistic interval for the population median. Sort the eligible
+unit contrasts in positive-is-better order. Use ranks `k` and `n-k+1`,
+where `k` is the largest one-based rank satisfying
+`2 P(Binomial(n, 1/2) < k) <= 1 - confidence`. This assumes independent,
+identically distributed units. Ties can make coverage conservative.
+At 95%, five units cannot give a bounded interval by this rule. With
+seven units the check includes both extremes. For example, effects of
+-4%, 1%, 2%, 3%, 4%, 5%, 6% and a 3% threshold give an inconclusive
+cross-check even when the bootstrap reports improvement.
+
+This diagnostic uses the same decision boundaries. It does not change
+the protocol, stored verdict, JSON or exit code. Above 4096 units it
+reports unavailable to bound exact integer work. It cannot detect
+confounding, and `ab-show` still reads an unverified assertion.
+
 Let `[low, high]` be the confidence interval and `T` the non-negative declared
 regression threshold. After every execution, identity, population,
 qualification, and analysis gate passes, the closed decisions are:
