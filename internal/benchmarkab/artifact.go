@@ -117,7 +117,7 @@ func Verify(root, input string) (VerifyResult, error) {
 		checkBlockFiles(&verification, dir, derivedBlocks)
 		checkBytes(&verification, filepath.Join(dir, "blocks.tsv"), blocksTSVBytes(derivedBlocks), "blocks.tsv")
 
-		analysis := analyzeBlocks(protocol, derivedBlocks)
+		analysis := analyzeBlocks(protocol, derivedBlocks, producerArch(baseline))
 		if !reflect.DeepEqual(analysis, result.Analysis) {
 			addIssue(&verification, "paired analysis does not match independent recomputation")
 		}

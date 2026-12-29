@@ -239,7 +239,7 @@ func buildResult(root, abDir string, protocol Protocol, before, after benchmarkq
 		return Result{}, err
 	}
 	blocks := DeriveBlocks(protocol, baseline, candidate)
-	analysis := analyzeBlocks(protocol, blocks)
+	analysis := analyzeBlocks(protocol, blocks, producerArch(baseline))
 	assessment := assessQualification(protocol, before, after, baseline, candidate)
 	effectiveSettings := assessEffectiveSettings(protocol, baseline, candidate)
 	status, decision, reasons := deriveTerminal(protocol, baseline, candidate, blocks, assessment, effectiveSettings, analysis)
@@ -347,12 +347,25 @@ func DeriveBlocks(protocol Protocol, baseline, candidate benchmarkrun.Series) []
 	return blocks
 }
 
-// Dispatch only from the verified protocol, never the claimed result.
-func analyzeBlocks(protocol Protocol, blocks []Block) benchmarkcompare.PairedAnalysis {
-	if protocol.SchemaVersion == ProtocolSchemaVersionV3 {
-		return benchmarkcompare.ReplayPairedV3(pairedUnits(blocks), pairedOptions(protocol))
+func producerArch(series benchmarkrun.Series) string {
+	if series.Environment == nil {
+		return ""
 	}
-	return benchmarkcompare.AnalyzePaired(pairedUnits(blocks), pairedOptions(protocol))
+	return series.Environment.RuntimeArch
+}
+
+// The protocol fixes the calculation. For old reports the series manifests
+// also fix the producer architecture; neither comes from the claimed result.
+func analyzeBlocks(protocol Protocol, blocks []Block, arch string) benchmarkcompare.PairedAnalysis {
+	units, opts := pairedUnits(blocks), pairedOptions(protocol)
+	switch protocol.SchedulerVersion {
+	case SchedulerVersionV3:
+		return benchmarkcompare.ReplayPairedV3(units, opts, arch)
+	case SchedulerVersionV40:
+		return benchmarkcompare.ReplayPairedV40(units, opts, arch)
+	default:
+		return benchmarkcompare.AnalyzePaired(units, opts)
+	}
 }
 
 func pairedUnits(blocks []Block) []benchmarkcompare.CounterbalanceUnit {
