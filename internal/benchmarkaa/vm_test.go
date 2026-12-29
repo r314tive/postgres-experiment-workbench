@@ -59,6 +59,14 @@ func TestVMProfilePreservesStrictFailure(t *testing.T) {
 	if err != nil || !report.Repeatable || report.StrictHost != "unqualified" || report.StrictAA != "incomplete" || len(report.UnitRatios) != 6 {
 		t.Fatalf("%+v %v", report, err)
 	}
+	low, high := 0.5, 1.5
+	r.Diagnostics.CILowPct = &low
+	r.Diagnostics.CIHighPct = &high
+	warning := VMReport{Metrics: map[string]float64{}}
+	warning.checkRun(r)
+	if len(warning.Warnings) != 1 || len(warning.Reasons) != 0 {
+		t.Fatalf("expected separate directional warning: %+v", warning)
+	}
 	v, err := Verify(root, r.RunID)
 	if err != nil || !v.Valid || v.Result.Digest != r.Digest {
 		t.Fatal("profile changed strict evidence")
@@ -101,6 +109,9 @@ func TestVMNoiseAndMissingEvidence(t *testing.T) {
 			r.Qualification.Assessment = q.BookendAssessment{Status: "unqualified", Reasons: r.Reasons}
 			r.EffectiveSettings.Status = "verified-equal"
 			r.Diagnostics.Status = "complete"
+			zero := 0.
+			r.Diagnostics.CILowPct = &zero
+			r.Diagnostics.CIHighPct = &zero
 			for i := 0; i < 12; i++ {
 				a, b := 100., 100.
 				r.Blocks = append(r.Blocks, Block{Status: "complete", PlannedOrder: [2]string{"AB", "BA"}[i%2], ArmAValue: &a, ArmBValue: &b})

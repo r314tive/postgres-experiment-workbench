@@ -13,12 +13,15 @@ import (
 
 // VMReport describes a past A/A window only. It is never a host credential.
 type VMReport struct {
-	Profile    string             `json:"profile"`
-	RunID      string             `json:"run_id"`
-	Digest     string             `json:"aa_digest"`
-	StrictHost string             `json:"strict_host"`
-	StrictAA   string             `json:"strict_aa"`
-	Clock      string             `json:"guest_clocksource"`
+	Profile    string `json:"profile"`
+	RunID      string `json:"run_id"`
+	Digest     string `json:"aa_digest"`
+	StrictHost string `json:"strict_host"`
+	StrictAA   string `json:"strict_aa"`
+	Clock      string `json:"guest_clocksource"`
+	// Repeatable applies only to the 3% band, even when the A/A
+	// bootstrap interval excludes zero.
+	Warnings   []string           `json:"warnings,omitempty"`
 	Repeatable bool               `json:"repeatable"`
 	Reasons    []string           `json:"reasons"`
 	UnitRatios []float64          `json:"unit_b_over_a,omitempty"`
@@ -37,7 +40,11 @@ func VMProfile(root, input string) (VMReport, error) {
 	}
 	r := v.Result
 	assessment := r.Qualification.Assessment
-	report := VMReport{Profile: "linux-vm-aa/v1", RunID: r.RunID, Digest: r.Digest, StrictHost: assessment.Status, StrictAA: r.Status, Reasons: []string{}, Metrics: map[string]float64{}}
+	report := VMReport{
+		Profile: "linux-vm-aa/v1", RunID: r.RunID, Digest: r.Digest,
+		StrictHost: assessment.Status, StrictAA: r.Status,
+		Reasons: []string{}, Metrics: map[string]float64{},
+	}
 	for _, item := range []struct{ name, digest string }{{"before", assessment.BeforeArtifactDigest}, {"after", assessment.AfterArtifactDigest}} {
 		a, ok := loadQualification(&v, filepath.Join(v.Dir, "qualification", item.name+".json"), item.name)
 		if !ok || a.Digest != item.digest {
@@ -88,6 +95,17 @@ func (m *VMReport) checkRun(r Result) {
 		!slices.Equal(r.Qualification.Assessment.Reasons, expected) || !slices.Equal(r.Reasons, expected) ||
 		r.EffectiveSettings.Status != "verified-equal" || r.Diagnostics.Status != "complete" {
 		m.reject("strict A/A failures beyond the expected VM bookends: " + strings.Join(r.Reasons, "; "))
+	}
+	d := r.Diagnostics
+	if d.CILowPct != nil && d.CIHighPct != nil {
+		m.Metrics["aa_ci_low_pct"] = *d.CILowPct
+		m.Metrics["aa_ci_high_pct"] = *d.CIHighPct
+		m.Metrics["aa_confidence_level"] = d.ConfidenceLevel
+		if *d.CILowPct > 0 || *d.CIHighPct < 0 {
+			m.Warnings = append(m.Warnings, "A/A bootstrap interval excludes zero despite identical treatments. Do not infer small effects from this window.")
+		}
+	} else {
+		m.reject("missing A/A interval")
 	}
 	if len(r.Blocks) < 12 || len(r.Blocks)%2 != 0 {
 		m.reject("need at least six complete AB/BA units")
@@ -147,6 +165,7 @@ func (m *VMReport) checkMedians(key string, num, den []float64) {
 	m.Metrics[key] = x / y
 	m.checkRatio(key, x/y)
 }
+
 func (m *VMReport) checkRatio(key string, x float64) {
 	if x < 0.97 || x > 1.03 {
 		m.reject(key + ": outside [0.97, 1.03]")

@@ -285,3 +285,10 @@ regressions can escape these checks. Guest observations do not attest host
 frequency, steal time or scheduling isolation. Validate sensitivity separately
 with a known change. No VM report is consumed by A/B, design or study
 commands. Strict A/A remains incomplete even when this screen passes.
+
+Inspect `warnings` even on success. A verified A/A bootstrap interval
+excluding zero flags a directional contrast between identical treatments.
+The historical block-median diagnostic and the unit-ratio screen use
+different estimators. A small directional contrast can fit inside the
+3% budget. Neither interval coverage nor independence is guaranteed with
+few units. A missing interval rejects the window.
