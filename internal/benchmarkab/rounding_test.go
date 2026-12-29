@@ -5,8 +5,37 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkplan"
 	"github.com/r314tive/postgres-experiment-workbench/internal/schemavalidation"
+	"github.com/r314tive/postgres-experiment-workbench/internal/speccatalog"
 )
+
+// Bind the historical protocol before any trial so its digest also
+// appears in the raw effective-settings evidence.
+func produceABV40Fixture(t *testing.T) counterbalancedABFixture {
+	t.Helper()
+	root, options := nativeRunFixture(t)
+	options = withDefaults(options)
+	catalog := speccatalog.New(root)
+	plan, err := benchmarkplan.Build(catalog, "ab/baseline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := BuildProtocol(options.RunID, options.Runtime, options.BaselineSubject, options.CandidateSubject, plan, plan, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.SchedulerVersion = SchedulerVersionV40
+	p.Digest, err = protocolDigest(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runProtocol(root, catalog, plan, plan, p, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return counterbalancedABFixture{root: root, result: result}
+}
 
 func TestABV4SchedulerReplay(t *testing.T) {
 	registry, err := schemavalidation.CompileDir(filepath.Join("..", "..", "schemas"))
@@ -15,7 +44,11 @@ func TestABV4SchedulerReplay(t *testing.T) {
 	}
 	for _, version := range []string{"4.0.0", "4.1.0"} {
 		t.Run(version, func(t *testing.T) {
-			fixture := produceVersionedABFixture(t, version)
+			produce := produceCounterbalancedABFixture
+			if version == "4.0.0" {
+				produce = produceABV40Fixture
+			}
+			fixture := produce(t)
 			result := fixture.result
 			dir := result.ArtifactDir
 			if result.SchedulerVersion != version {

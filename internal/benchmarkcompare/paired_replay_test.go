@@ -74,6 +74,16 @@ func TestPairedV3ReplayByWriter(t *testing.T) {
 	}
 }
 
+func TestPairedLogBoundaryRounding(t *testing.T) {
+	threshold := math.Float64frombits(0x403b75cf71831d84)
+	lo, hi := pairedLogBounds(threshold, "lower")
+	oldLo, oldHi := historicalMath("arm64").pairedLogBounds(threshold, "lower")
+	if math.Float64bits(lo) != 0xc038436dd479baf3 || math.Float64bits(oldLo) != 0xc038436dd479baf2 ||
+		math.Float64bits(hi) != 0x40400d3eb56a2c7f || hi != oldHi {
+		t.Fatalf("new bounds [%g, %g], old arm64 [%g, %g]", lo, hi, oldLo, oldHi)
+	}
+}
+
 func TestPairedFractionalIdentity(t *testing.T) {
 	a := PairedBlock{true, 1.1, 1.1}
 	units := repeatedPairedUnits(5, a, a)

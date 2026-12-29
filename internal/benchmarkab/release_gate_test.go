@@ -85,8 +85,8 @@ func TestRunInitialArtifactWriteFailureLeavesNoFinalOrStagingDirectory(t *testin
 }
 
 func TestABVerifierRequiresOneDecision(t *testing.T) {
-	for _, scheduler := range []string{SchedulerVersion, SchedulerVersionV3} {
-		fixture := produceVersionedABFixture(t, scheduler)
+	for _, legacy := range []bool{false, true} {
+		fixture := produceVersionedABFixture(t, legacy)
 		dir := fixture.result.ArtifactDir
 		path := filepath.Join(dir, "result.json")
 		original := string(readABFile(t, path))
@@ -378,10 +378,10 @@ type counterbalancedABFixture struct {
 
 func produceCounterbalancedABFixture(t *testing.T) counterbalancedABFixture {
 	t.Helper()
-	return produceVersionedABFixture(t, SchedulerVersion)
+	return produceVersionedABFixture(t, false)
 }
 
-func produceVersionedABFixture(t *testing.T, scheduler string) counterbalancedABFixture {
+func produceVersionedABFixture(t *testing.T, legacy bool) counterbalancedABFixture {
 	t.Helper()
 	root := t.TempDir()
 	writeABCatalog(t, root)
@@ -426,7 +426,7 @@ func produceVersionedABFixture(t *testing.T, scheduler string) counterbalancedAB
 	}
 	var result Result
 	var err error
-	if scheduler != SchedulerVersion {
+	if legacy {
 		// The protocol digest must be bound before the first synthetic
 		// trial, including in the raw effective-settings evidence.
 		options = withDefaults(options)
@@ -439,10 +439,7 @@ func produceVersionedABFixture(t *testing.T, scheduler string) counterbalancedAB
 		if buildErr != nil {
 			t.Fatal(buildErr)
 		}
-		p.SchedulerVersion = scheduler
-		if scheduler == SchedulerVersionV3 {
-			p.SchemaVersion, p.Analysis.BootstrapMethod = ProtocolSchemaVersionV3, benchmarkcompare.PairedBootstrapMethodV3
-		}
+		p.SchemaVersion, p.SchedulerVersion, p.Analysis.BootstrapMethod = ProtocolSchemaVersionV3, SchedulerVersionV3, benchmarkcompare.PairedBootstrapMethodV3
 		p.Digest, err = protocolDigest(p)
 		if err != nil {
 			t.Fatal(err)

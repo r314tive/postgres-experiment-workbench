@@ -37,7 +37,7 @@ func TestProtocolV3MatchesPreM21WireGolden(t *testing.T) {
 }
 
 func TestABV3BundleReplaysOriginalPositionEffect(t *testing.T) {
-	fixture := produceVersionedABFixture(t, SchedulerVersionV3)
+	fixture := produceVersionedABFixture(t, true)
 	dir := fixture.result.ArtifactDir
 	got, err := Load(fixture.root, dir)
 	if err != nil {

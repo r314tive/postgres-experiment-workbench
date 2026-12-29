@@ -253,6 +253,10 @@ func analyzePaired(units []CounterbalanceUnit, options PairedOptions, method str
 
 // A symmetric percent band becomes asymmetric in directed log points.
 // For a reduction of 100% or more no positive ratio can cross that side.
+func pairedLogBounds(threshold float64, direction string) (float64, float64) {
+	return separate.pairedLogBounds(threshold, direction)
+}
+
 func (m pairedMath) pairedLogBounds(threshold float64, direction string) (float64, float64) {
 	gain := 100 * m.log1p(threshold/100)
 	loss := math.Inf(1)
