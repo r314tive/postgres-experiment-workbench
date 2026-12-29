@@ -232,7 +232,7 @@ func TestCounterbalancedABBundleTamperMatrixFailsClosed(t *testing.T) {
 	}{
 		{
 			name:      "protocol",
-			wantIssue: "protocol verification failed",
+			wantIssue: "protocol.json parse failed",
 			mutate: func(t *testing.T, _, runDir string) {
 				var protocol Protocol
 				readABJSON(t, filepath.Join(runDir, "protocol.json"), &protocol)
@@ -381,7 +381,7 @@ func produceCounterbalancedABFixture(t *testing.T) counterbalancedABFixture {
 	return produceVersionedABFixture(t, false)
 }
 
-func produceVersionedABFixture(t *testing.T, legacy bool) counterbalancedABFixture {
+func syntheticABInputs(t *testing.T) (string, speccatalog.Catalog, Options) {
 	t.Helper()
 	root := t.TempDir()
 	writeABCatalog(t, root)
@@ -424,6 +424,13 @@ func produceVersionedABFixture(t *testing.T, legacy bool) counterbalancedABFixtu
 			VerifyRun:     runverify.Verify,
 		},
 	}
+
+	return root, catalog, options
+}
+
+func produceVersionedABFixture(t *testing.T, legacy bool) counterbalancedABFixture {
+	t.Helper()
+	root, catalog, options := syntheticABInputs(t)
 	var result Result
 	var err error
 	if legacy {
@@ -887,5 +894,25 @@ func writeABFile(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestABRunWithholdsVerdictAfterVerificationFailure(t *testing.T) {
+	root, catalog, opts := syntheticABInputs(t)
+	calls := 0
+	opts.InspectHost = func(o benchmarkqualify.InspectOptions) (benchmarkqualify.Artifact, error) {
+		calls++
+		if calls == 2 {
+			// Simulate a damaged file after execution, before independent verification.
+			writeABFile(t, filepath.Join(root, "runs", "benchmark-ab", opts.RunID, "protocol.json"), "{}")
+		}
+		return syntheticABQualification(o)
+	}
+	result, err := Run(root, catalog, "ab/baseline", "ab/candidate", opts)
+	if err == nil || !strings.Contains(err.Error(), "protocol.json parse failed") {
+		t.Fatalf("expected protocol failure, got %v", err)
+	}
+	if result.Status != "invalid" || result.Decision != "invalid" || result.Analysis.Decision != "" || result.ArtifactDir == "" {
+		t.Fatalf("returned %s decision=%s analysis=%s despite %v", result.Status, result.Decision, result.Analysis.Decision, err)
 	}
 }

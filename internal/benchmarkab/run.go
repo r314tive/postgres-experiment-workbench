@@ -201,15 +201,19 @@ func runProtocol(root string, catalog speccatalog.Catalog, baselinePlan, candida
 	if err != nil {
 		return Result{RunID: runID, ArtifactDir: abDir}, err
 	}
+	// The CLI renders the returned result even on error so a verified
+	// regression remains visible. Until verification succeeds, expose
+	// only the location and failure state, never the provisional analysis.
+	invalid := Result{RunID: runID, ArtifactDir: abDir, RunDir: result.RunDir, Status: "invalid", Decision: "invalid"}
 	if err := writeResultArtifacts(abDir, result); err != nil {
-		return result, err
+		return invalid, err
 	}
 	verification, verifyErr := Verify(root, abDir)
 	if verifyErr != nil {
-		return result, fmt.Errorf("verify produced counterbalanced benchmark: %w", verifyErr)
+		return invalid, fmt.Errorf("verify produced counterbalanced benchmark: %w", verifyErr)
 	}
 	if !verification.IsValid() {
-		return result, fmt.Errorf("produced counterbalanced benchmark is invalid: %s", strings.Join(verification.Issues, "; "))
+		return invalid, fmt.Errorf("produced counterbalanced benchmark is invalid: %s", strings.Join(verification.Issues, "; "))
 	}
 	if result.Status != "passed" {
 		return result, errors.Join(scheduleErr, fmt.Errorf("counterbalanced benchmark ended with status %s and decision %s", result.Status, result.Decision))
