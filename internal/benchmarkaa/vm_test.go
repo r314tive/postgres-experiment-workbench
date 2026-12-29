@@ -1,0 +1,148 @@
+package benchmarkaa
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	q "github.com/r314tive/postgres-experiment-workbench/internal/benchmarkqualify"
+	"github.com/r314tive/postgres-experiment-workbench/internal/speccatalog"
+)
+
+func TestVMProfilePreservesStrictFailure(t *testing.T) {
+	root := t.TempDir()
+	writeAACatalog(t, root)
+	file := filepath.Join(root, "benchmarks", "aa", "calibration.env")
+	spec, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeAAFile(t, file, strings.ReplaceAll(string(spec), "TRIALS=10", "TRIALS=12"))
+	opts := syntheticAAOptions(t)
+	p := &opts.Qualification.Policy
+	*p.MinMemoryAvailablePct = 25
+	*p.MinStorageAvailablePct = 30
+	*p.MaxLoad1PerCPU = 0.5
+	opts.InspectHost = func(in q.InspectOptions) (q.Artifact, error) {
+		fixture := syntheticAAOptions(t).Qualification
+		fixture.RecordedAt = in.RecordedAt
+		a, err := syntheticAAQualification(fixture)
+		if err != nil {
+			return a, err
+		}
+		a.Policy = in.Policy
+		a.Snapshot.Clock.Clocksource.Value = "hyperv_clocksource_tsc_page"
+		a.Snapshot.Power.Governors = q.StringListObservation{Availability: q.AvailabilityUnavailable, Source: "sysfs"}
+		a.Checks[0].Requirement = ">= 25"
+		a.Checks[1].Requirement = ">= 30"
+		a.Checks[2].Requirement = "<= 0.5"
+		a.Checks[3].Status = q.CheckFailed
+		a.Checks[3].Observation = a.Snapshot.Clock.Clocksource.Value
+		a.Checks[4].Status = q.CheckFailed
+		a.Checks[4].Observation = "unavailable"
+		a.Verdict = q.VerdictUnqualified
+		a.Reasons = []string{"required_clocksource failed: observed hyperv_clocksource_tsc_page; require = tsc", "required_governor failed: observed unavailable; require contains performance"}
+		a.SnapshotDigest, err = aaJSONDigest(a.Snapshot)
+		if err != nil {
+			return a, err
+		}
+		a.Digest = ""
+		a.Digest, err = aaJSONDigest(a)
+		return a, err
+	}
+	r, err := Run(root, speccatalog.New(root), "aa/calibration", opts)
+	if err == nil || r.Status != "incomplete" {
+		t.Fatalf("expected strict failure: %s %v", r.Status, err)
+	}
+	report, err := VMProfile(root, r.RunID)
+	if err != nil || !report.Repeatable || report.StrictHost != "unqualified" || report.StrictAA != "incomplete" || len(report.UnitRatios) != 6 {
+		t.Fatalf("%+v %v", report, err)
+	}
+	v, err := Verify(root, r.RunID)
+	if err != nil || !v.Valid || v.Result.Digest != r.Digest {
+		t.Fatal("profile changed strict evidence")
+	}
+	writeAAFile(t, filepath.Join(r.ArtifactDir, "blocks.tsv"), "changed")
+	if got, err := VMProfile(root, r.RunID); err == nil || got.Repeatable {
+		t.Fatal("accepted corrupt evidence")
+	}
+}
+
+func TestVMNoiseAndMissingEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		mutate     func(*Result)
+	}{
+		{"too few", "six complete", func(r *Result) { r.Blocks = r.Blocks[:10] }},
+		{"missing", "incomplete", func(r *Result) { r.Blocks[0].ArmAValue = nil }},
+		{"single bad unit", "unit 1:", func(r *Result) { *r.Blocks[0].ArmBValue = 110 }},
+		{"order cancels", "ab_median", func(r *Result) {
+			for i, x := range r.Blocks {
+				if i%2 == 0 {
+					*x.ArmBValue = 110
+				} else {
+					*x.ArmBValue = 100 / 1.1
+				}
+			}
+		}},
+		{"common drift", "a_late", func(r *Result) {
+			for _, x := range r.Blocks[6:] {
+				*x.ArmAValue = 105
+				*x.ArmBValue = 105
+			}
+		}},
+		{"joint outlier", "CV above", func(r *Result) { *r.Blocks[0].ArmAValue = 200; *r.Blocks[0].ArmBValue = 200 }},
+		{"extra reason", "strict A/A", func(r *Result) { r.Reasons = append(r.Reasons, "trial outside bookends") }},
+		{"settings", "strict A/A", func(r *Result) { r.EffectiveSettings.Status = "invalid" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := Result{Status: "incomplete", Reasons: []string{`after recorded verdict is "unqualified", want "qualified"`, `before recorded verdict is "unqualified", want "qualified"`}}
+			r.Qualification.Assessment = q.BookendAssessment{Status: "unqualified", Reasons: r.Reasons}
+			r.EffectiveSettings.Status = "verified-equal"
+			r.Diagnostics.Status = "complete"
+			for i := 0; i < 12; i++ {
+				a, b := 100., 100.
+				r.Blocks = append(r.Blocks, Block{Status: "complete", PlannedOrder: [2]string{"AB", "BA"}[i%2], ArmAValue: &a, ArmBValue: &b})
+			}
+			tc.mutate(&r)
+			m := VMReport{Metrics: map[string]float64{}}
+			m.checkRun(r)
+			if !strings.Contains(strings.Join(m.Reasons, " "), tc.want) {
+				t.Fatalf("missing %s: %v", tc.want, m.Reasons)
+			}
+		})
+	}
+}
+
+func TestVMHostRequiresBothExpectedFailuresOnly(t *testing.T) {
+	memory, storage, load := 25., 30., 0.5
+	a := q.Artifact{Policy: q.Policy{Strict: true, MinMemoryAvailablePct: &memory, MinStorageAvailablePct: &storage, MaxLoad1PerCPU: &load, RequiredGovernor: "performance", RequiredClocksource: "tsc", RequiredClientPlacement: "same-host"}}
+	a.Snapshot.Platform.OS = aaObservedString("linux", "runtime")
+	a.Snapshot.Clock.Clocksource = aaObservedString("kvm-clock", "sysfs")
+	a.Snapshot.Power.Governors.Availability = q.AvailabilityUnavailable
+	a.Checks = []q.Check{{Gate: "required_clocksource", Status: q.CheckFailed}, {Gate: "required_governor", Status: q.CheckFailed}}
+	var report VMReport
+	report.checkHost("before", a)
+	if len(report.Reasons) != 0 {
+		t.Fatal(report.Reasons)
+	}
+	for name, change := range map[string]func(*q.Artifact){
+		"weak policy": func(a *q.Artifact) { a.Policy.MaxLoad1PerCPU = nil },
+		"load": func(a *q.Artifact) {
+			a.Checks = append(a.Checks, q.Check{Gate: "max_load_1m_per_cpu", Status: q.CheckFailed})
+		},
+		"unstable clock":   func(a *q.Artifact) { a.Snapshot.Clock.Clocksource.Value = "hyperv_clocksource_msr" },
+		"visible governor": func(a *q.Artifact) { a.Snapshot.Power.Governors.Availability = q.AvailabilityObserved },
+	} {
+		t.Run(name, func(t *testing.T) {
+			copy := a
+			change(&copy)
+			m := report
+			m.checkHost("after", copy)
+			if len(m.Reasons) == 0 {
+				t.Fatal("unexpected acceptance")
+			}
+		})
+	}
+}
