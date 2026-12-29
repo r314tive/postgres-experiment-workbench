@@ -1,6 +1,8 @@
 package benchmarkaa
 
 import (
+	"math"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,6 +79,60 @@ func TestVMProfilePreservesStrictFailure(t *testing.T) {
 	}
 }
 
+func quietVMWindow() Result {
+	r := Result{Status: "incomplete", Reasons: []string{`after recorded verdict is "unqualified", want "qualified"`, `before recorded verdict is "unqualified", want "qualified"`}}
+	r.Qualification.Assessment = q.BookendAssessment{Status: "unqualified", Reasons: r.Reasons}
+	r.EffectiveSettings.Status = "verified-equal"
+	r.Diagnostics.Status = "complete"
+	zero := 0.
+	r.Diagnostics.CILowPct = &zero
+	r.Diagnostics.CIHighPct = &zero
+	for i := 0; i < 12; i++ {
+		a, b := 100., 100.
+		r.Blocks = append(r.Blocks, Block{Status: "complete", PlannedOrder: [2]string{"AB", "BA"}[i%2], ArmAValue: &a, ArmBValue: &b})
+	}
+	return r
+}
+
+func TestVMClosedUnitBoundaries(t *testing.T) {
+	// Each first unit is exactly on the limit. The other five are neutral.
+	for _, tc := range []struct{ a, b, c, d, limit, outside float64 }{
+		{2200, 2037, 2100, 2134, .97, 0},
+		{1500, 1442, 1400, 1545, 1.03, math.Inf(1)},
+	} {
+		r := quietVMWindow()
+		for _, x := range r.Blocks {
+			*x.ArmAValue, *x.ArmBValue = tc.a, tc.a
+		}
+		*r.Blocks[0].ArmBValue = tc.b
+		*r.Blocks[1].ArmAValue = tc.c
+		for _, d := range []float64{tc.d, math.Nextafter(tc.d, tc.outside)} {
+			*r.Blocks[1].ArmBValue = d
+			m := VMReport{Metrics: map[string]float64{}}
+			m.checkRun(r)
+			if d == tc.d {
+				if len(m.Reasons) != 0 || len(m.UnitRatios) != 6 || m.UnitRatios[0] != tc.limit {
+					t.Fatalf("rejected exact %g: %+v", tc.limit, m)
+				}
+			} else if len(m.Reasons) != 1 || !strings.Contains(m.Reasons[0], "unit 1:") {
+				t.Fatalf("wrong result beyond %g: %+v", tc.limit, m)
+			}
+		}
+	}
+}
+
+func TestVMOrderMedianBeforeRounding(t *testing.T) {
+	// Both values round to 1.03. Only one is inside the band.
+	for _, n := range []int64{0, 1} {
+		values := []*big.Rat{big.NewRat(10600000000000000+n, 10000000000000000), big.NewRat(1, 1)}
+		m := VMReport{Metrics: map[string]float64{}}
+		m.checkRatio("test", vmMedian(values))
+		if m.Metrics["test"] != 1.03 || int64(len(m.Reasons)) != n {
+			t.Fatalf("n=%d: %+v", n, m)
+		}
+	}
+}
+
 func TestVMNoiseAndMissingEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string
@@ -105,17 +161,7 @@ func TestVMNoiseAndMissingEvidence(t *testing.T) {
 		{"settings", "strict A/A", func(r *Result) { r.EffectiveSettings.Status = "invalid" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := Result{Status: "incomplete", Reasons: []string{`after recorded verdict is "unqualified", want "qualified"`, `before recorded verdict is "unqualified", want "qualified"`}}
-			r.Qualification.Assessment = q.BookendAssessment{Status: "unqualified", Reasons: r.Reasons}
-			r.EffectiveSettings.Status = "verified-equal"
-			r.Diagnostics.Status = "complete"
-			zero := 0.
-			r.Diagnostics.CILowPct = &zero
-			r.Diagnostics.CIHighPct = &zero
-			for i := 0; i < 12; i++ {
-				a, b := 100., 100.
-				r.Blocks = append(r.Blocks, Block{Status: "complete", PlannedOrder: [2]string{"AB", "BA"}[i%2], ArmAValue: &a, ArmBValue: &b})
-			}
+			r := quietVMWindow()
 			tc.mutate(&r)
 			m := VMReport{Metrics: map[string]float64{}}
 			m.checkRun(r)

@@ -2,7 +2,7 @@ package benchmarkaa
 
 import (
 	"fmt"
-	"math"
+	"math/big"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -111,7 +111,8 @@ func (m *VMReport) checkRun(r Result) {
 		m.reject("need at least six complete AB/BA units")
 		return
 	}
-	var a, b, ab, ba []float64
+	var a, b []float64
+	var ab, ba []*big.Rat
 	for i, x := range r.Blocks {
 		if x.Status != "complete" || x.PlannedOrder != [2]string{"AB", "BA"}[i%2] || x.ArmAValue == nil || x.ArmBValue == nil || *x.ArmAValue <= 0 || *x.ArmBValue <= 0 {
 			m.reject("incomplete or non-positive block")
@@ -119,30 +120,40 @@ func (m *VMReport) checkRun(r Result) {
 		}
 		a = append(a, *x.ArmAValue)
 		b = append(b, *x.ArmBValue)
-		ratio := b[i] / a[i]
-		if !finite(ratio) || ratio <= 0 {
+		if !finite(a[i]) || !finite(b[i]) {
 			m.reject("invalid block ratio")
 			return
 		}
+		ratio := new(big.Rat).Quo(new(big.Rat).SetFloat64(b[i]), new(big.Rat).SetFloat64(a[i]))
 		if i%2 == 0 {
 			ab = append(ab, ratio)
 			continue
 		}
 		ba = append(ba, ratio)
-		unit := math.Sqrt(ab[i/2]) * math.Sqrt(ratio)
-		if !finite(unit) {
+		// Compare the product with the squared bounds, not a rounded
+		// product of square roots. The latter can reject an exact 3% tie.
+		product := new(big.Rat).Mul(ab[i/2], ratio)
+		root := new(big.Float).SetPrec(128).SetRat(product)
+		unit, _ := root.Sqrt(root).Float64()
+		if !finite(unit) || unit <= 0 {
 			m.reject("invalid unit ratio")
 			return
 		}
 		m.UnitRatios = append(m.UnitRatios, unit)
-		m.checkRatio(fmt.Sprintf("unit %d", i/2+1), unit)
+		if product.Cmp(big.NewRat(97*97, 10000)) < 0 || product.Cmp(big.NewRat(103*103, 10000)) > 0 {
+			m.reject(fmt.Sprintf("unit %d: outside [0.97, 1.03]", i/2+1))
+		}
 	}
-	m.checkMedians("ab_median_b_over_a", ab, []float64{1})
-	m.checkMedians("ba_median_b_over_a", ba, []float64{1})
+	m.checkRatio("ab_median_b_over_a", vmMedian(ab))
+	m.checkRatio("ba_median_b_over_a", vmMedian(ba))
 	for i, arm := range [][]float64{a, b} {
 		name := []string{"a", "b"}[i]
 		mid := len(arm) / 2
-		m.checkMedians(name+"_late_over_early", arm[mid:], arm[:mid])
+		values := make([]*big.Rat, len(arm))
+		for i, value := range arm {
+			values[i] = new(big.Rat).SetFloat64(value)
+		}
+		m.checkRatio(name+"_late_over_early", new(big.Rat).Quo(vmMedian(values[mid:]), vmMedian(values[:mid])))
 		stats, err := pgbenchresult.Summarize(arm)
 		if err != nil || stats.CVPct == nil || !finite(*stats.CVPct) {
 			m.reject(name + ": unavailable CV")
@@ -155,19 +166,25 @@ func (m *VMReport) checkRun(r Result) {
 	}
 }
 
-func (m *VMReport) checkMedians(key string, num, den []float64) {
-	x, e1 := median(num)
-	y, e2 := median(den)
-	if e1 != nil || e2 != nil || y <= 0 || !finite(x/y) {
+// The profile owns these nonempty slices. Never reorder the recorded blocks.
+func vmMedian(v []*big.Rat) *big.Rat {
+	slices.SortFunc(v, (*big.Rat).Cmp)
+	i := len(v) / 2
+	if len(v)%2 != 0 {
+		return v[i]
+	}
+	sum := new(big.Rat).Add(v[i-1], v[i])
+	return sum.Quo(sum, big.NewRat(2, 1))
+}
+
+func (m *VMReport) checkRatio(key string, ratio *big.Rat) {
+	x, _ := ratio.Float64()
+	if !finite(x) || x <= 0 {
 		m.reject(key + ": invalid median")
 		return
 	}
-	m.Metrics[key] = x / y
-	m.checkRatio(key, x/y)
-}
-
-func (m *VMReport) checkRatio(key string, x float64) {
-	if x < 0.97 || x > 1.03 {
+	m.Metrics[key] = x
+	if ratio.Cmp(big.NewRat(97, 100)) < 0 || ratio.Cmp(big.NewRat(103, 100)) > 0 {
 		m.reject(key + ": outside [0.97, 1.03]")
 	}
 }
