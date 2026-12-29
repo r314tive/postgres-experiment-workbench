@@ -1,3 +1,8 @@
 # Retained upstream license and attribution evidence is byte-exact. Do not
 # normalize or flag the upstream project's whitespace as workbench style drift.
 third_party/licenses/** -whitespace
+
+# Preserve the capture and the unified diff across checkouts. In patch
+# context, a space precedes the PostgreSQL source's indentation tabs.
+research/wait-sampling/recorded.jsonl text eol=lf
+research/wait-sampling/trace/postgres-18.7.patch text eol=lf whitespace=-space-before-tab

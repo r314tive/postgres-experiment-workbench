@@ -140,6 +140,11 @@ make source-classify SOURCE_CHECK_PATH=generated/pg-source/<run-id>
 running workbench database. Use `make workload-run` for the shell runtime path
 that can clone, build, test, and scan source artifacts.
 
+If a patch fails, the runner stops before the next patch or the build.
+Earlier patches stay applied. Inspect the tree or use a fresh checkout for a
+retry. Neither setting of `PG_SOURCE_KEEP_GOING` skips a preparation failure.
+A clean log scan does not turn a failed test target into a pass.
+
 The GitHub `source-check` workflow is manual and defaults to
 `PG_SOURCE_ACTION=plan`; heavy source builds are not part of default CI.
 

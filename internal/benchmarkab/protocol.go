@@ -128,7 +128,7 @@ func BuildProtocol(runID, runtimeName, baselineSubject, candidateSubject string,
 // A digest alone does not establish that the declared estimator belongs to
 // the same version as the schema and scheduler.
 func validVersion(schema, scheduler, method, currentSchema, legacySchema string) bool {
-	return (schema == currentSchema && scheduler == SchedulerVersion && method == benchmarkcompare.PairedBootstrapMethod) ||
+	return (schema == currentSchema && (scheduler == SchedulerVersion || scheduler == SchedulerVersionV40) && method == benchmarkcompare.PairedBootstrapMethod) ||
 		(schema == legacySchema && scheduler == SchedulerVersionV3 && method == benchmarkcompare.PairedBootstrapMethodV3)
 }
 
@@ -190,7 +190,7 @@ func VerifyProtocol(protocol Protocol) error {
 	if protocol.Direction != "higher" && protocol.Direction != "lower" || protocol.PrimaryMetric != "pgbench.tps" && protocol.PrimaryMetric != "pgbench.latency_mean_us" || protocol.RegressionThresholdPct < 0 {
 		return fmt.Errorf("invalid protocol metric, direction, or threshold")
 	}
-	paired := analyzeBlocks(protocol, nil)
+	paired := analyzeBlocks(protocol, nil, "")
 	if paired.Status == "invalid" && len(paired.Reasons) > 0 {
 		return fmt.Errorf("invalid paired analysis protocol: %v", paired.Reasons)
 	}

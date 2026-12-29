@@ -27,7 +27,7 @@
       "const": "pgworkbench.pgbench-log-result/v2"
     },
     "parser_version": {
-      "const": "1.1.0"
+      "enum": ["1.1.0", "1.2.0"]
     },
     "files": {
       "type": "integer",

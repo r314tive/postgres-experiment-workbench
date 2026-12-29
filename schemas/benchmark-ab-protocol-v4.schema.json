@@ -30,7 +30,7 @@
   "properties": {
     "schema_version": { "const": "pgworkbench.benchmark-ab-protocol/v4" },
     "artifact_type": { "const": "pgworkbench.benchmark-ab-protocol" },
-    "scheduler_version": { "const": "4.0.0" },
+    "scheduler_version": { "enum": ["4.0.0", "4.1.0"] },
     "run_id": { "$ref": "#/$defs/run_id" },
     "runtime": { "enum": ["docker", "native"] },
     "subject_dimension": { "enum": ["pg_config", "native_toolchain"] },

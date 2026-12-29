@@ -764,7 +764,11 @@ func checkTrial(result *VerifyResult, artifactRoot string, seriesDir string, num
 		}
 	}
 	if plan != nil {
-		checkTransactionLogs(result, number, trial, *plan, rawPaths, rawSummary)
+		arch := ""
+		if series.Environment != nil {
+			arch = series.Environment.RuntimeArch
+		}
+		checkTransactionLogs(result, number, trial, *plan, rawPaths, rawSummary, arch)
 	}
 	checkPhaseTimeline(result, runDir, seriesDir, number, trial, plan)
 	checkBenchmarkControls(result, runDir, number, trial, plan)
@@ -1066,7 +1070,7 @@ func pathContained(root string, candidate string) bool {
 	return relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
-func checkTransactionLogs(result *VerifyResult, number int, trial benchmarkrun.Trial, plan benchmarkplan.Plan, rawPaths []string, rawSummary *pgbenchresult.Result) {
+func checkTransactionLogs(result *VerifyResult, number int, trial benchmarkrun.Trial, plan benchmarkplan.Plan, rawPaths []string, rawSummary *pgbenchresult.Result, producerArch string) {
 	if plan.LogTransactions && trial.Status == "passed" && len(rawPaths) == 0 {
 		addIssue(result, "trial %d passed without protocol-required raw transaction logs", number)
 	}
@@ -1077,11 +1081,15 @@ func checkTransactionLogs(result *VerifyResult, number int, trial benchmarkrun.T
 		return
 	}
 
-	parsed, err := pgbenchlog.ParseFiles(rawPaths, pgbenchlog.Options{
+	version := pgbenchlog.ParserVersion
+	if trial.TransactionLog != nil {
+		version = trial.TransactionLog.ParserVersion
+	}
+	parsed, err := pgbenchlog.ReplayFiles(rawPaths, pgbenchlog.Options{
 		SampleRate:  plan.LogSampleRate,
 		ScheduleLag: plan.Rate != nil,
 		Retries:     plan.MaxTries != nil && *plan.MaxTries != 1,
-	})
+	}, version, producerArch)
 	if err != nil {
 		addIssue(result, "trial %d raw transaction logs cannot be independently parsed: %v", number, err)
 		return

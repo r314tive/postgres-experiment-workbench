@@ -240,7 +240,7 @@ Run identical subjects through the same sequence as a separate A/A
 control. A similar offset there would challenge attribution to B; a
 quiet control cannot rule out carryover specific to B.
 
-Scheduler `4.0.0` binds
+New runs use scheduler `4.1.0`. Like `4.0.0` it binds
 `percentile-cluster-bootstrap-of-unit-log-ratio-median`. The estimand is the
 population median of the unit log contrasts, mapped back to signed percent.
 For each resample, draw as many complete units as observed, with replacement,
@@ -302,6 +302,30 @@ violated a closed contract. `inconclusive` means valid bounded evidence was
 insufficient to choose a performance decision. `failed/regressed` describes
 the recorded metric and threshold only; it is not proof of a universal
 PostgreSQL regression.
+
+### Rounding and historical reports
+
+A seed fixes the bootstrap draws, not how the processor rounds each
+operation. A single fused multiply-add can change the last bit of an
+endpoint. Scheduler `4.1.0` fixes the binary64 operation order for the
+unit contrast, type-7 interpolation, percent conversion and log boundaries.
+It rounds each product before subtraction or addition, except for explicit
+fused operations that recover the errors of the two products in a unit.
+The verifier recomputes the entire analysis exactly. The eight-step
+decision rule above is not a tolerance for verification.
+
+For `4.0.0` and `3.0.0`, the verifier reads `runtime_arch` from the series
+evidence. Both arms must agree. It reproduces historical arm64 contractions
+for `arm64` and separate rounding for other writers, as tested on `amd64`.
+It never selects a rule by proximity to the reported result. Old reports
+do not record compiler options; a custom build with different floating-point
+contractions can still fail verification. A reader that only knows `4.0.0`
+will reject `4.1.0`.
+
+For example, set all four values in each of five units to 1.1. On arm64,
+`4.0.0` could report a latency improvement of about 3.67 × 10⁻¹⁶ percent
+from a rounding residual. Replaying that report retains the original
+decision. A new analysis gives exactly zero and an interval of [0, 0].
 
 ### Reading historical v3 results
 

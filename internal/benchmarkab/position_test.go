@@ -60,8 +60,8 @@ func TestPGW001Terminal(t *testing.T) {
 				arm.Status, arm.Reasons = status, reasons
 			}
 			blocks := DeriveBlocks(p, x, y)
-			analysis := analyzeBlocks(p, blocks)
-			legacy := benchmarkcompare.ReplayPairedV3(pairedUnits(blocks), pairedOptions(p))
+			analysis := analyzeBlocks(p, blocks, producerArch(x))
+			legacy := benchmarkcompare.ReplayPairedV3(pairedUnits(blocks), pairedOptions(p), producerArch(x))
 			if legacy.Decision != tt.legacy {
 				t.Fatalf("legacy control: %+v", legacy)
 			}
