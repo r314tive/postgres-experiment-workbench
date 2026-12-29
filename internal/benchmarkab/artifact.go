@@ -146,6 +146,10 @@ func Verify(root, input string) (VerifyResult, error) {
 		addIssue(&verification, "result digest mismatch")
 	}
 	verification.Valid = verification.IsValid()
+	if verification.Valid && baselineOK && candidateOK {
+		verification.baselineTail = verifiedTail(baseline)
+		verification.candidateTail = verifiedTail(candidate)
+	}
 	return verification, nil
 }
 
@@ -567,7 +571,10 @@ func Render(w io.Writer, result Result) error {
 func RenderVerify(w io.Writer, result VerifyResult) error {
 	if result.IsValid() {
 		_, err := fmt.Fprintf(w, "PASS: counterbalanced benchmark artifact %s\n", result.Dir)
-		return err
+		if err != nil {
+			return err
+		}
+		return renderVerifiedDecision(w, result)
 	}
 	if _, err := fmt.Fprintf(w, "FAIL: counterbalanced benchmark artifact %s\n", result.Dir); err != nil {
 		return err

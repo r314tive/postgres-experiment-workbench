@@ -376,6 +376,20 @@ possible. `ab-show` reads the assertion; `ab-verify` independently reopens the
 series and bookends, reconstructs blocks, reruns analysis, and derives the
 terminal result.
 
+A successful `ab-verify` certifies artifact consistency. Read the
+performance decision separately. For example, an unqualified host can
+produce `decision=inconclusive` even when the nested statistical analysis
+reports `improved`. Neither result guarantees lower tail latency.
+
+The text verifier also shows the median of the per-trial transaction p99
+latencies in microseconds when both arms have complete, unsampled logs
+for every trial with no failed or skipped transactions. It gives each
+trial equal weight. This differs from a p99 calculated by pooling all
+transactions. Check the minimum trial size before interpreting a tail
+estimate. With few transactions, a single slow request can dominate it.
+This descriptive comparison does not change the protocol, JSON, decision
+or exit status.
+
 The target live layout keeps the A/B orchestration artifact separate from the
 ordinary immutable series that it references:
 
