@@ -1,7 +1,7 @@
 # Offline benchmark study preflight
 
 `benchmark study-preflight` checks whether two prospective `pg_config` study
-specifications can consume a verified `pgworkbench.benchmark-design/v2` and
+specifications can consume a verified `pgworkbench.benchmark-design/v3` and
 previews its deterministic balanced schedule. It is the offline M2.3a consumer,
 not a study runner.
 
@@ -12,11 +12,10 @@ runtime readiness, a performance result, achieved power, or the model's
 applicability to a later execution. A calibration's recorded host policy is
 retained evidence, not qualification of the machine printing this preview.
 
-The existing design v2 and A/B v3 wire contracts are unchanged. A/B v3 keeps its
-fixed schedule and block-median/bootstrap analysis. The separate
-[study execution protocol](benchmark-study-execution.md) binds the design's
-unit-mean/Student-t method to fresh outcome evidence. Preflight does not invoke
-that runtime path or issue its decisions.
+The [study execution protocol](benchmark-study-execution.md) uses the mean
+of directed log ratios and a Student-t interval. [A/B v4](benchmark-ab.md)
+uses the median of the same paired contrasts and a percentile bootstrap.
+It does not consume study designs.
 
 ## CLI
 
@@ -45,11 +44,11 @@ specs, preview them, for example:
 
 ```bash
 pgworkbench benchmark study-preflight \
-  --design read-only-study-v2 \
+  --design read-only-study-v3 \
   --baseline pgbench/study-baseline --candidate pgbench/study-candidate
 
 pgworkbench benchmark study-preflight --json \
-  --design read-only-study-v2 \
+  --design read-only-study-v3 \
   --baseline pgbench/study-baseline --candidate pgbench/study-candidate
 ```
 
@@ -69,9 +68,10 @@ transitive evidence fails before compatibility or schedule output.
 
 The entire retained source closure must still be available. An extracted design
 bundle can supply it after permission-preserving relocation; pointing at a
-standalone copied `design.json` cannot. Existing v1 designs remain verifiable
-by their own reader but are rejected as legacy planning-only by this consumer.
-An unknown design version is not treated as v2.
+standalone copied `design.json` cannot. Design v1 is planning-only. Design v2 can be verified and replayed
+inside an existing study v1, but cannot start a new study. Run `design-create`
+under a new ID with the retained A/A evidence, then use the v3 design's
+count and threshold; the required count can change.
 
 Both prospective specs are loaded and validated against their own source
 bytes and declared protocol. Their original identities remain visible; no

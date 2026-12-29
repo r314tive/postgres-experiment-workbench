@@ -2,6 +2,8 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export GOCACHE="${GO_CACHE:-$REPO_DIR/.tmp/go-cache}"
+export GOMODCACHE="${GO_MOD_CACHE:-$REPO_DIR/.tmp/go-mod-cache}"
 BASE="$REPO_DIR/.tmp/summary"
 RUN_A="$BASE/run-a"
 RUN_B="$BASE/run-b"
@@ -73,14 +75,13 @@ if "$REPO_DIR/scripts/summarize_runs.sh" --output "$SERIES/statistics.md" "$SERI
   exit 1
 fi
 
-GO_OUT="$(cd "$REPO_DIR" && GOCACHE="$REPO_DIR/.tmp/go-cache" GOMODCACHE="$REPO_DIR/.tmp/go-mod-cache" go run ./cmd/pgworkbench report summary "$SERIES")"
+GO_OUT="$(cd "$REPO_DIR" && go run ./cmd/pgworkbench report summary "$SERIES")"
 grep -q '# Run Series Summary' <<< "$GO_OUT"
 grep -q '| `passed` | `2` |' <<< "$GO_OUT"
 grep -q '| `wal_bytes` | `2` | `150` | `200.000` | `250` | `50.000` |' <<< "$GO_OUT"
 grep -q '| `active_sessions` | `2` | `3` | `3.500` | `4` | `0.500` |' <<< "$GO_OUT"
 
-(cd "$REPO_DIR" && GOCACHE="$REPO_DIR/.tmp/go-cache" GOMODCACHE="$REPO_DIR/.tmp/go-mod-cache" \
-  go run ./cmd/pgworkbench report summary --output "$BASE/statistics-go.md" "$SERIES") >/dev/null
+(cd "$REPO_DIR" && go run ./cmd/pgworkbench report summary --output "$BASE/statistics-go.md" "$SERIES") >/dev/null
 grep -q '# Run Series Summary' "$BASE/statistics-go.md"
 
 echo "PASS: run series summaries"

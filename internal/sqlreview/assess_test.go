@@ -13,7 +13,7 @@ func assessmentPlan(sql string) Plan {
 	return Plan{"cutoff": {Question: "Keep ID 2?", Limits: "two rows", Steps: []Step{
 		{Name: "Seed", SQL: "CREATE TABLE t(id int); INSERT INTO t VALUES (1),(2)", Check: "SELECT count(*) FROM t", Expected: "2"},
 		{Name: "Apply", SQL: sql, Source: &Source{File: "delete.sql", Digest: evidence.DigestBytes([]byte(sql))},
-			Check: "SELECT array_agg(id) FROM t", Expected: "{2}", ExpectedRows: &one},
+			Check: "SELECT ARRAY(SELECT id FROM t ORDER BY id)", Expected: "{2}", ExpectedRows: &one},
 	}}}
 }
 
@@ -21,7 +21,8 @@ func assessmentTrial(batch string, p Plan, value, tag, status string) Trials {
 	in := p["cutoff"]
 	in.TrialBinding = p.Binding(batch, "cutoff")
 	return Trials{"cutoff": {Version: "160015", Arch: "arm64", Commit: strings.Repeat("a", 40), Status: status,
-		Result: Result{Input: in, Actual: []string{"2", value}, CommandTags: map[string]string{"Apply": tag}}}}
+		Result: Result{Input: in, Actual: []string{"2", value}, CommandTags: map[string]string{"Apply": tag},
+			Conditions: &Conditions{Setup: evidence.DigestBytes([]byte("setup")), Settings: evidence.DigestBytes([]byte("MDY"))}}}}
 }
 
 func TestAssessObservations(t *testing.T) {
@@ -55,6 +56,37 @@ func TestAssessObservations(t *testing.T) {
 	delete(trials["cutoff"].Result.CommandTags, "Apply")
 	if _, err := trials.Assess(batch, local); err == nil {
 		t.Fatal("accepted incomplete observations")
+	}
+}
+
+func TestAssessmentFirstDifference(t *testing.T) {
+	prefix := strings.Repeat("ø", 120)
+	a := Assessment{Differences: []Difference{
+		{"early", 1, "apply", "value", prefix + "7", prefix + "9"},
+		{"early", 1, "apply", "rows", "UPDATE 2", "UPDATE 3"},
+		{"early", 2, "retry", "value", "7", "9"},
+		{"late", 1, "apply", "lock", "blocked", "completed"},
+	}}
+	got := a.String()
+	for _, s := range []string{
+		"Differing fields: 4. Affected steps: 3. Affected trials: 2.",
+		`First difference: early step 2 "apply": value mismatch at character 121.`,
+		`value expected "` + prefix + `7", observed "` + prefix + `9"`,
+		`late step 2 "apply": lock expected "blocked", observed "completed"`,
+	} {
+		if !strings.Contains(got, s) {
+			t.Fatalf("missing %q in %s", s, got)
+		}
+	}
+	if strings.Index(got, "First difference:") >= strings.Index(got, prefix) {
+		t.Fatal("preview must precede the full observations")
+	}
+	a.Differences = a.Differences[1:2]
+	if got := a.String(); got != "early step 2 \"apply\": rows expected \"UPDATE 2\", observed \"UPDATE 3\"\n" {
+		t.Fatalf("single short difference: %q", got)
+	}
+	if (Assessment{}).String() != "" {
+		t.Fatal("unexpected differences on a match")
 	}
 }
 
@@ -109,6 +141,17 @@ func TestContrastRequiresOneControlledChange(t *testing.T) {
 		"operation":         func(c *Assessment) { c.plan = assessmentPlan("UPDATE t SET id=2") },
 		"seed":              func(c *Assessment) { c.plan["cutoff"].Steps[0].SQL += " " },
 		"unrelated failure": func(c *Assessment) { c.Differences[0].Index = 0 },
+		"profile": func(c *Assessment) {
+			c.trials["cutoff"].Result.Conditions.Setup = evidence.DigestBytes([]byte("other"))
+		},
+		"settings": func(c *Assessment) {
+			c.trials["cutoff"].Result.Conditions.Settings = evidence.DigestBytes([]byte("DMY"))
+		},
+		"v2 control": func(c *Assessment) {
+			v := c.trials["cutoff"]
+			v.Result.Conditions = nil
+			c.trials["cutoff"] = v
+		},
 		"postgres": func(c *Assessment) {
 			v := c.trials["cutoff"]
 			v.Version = "160014"

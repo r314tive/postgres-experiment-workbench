@@ -1,7 +1,7 @@
 # Counterbalanced A/B benchmark protocol
 
-The current candidate implements the `pgworkbench.benchmark-ab-protocol/v3`
-and `pgworkbench.benchmark-ab-run/v3` contracts. The purpose is narrow: decide
+New runs implement the `pgworkbench.benchmark-ab-protocol/v4`
+and `pgworkbench.benchmark-ab-run/v4` contracts. The purpose is narrow: decide
 whether a predeclared PostgreSQL subject change has a practically important
 effect under one recorded protocol. It is not a general benchmark leaderboard,
 capacity promise, TPC result, host-ownership proof, or remote attestation.
@@ -10,7 +10,7 @@ Ordinary `benchmark compare` is descriptive. Its two series are scheduled
 independently, so it cannot separate subject effect from time-ordered host
 drift. Qualification labels, command-line switches, and post-hoc metadata do
 not turn that path into a performance verdict. A decision requires an explicit
-versioned execution protocol: the A/B v3 runner described here or the separate
+versioned execution protocol: the A/B v4 runner described here or the separate
 [fixed-design study runner](benchmark-study-execution.md). Their methods,
 evidence contracts, and decision vocabularies are not interchangeable.
 
@@ -43,7 +43,7 @@ unit are not additional independent units.
 
 ## Immutable protocol
 
-[`benchmark-ab-protocol.schema.json`](../schemas/benchmark-ab-protocol.schema.json)
+[`benchmark-ab-protocol-v4.schema.json`](../schemas/benchmark-ab-protocol-v4.schema.json)
 defines the closed protocol document. It binds:
 
 - scheduler and run identity;
@@ -69,7 +69,7 @@ and digests, not credentials or arbitrary shell parameters.
 Protocol fields are fixed before the first qualification bookend. Changing an
 order, threshold, minimum population, seed, qualification gate, subject input,
 or comparison key creates a different protocol digest and requires a new run.
-There is no optional stopping rule in v3.
+There is no optional stopping rule.
 
 The benchmark comparison identity also fixes cache/reset declarations, the v1
 collector set and interval, collector-overhead mode, client placement, and
@@ -103,7 +103,7 @@ at least the predeclared number of complete units and never accepts fewer than
 five.
 
 The authoritative run document is defined by
-[`benchmark-ab-run.schema.json`](../schemas/benchmark-ab-run.schema.json). It
+[`benchmark-ab-run-v4.schema.json`](../schemas/benchmark-ab-run-v4.schema.json). It
 binds the protocol, all block/series references, both qualification artifacts,
 their bounded bookend assessment, the paired analysis, terminal status,
 decision, reasons, and its own deterministic digest. Portable references must
@@ -114,7 +114,7 @@ overlapping series.
 
 ## Explicit subjects and effective PostgreSQL settings
 
-A/B v3 accepts exactly one subject dimension. `pg_config` retains the existing
+A/B accepts exactly one subject dimension. `pg_config` retains the existing
 strict path: different configuration names, bytes, and protocol digests are
 necessary but not sufficient. `native_toolchain` instead requires the native
 runtime, identical benchmark/config protocols, two byte-distinct absolute
@@ -124,7 +124,7 @@ byte-set dimension; its name is not source or patch attestation.
 
 Before artifact reservation, each bindir must contain executable, regular,
 non-symlink `postgres`, `initdb`, `pg_ctl`, `pg_isready`, `createdb`, `psql`,
-and `pgbench` files. V3 records every byte digest and bounded `--version`
+and `pgbench` files. The runner records every byte digest and bounded `--version`
 observation, then copies those seven files as non-executable identity snapshots
 under `toolchains/<role>/`. These snapshots close verification only over those
 seven files; they are not a relocatable or complete PostgreSQL installation.
@@ -133,7 +133,10 @@ flags, and other runtime dependencies are not captured or attested. Execution
 uses the original installation so its adjacent layout remains available. The
 runner revalidates the original seven bytes before and after every arm, removes
 duplicate ambient bindir entries, and stops the owned runtime using that arm's
-`pg_ctl` before switching. Version output never becomes provenance: both
+`pg_ctl` before switching. An error on the very last stop or identity check
+can leave two complete series but no terminal A/B result. Keep the error:
+the series alone do not prove the schedule completed.
+Version output never becomes provenance: both
 `source_commit` and `build_provenance` remain `unattested`.
 
 Selecting a bindir authorizes the runner to execute all seven selected local
@@ -144,7 +147,7 @@ only trusted local installations. A resulting decision is bounded to the two
 selected installations and recorded environment; it cannot attribute an
 effect to a particular source patch.
 
-For both dimensions, protocol v3 derives the sorted union of GUC names assigned
+For both dimensions, the protocol derives the sorted union of GUC names assigned
 by the exact `postgresql.conf` snapshots. Each linked trial queries only those
 rows from `pg_catalog.pg_settings` after PostgreSQL has restarted and retains
 the bounded raw TSV at
@@ -190,7 +193,7 @@ outside the evidence. `recorded-policy-passed` means that both records passed
 the fixed policy. The A/B verdict is bounded to those observations and the
 enclosed run.
 
-A policy is complete for the v3 decision gate only when strict mode and all of
+A policy is complete for the decision gate only when strict mode and all of
 the following gates are fixed: minimum memory headroom, minimum storage
 headroom, maximum load per CPU, required clocksource, required CPU governor,
 and required client placement. Additional recorded gates may make the policy
@@ -203,19 +206,67 @@ headroom remains `inconclusive`; no platform name waives the policy.
 
 ## Paired analysis and decisions
 
-For each valid block, the normalized candidate effect is:
+For diagnostics, each valid block retains its normalized candidate effect:
 
 ```text
 higher-is-better: 100 * (candidate / baseline - 1)
 lower-is-better:  100 * (1 - candidate / baseline)
 ```
 
-Positive values mean improvement and negative values mean regression. V2 takes
-the median of all valid block effects. Its percentile cluster bootstrap samples
-complete AB/BA units with replacement, preserving the two order effects inside
-each sampled unit. The seed, resample count, confidence level, bootstrap method,
-and practical regression threshold are explicit immutable protocol fields; the
-median estimator is fixed by the v3 schema and scheduler version.
+Positive values mean improvement and negative values mean regression. These
+per-order percentages are **not** the observations used for the v4 decision.
+For each complete unit, with finite positive baseline (A) and candidate (B)
+values, v4 records one natural-log contrast as `unit_effects[].log_ratio`:
+
+```text
+z = ((log B_AB - log A_AB) + (log B_BA - log A_BA)) / 2
+```
+
+If the true ratio is `m` and the second position multiplies the metric by
+`p` in both blocks, the ratios are `m*p` and `m/p`, so `z = log(m)`.
+The multiplier may vary between units. Different multipliers in the two
+blocks leave a residual of `log(p_AB / p_BA) / 2`. The design cannot rule
+out asymmetric carryover, subject-by-position interactions, or arbitrary
+time drift.
+
+For example, suppose AB takes 100 then 120 ms and BA takes 100 then
+110 ms. Identical builds fit these observations: the second run costs
+20% extra in AB and 10% in BA. A slower B also fits: take a common
+position multiplier of `sqrt(1.20 * 1.10)`, a B/A ratio of
+`sqrt(1.20 / 1.10)` and allow each block its own starting level. The
+reported latency effect is −4.45% in either case. Repeating those same
+four numbers narrows no uncertainty about **which explanation is true**.
+Run identical subjects through the same sequence as a separate A/A
+control. A similar offset there would challenge attribution to B; a
+quiet control cannot rule out carryover specific to B.
+
+Scheduler `4.0.0` binds
+`percentile-cluster-bootstrap-of-unit-log-ratio-median`. The estimand is the
+population median of the unit log contrasts, mapped back to signed percent.
+For each resample, draw as many complete units as observed, with replacement,
+and take the median of their `z` values. Compute the two equal-tail percentiles
+of these medians. Medians and percentile interpolation use type 7 on the log
+scale. Transform the original median and each endpoint with `100 * expm1(z)`
+for `higher`, or `-100 * expm1(z)` for `lower`, reversing the endpoints in
+the latter case. The result retains exact zero estimates.
+
+Compare on the log scale before converting to percent. Near 100% loss,
+very different remaining ratios can round to the same percent. With
+`s = 1` for higher and `s = -1` for lower, map each percent boundary
+`p = ±T` to `s * 100 * log(1 + s*p/100)` and compare it with `s * 100 * z`.
+A boundary requiring a nonpositive ratio is unreachable. Treat a difference
+of at most eight floating-point steps toward zero at a nonzero boundary
+as equality; report that exact boundary in percent. This rule uses the
+recorded floating-point values, not the original decimal strings.
+
+The confidence level is **nominal**. Resampling assumes independent,
+identically distributed units; the fixed schedule does not ensure this.
+Even for seven i.i.d. continuous unit contrasts, the limiting 95% bootstrap
+percentile interval for the median spans the second to sixth ordered
+observations. Its coverage is only `1 - 2*(1+7)/2^7 = 87.5%`. More bootstrap
+draws reduce simulation noise, not this coverage error. Identical units
+produce a point interval, which still enters the A/B decision rule; it does
+not establish zero population variance.
 
 Let `[low, high]` be the confidence interval and `T` the non-negative declared
 regression threshold. After every execution, identity, population,
@@ -235,6 +286,22 @@ insufficient to choose a performance decision. `failed/regressed` describes
 the recorded metric and threshold only; it is not proof of a universal
 PostgreSQL regression.
 
+### Reading historical v3 results
+
+`ab-show`, `ab-verify` and bundle verification still support the original
+[v3 protocol](../schemas/benchmark-ab-protocol.schema.json) and
+[v3 run](../schemas/benchmark-ab-run.schema.json). Scheduler `3.0.0` uses
+`percentile-cluster-bootstrap-of-block-median`: resample whole units but
+take the median of the pooled block percentages. Replay preserves that
+arithmetic, digest and summary. Mixed schema, scheduler or method versions
+are rejected.
+
+Verification reproduces the historical decision; it does not correct its
+position bias. With equal subjects and 100 then 120 in both orders, the v3
+latency estimate is −1.67% (a regression at a 1% threshold). The v4 estimate
+is zero. Obtain new evidence under v4 instead of relabeling historical runs.
+The decision-free A/A v1 diagnostics keep their original block calculation.
+
 ## Fail-closed decision gate
 
 A performance verdict is possible only when all of these conditions hold:
@@ -242,7 +309,9 @@ A performance verdict is possible only when all of these conditions hold:
 1. Protocol and run artifacts independently verify and their digests bind.
 2. The exact predeclared block order was executed without substituted or
    overlapping series populations.
-3. At least `min_valid_units` complete AB/BA units are eligible.
+3. Both plans agree on the minimum valid trial count. At least
+   `min_valid_units = max(5, ceil(min_valid_trials / 2))` complete AB/BA
+   units are eligible.
 4. Every series is measurement-class, passed, mutually comparable, and uses the
    declared runtime, comparison key, metric direction, and allowed subject
    difference.
@@ -252,8 +321,8 @@ A performance verdict is possible only when all of these conditions hold:
 6. The paired analysis is recomputed from referenced series rather than trusted
    from stored summary fields.
 7. Every trial's narrow effective `pg_settings` evidence independently
-   re-parses, remains stable within its arm, and has no pending restart. The
-   both subjects prove one cross-arm server version; `pg_config` also proves a
+   re-parses, remains stable within its arm, and has no pending restart.
+   Both subjects prove one cross-arm server version; `pg_config` also proves a
    value-and-unit difference, while `native_toolchain` instead proves
    role-bound seven-file executable bytes with matching observed versions for
    all seven tools.
@@ -341,6 +410,9 @@ bundle captures the full transitive closure: the A/B directory, both complete
 series, and every linked experiment run. Relocated verification checks
 containment and never depends on the producer's old absolute path.
 
+For native series the verifier checks the toolchain directory and file
+modes, including the copies inside each arm. Extract your own bundle into
+a fresh directory with `tar -xpzf` to preserve them under a restrictive umask.
 The deterministic archive extracts as:
 
 ```text

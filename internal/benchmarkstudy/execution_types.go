@@ -14,11 +14,13 @@ import (
 )
 
 const (
-	ProtocolSchemaVersion  = "pgworkbench.benchmark-study-protocol/v1"
-	RunSchemaVersion       = "pgworkbench.benchmark-study-run/v1"
-	ExecutionSchemaVersion = "pgworkbench.benchmark-study-execution/v1"
-	ExecutionPolicy        = "fixed-schedule-stop-on-error-no-retry-or-replacement/v1"
-	maxStudyJSONBytes      = 16 << 20
+	legacyProtocolSchemaVersion = "pgworkbench.benchmark-study-protocol/v1"
+	legacyRunSchemaVersion      = "pgworkbench.benchmark-study-run/v1"
+	ProtocolSchemaVersion       = "pgworkbench.benchmark-study-protocol/v2"
+	RunSchemaVersion            = "pgworkbench.benchmark-study-run/v2"
+	ExecutionSchemaVersion      = "pgworkbench.benchmark-study-execution/v1"
+	ExecutionPolicy             = "fixed-schedule-stop-on-error-no-retry-or-replacement/v1"
+	maxStudyJSONBytes           = 16 << 20
 )
 
 type QualificationProtocol struct {

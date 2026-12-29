@@ -167,7 +167,7 @@ the table makes that storage boundary explicit.
 | `pgworkbench.benchmark-trial/v1` | [`benchmark-trial.schema.json`](../schemas/benchmark-trial.schema.json) | `trials/NNN.json` |
 | `pgworkbench.benchmark-environment/v1` | [`benchmark-environment.schema.json`](../schemas/benchmark-environment.schema.json) | `environment.json` after at least one valid trial establishes the series environment |
 | `pgworkbench.benchmark-scenario-pack/v1` | [`benchmark-scenario-pack.schema.json`](../schemas/benchmark-scenario-pack.schema.json) | pack-bound series `protocol/scenario-pack.json`; portable full file inventory whose exact bytes and independently recomputed pack digest are bound from `result.json` |
-| `pgworkbench.native-toolchain/v1` | [`native-toolchain.schema.json`](../schemas/native-toolchain.schema.json) | native ordinary-benchmark and operation series `protocol/native-toolchain/manifest.json`, A/A `toolchain/manifest.json`, and A/B v3 `toolchains/<role>/manifest.json`; each linked ordinary series also keeps its canonical series-local snapshot. Every manifest binds an identity-only snapshot of seven native PostgreSQL executables and their observed versions; adjacent installation/system dependencies and source/build provenance remain unattested |
+| `pgworkbench.native-toolchain/v1` | [`native-toolchain.schema.json`](../schemas/native-toolchain.schema.json) | native ordinary-benchmark and operation series `protocol/native-toolchain/manifest.json`, A/A `toolchain/manifest.json`, and A/B v3–v4 `toolchains/<role>/manifest.json`; each linked ordinary series also keeps its canonical series-local snapshot. Every manifest binds an identity-only snapshot of seven native PostgreSQL executables and their observed versions; adjacent installation/system dependencies and source/build provenance remain unattested |
 | `pgworkbench.benchmark-series/v1` | [`benchmark-series.schema.json`](../schemas/benchmark-series.schema.json) | `result.json` |
 | `pgworkbench.benchmark-series/v2` | [`benchmark-series.schema.json`](../schemas/benchmark-series.schema.json) | PgBouncer-target `result.json`; requires the runner-owned published PgBouncer port, while direct-PostgreSQL producers remain exact v1 and omit the inactive field |
 | `pgworkbench.benchmark-comparison/v1` | [`benchmark-comparison.schema.json`](../schemas/benchmark-comparison.schema.json) | `benchmark compare --json` output; not persisted automatically |
@@ -179,15 +179,21 @@ the table makes that storage boundary explicit.
 | `pgworkbench.benchmark-aa-bundle/v1` | [`benchmark-aa-bundle-inventory.schema.json`](../schemas/benchmark-aa-bundle-inventory.schema.json) | `benchmark-aa-bundle.json` at the extracted A/A bundle root |
 | `pgworkbench.benchmark-noise-profile/v1` | [`benchmark-noise-profile.schema.json`](../schemas/benchmark-noise-profile.schema.json) | `runs/benchmark-design/<id>/noise-profile.json`; derived only from a completed independently verified A/A closure and remains calibration-only |
 | `pgworkbench.benchmark-design/v1` | [`benchmark-design.schema.json`](../schemas/benchmark-design.schema.json) | existing `runs/benchmark-design/<id>/design.json`; byte-preserving read/verify support, marked legacy planning-only and ineligible as a current-method design |
-| `pgworkbench.benchmark-design/v2` | [`benchmark-design-v2.schema.json`](../schemas/benchmark-design-v2.schema.json) | current `design-create` output; explicit independent-normal model, calibration sigma upper bound, finite-sample power enumeration and Student-t interval for the same unit-center mean |
+| `pgworkbench.benchmark-design/v2` | [`benchmark-design-v2.schema.json`](../schemas/benchmark-design-v2.schema.json) | historical study v1 input; explicit independent-normal model, calibration sigma upper bound, finite-sample power enumeration and Student-t interval for the same unit-center mean |
+| `pgworkbench.benchmark-noise-profile/v2` | [`benchmark-noise-profile-v2.schema.json`](../schemas/benchmark-noise-profile-v2.schema.json) | A/A raw quartets and directed log-point noise; v1 remains readable for older designs |
+| `pgworkbench.benchmark-design/v3` | [`benchmark-design-v3.schema.json`](../schemas/benchmark-design-v3.schema.json) | current fixed sample size and conditional power for the mean directed log contrast |
 | `pgworkbench.benchmark-design-bundle/v1` | [`benchmark-design-bundle-inventory.schema.json`](../schemas/benchmark-design-bundle-inventory.schema.json) | `benchmark-design-bundle.json` at the extracted design bundle root; inventories the design plus the complete transitive A/A closure |
-| `pgworkbench.benchmark-study-preview/v1` | [`benchmark-study-preview.schema.json`](../schemas/benchmark-study-preview.schema.json) | offline design-v2 applicability and balanced seeded schedule preview; no execution or host qualification |
+| `pgworkbench.benchmark-study-preview/v1` | [`benchmark-study-preview.schema.json`](../schemas/benchmark-study-preview.schema.json) | offline design applicability and balanced seeded schedule preview; no execution or host qualification |
 | `pgworkbench.benchmark-study-protocol/v1` | [`benchmark-study-protocol.schema.json`](../schemas/benchmark-study-protocol.schema.json) | immutable study protocol binding verified design, specifications, schedule and execution policy |
 | `pgworkbench.benchmark-study-execution/v1` | [`benchmark-study-execution.schema.json`](../schemas/benchmark-study-execution.schema.json) | exact scheduled attempt journal; missing or invalid outcomes cannot produce a completed study decision |
 | `pgworkbench.benchmark-study-run/v1` | [`benchmark-study-run.schema.json`](../schemas/benchmark-study-run.schema.json) | independently rederived study result with complete source inventory and model-conditional mean/Student-t analysis |
+| `pgworkbench.benchmark-study-protocol/v2` | [`benchmark-study-protocol-v2.schema.json`](../schemas/benchmark-study-protocol-v2.schema.json) | binds design v3, schedule and log-ratio analysis to new outcomes |
+| `pgworkbench.benchmark-study-run/v2` | [`benchmark-study-run-v2.schema.json`](../schemas/benchmark-study-run-v2.schema.json) | log-point model and back-transformed effect and interval in ordinary percent |
 | `pgworkbench.benchmark-study-bundle/v1` | [`benchmark-study-bundle.schema.json`](../schemas/benchmark-study-bundle.schema.json) | closed `benchmark-study-bundle.json` at the extracted outer root; includes the complete self-contained study, design/calibration and fresh trial evidence |
 | `pgworkbench.benchmark-ab-protocol/v3` | [`benchmark-ab-protocol.schema.json`](../schemas/benchmark-ab-protocol.schema.json) | `runs/benchmark-ab/<id>/protocol.json`; binds `pg_config` or the bounded native executable-byte-set subject plus the assigned-GUC parser/source contract |
 | `pgworkbench.benchmark-ab-run/v3` | [`benchmark-ab-run.schema.json`](../schemas/benchmark-ab-run.schema.json) | `runs/benchmark-ab/<id>/result.json`; includes independently derived per-arm effective-settings assessment |
+| `pgworkbench.benchmark-ab-protocol/v4` | [`benchmark-ab-protocol-v4.schema.json`](../schemas/benchmark-ab-protocol-v4.schema.json) | fixes the median of complete AB/BA log contrasts and bootstrap settings |
+| `pgworkbench.benchmark-ab-run/v4` | [`benchmark-ab-run-v4.schema.json`](../schemas/benchmark-ab-run-v4.schema.json) | records unit log ratios, signed percent effect and interval, including exact zeros |
 | `pgworkbench.benchmark-ab-bundle/v1` | [`benchmark-ab-bundle-inventory.schema.json`](../schemas/benchmark-ab-bundle-inventory.schema.json) | `benchmark-ab-bundle.json` at the extracted A/B bundle root |
 | `pgworkbench.benchmark-history/v1` | [`benchmark-history.schema.json`](../schemas/benchmark-history.schema.json) | `runs/benchmark-history/<id>/result.json`; compatible series over time in one canonical environment-population digest, normalizing only the native snapshot's run-specific location, always descriptive |
 | `pgworkbench.benchmark-history-bundle/v1` | [`benchmark-history-bundle-inventory.schema.json`](../schemas/benchmark-history-bundle-inventory.schema.json) | `benchmark-history-bundle.json` at the extracted history bundle root |
@@ -581,18 +587,18 @@ directories. The complete contract is in [benchmark-aa.md](benchmark-aa.md).
 ### Immutable design closure
 
 `design-create` is offline. It accepts only a completed, independently verified
-A/A closure, derives one `pgworkbench.benchmark-noise-profile/v1`, and writes it
-beside one `pgworkbench.benchmark-design/v2` under
+A/A closure, derives one `pgworkbench.benchmark-noise-profile/v2`, and writes it
+beside one `pgworkbench.benchmark-design/v3` under
 `runs/benchmark-design/<id>/`. The profile treats a
 complete AB/BA pair as one independent unit. The design fixes its effect and
 practical-boundary inputs, conditional confidence and power targets,
 randomization seed, derived unit count, exclusion policy, and no-extension
-stopping rule before a later study runs. V2 uses sample SD and a one-sided sigma
+stopping rule before a later study runs. V3 uses log-point sample SD and a one-sided sigma
 bound to plan a Student-t interval of the mean of these same unit centers;
 the independent-normal/common-variance assumptions require explicit operator
-acknowledgement. V1 remains readable and verifiable with its original wire
-semantics and digests, but is legacy planning-only. Neither version executes
-or feeds the unchanged A/B v3 path.
+acknowledgement. V1 and v2 are verified with their original semantics and
+digests. Only v3 is eligible for new studies. A/B v4 estimates a median
+instead and does not consume any design.
 
 The design bundle contains that directory plus the source A/A run, both source
 series, and every distinct linked experiment run. Its inventory binds the
@@ -625,7 +631,7 @@ baseline and candidate stay as ordinary immutable series under
 artifact-root-relative references for both series and A/B-run-relative file
 references for the protocol and before/after qualification records. The
 verifier reopens both complete series and bookends, reconstructs every block,
-reruns paired analysis, re-parses every narrow effective `pg_settings` source,
+reruns the recorded paired analysis (v3 pooled block percentages or v4 unit log ratios), re-parses every narrow effective `pg_settings` source,
 requires within-arm stability and a real cross-arm value/unit difference, and
 re-derives the terminal decision. `ab-bundle`
 captures that complete closure plus every linked experiment run in a sorted

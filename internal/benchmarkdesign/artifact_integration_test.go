@@ -45,10 +45,10 @@ func TestCreateAndIndependentVerifyFromCompletedAA(t *testing.T) {
 	if created.Profile.Calibration.RunID != fixture.result.RunID || created.Profile.Calibration.ResultDigest != fixture.result.Digest || created.Profile.Calibration.SourceClosureTreeDigest != fixture.result.SourceClosure.TreeDigest {
 		t.Fatalf("noise profile does not bind the verified A/A identity: %#v", created.Profile.Calibration)
 	}
-	if created.Profile.Estimate.UnitsN != 5 || len(created.Profile.Units) != 5 || created.Profile.Estimate.ConservativeScalePct != 0 {
-		t.Fatalf("zero-effect A/A was not reduced to five complete AB/BA units: %#v", created.Profile.Estimate)
+	if created.Profile.LogEstimate.UnitsN != 5 || len(created.Profile.LogUnits) != 5 || created.Profile.LogEstimate.SampleStddevLogPoints != 0 {
+		t.Fatalf("zero-effect A/A was not reduced to five complete AB/BA units: %#v", created.Profile.LogEstimate)
 	}
-	if created.Design.V2.SampleSize.Noise.MinimumNoiseScalePct != options.MinimumNoiseScalePct || created.Design.V2.SampleSize.FixedUnits != MinimumUnits || created.Design.V2.SampleSize.FixedBlocks != 2*MinimumUnits {
+	if created.Design.V2.SampleSize.Noise.Log.MinimumNoiseScalePct != options.MinimumNoiseScalePct || created.Design.V2.SampleSize.FixedUnits != MinimumUnits || created.Design.V2.SampleSize.FixedBlocks != 2*MinimumUnits {
 		t.Fatalf("fixed design does not bind the declared zero-noise floor: %#v", created.Design.V2.SampleSize)
 	}
 	if created.Design.V2.CalibrationOutcomeReuseAllowed || created.Design.V2.PostObservationExtensionAllowed || created.Design.V2.StoppingRule != StoppingRule || created.Design.V2.CalibrationUse != CalibrationUse {
@@ -125,10 +125,12 @@ func TestVerifierRejectsRedigestedDerivedTampering(t *testing.T) {
 		path := filepath.Join(created.Dir, "noise-profile.json")
 		var profile NoiseProfile
 		readDesignJSON(t, path, &profile)
-		profile.Units[0].ABEffectPct = 2
-		profile.Units[0].BAEffectPct = 2
-		profile.Units[0].CenterEffectPct = 2
-		profile.Estimate, err = deriveEstimate(profile.Units)
+		profile.LogUnits[0].ABArmB *= 1.02
+		profile.LogUnits[0].CenterLogPoints, err = profile.LogUnits[0].center(profile.Population.Direction)
+		if err != nil {
+			t.Fatal(err)
+		}
+		profile.LogEstimate, err = deriveLogEstimate(profile.LogUnits, profile.Population.Direction)
 		if err != nil {
 			t.Fatal(err)
 		}

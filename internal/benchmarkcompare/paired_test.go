@@ -22,7 +22,7 @@ func TestAnalyzePairedMatchesPreM21WireGolden(t *testing.T) {
 		pairedUnit(100, 106, 100, 100),
 		pairedUnit(100, 99, 100, 107),
 	}
-	content, err := json.Marshal(AnalyzePaired(units, validPairedOptions("higher")))
+	content, err := json.Marshal(ReplayPairedV3(units, validPairedOptions("higher")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestAnalyzePairedDiagnosticsSharesCalculationWithoutDecisionFields(t *testi
 		ConfidenceLevel:    options.ConfidenceLevel,
 		Seed:               options.Seed,
 	})
-	analysis := AnalyzePaired(units, options)
+	analysis := ReplayPairedV3(units, options)
 	if diagnostics.Status != "complete" || diagnostics.AlgorithmVersion != PairedDiagnosticsVersion {
 		t.Fatalf("unexpected decision-free diagnostics: %#v", diagnostics)
 	}
@@ -126,7 +126,7 @@ func TestAnalyzePairedNormalizesHigherAndLowerEffects(t *testing.T) {
 			direction:    "higher",
 			abCandidate:  110,
 			baCandidate:  120,
-			wantMedian:   15,
+			wantMedian:   100 * (math.Sqrt(1.1*1.2) - 1),
 			wantStatus:   "passed",
 			wantDecision: "improved",
 		},
@@ -135,7 +135,7 @@ func TestAnalyzePairedNormalizesHigherAndLowerEffects(t *testing.T) {
 			direction:    "lower",
 			abCandidate:  110,
 			baCandidate:  120,
-			wantMedian:   -15,
+			wantMedian:   -100 * (math.Sqrt(1.1*1.2) - 1),
 			wantStatus:   "failed",
 			wantDecision: "regressed",
 		},
@@ -172,7 +172,7 @@ func TestAnalyzePairedBootstrapResamplesWholeCounterbalanceUnits(t *testing.T) {
 	// flattened blocks independently would produce a non-zero interval.
 	units := repeatedPairedUnits(5,
 		PairedBlock{Valid: true, Baseline: 1, Candidate: 0.5},
-		PairedBlock{Valid: true, Baseline: 1, Candidate: 1.5},
+		PairedBlock{Valid: true, Baseline: 1, Candidate: 2},
 	)
 	options := validPairedOptions("higher")
 	threshold := 60.0
@@ -233,6 +233,8 @@ func TestAnalyzePairedRejectsMalformedBlockValues(t *testing.T) {
 	}{
 		{"zero baseline", func(unit *CounterbalanceUnit) { unit.AB.Baseline = 0 }, "baseline must be finite and non-zero"},
 		{"zero candidate", func(unit *CounterbalanceUnit) { unit.AB.Candidate = 0 }, "candidate must be finite and non-zero"},
+		{"negative baseline", func(unit *CounterbalanceUnit) { unit.BA.Baseline = -1 }, "must be positive"},
+		{"negative candidate in partial unit", func(unit *CounterbalanceUnit) { unit.AB.Valid = false; unit.BA.Candidate = -1 }, "must be positive"},
 		{"nan baseline", func(unit *CounterbalanceUnit) { unit.BA.Baseline = math.NaN() }, "baseline must be finite and non-zero"},
 		{"infinite candidate", func(unit *CounterbalanceUnit) { unit.BA.Candidate = math.Inf(1) }, "candidate must be finite and non-zero"},
 		{"overflowing effect", func(unit *CounterbalanceUnit) {

@@ -71,8 +71,8 @@ func newRuntimeFixture(t *testing.T, runtimes ...string) runtimeFixture {
 		DesignID: "runtime-study-design", MinimumDetectableEffectPct: 20, PracticalRegressionThresholdPct: 5,
 		ConfidenceLevel: .95, PowerTarget: .8, AssumeIndependentNormalCenters: true, RandomizationSeed: 29, MinimumNoiseScalePct: 1,
 	})
-	if err != nil || design.Design.V2 == nil {
-		t.Fatalf("create verified v2 design: %v", err)
+	if err != nil || design.Design.V2 == nil || design.Design.V2.SchemaVersion != benchmarkdesign.DesignSchemaVersionV3 {
+		t.Fatalf("create verified v3 design: %v", err)
 	}
 	specBytes, err := os.ReadFile(filepath.Join(root, "benchmarks", "aa", "calibration.env"))
 	if err != nil {

@@ -1,13 +1,10 @@
 package benchmarkcampaign
 
 import (
-	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	bundletest "github.com/r314tive/postgres-experiment-workbench/internal/artifactbundle/testfixture"
 	metricstest "github.com/r314tive/postgres-experiment-workbench/internal/benchmarkmetrics/testfixture"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkplan"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkrun"
@@ -212,7 +210,7 @@ func TestCampaignBundleIsDeterministicRelocatableAndTransitivelyComplete(t *test
 	}
 
 	extracted := filepath.Join(t.TempDir(), "relocated")
-	rootName := extractCampaignArchive(t, firstOutput, extracted)
+	rootName := bundletest.Extract(t, firstOutput, extracted)
 	relocatedRoot := filepath.Join(extracted, rootName)
 	relocatedCampaign := filepath.Join(relocatedRoot, "runs", "benchmark-campaign", campaign.CampaignID)
 	verification, verifyErr := VerifyBundle(relocatedRoot, relocatedCampaign)
@@ -304,7 +302,7 @@ func TestCampaignBundleTamperMatrix(t *testing.T) {
 		t.Fatal(err)
 	}
 	baseParent := filepath.Join(t.TempDir(), "base")
-	rootName := extractCampaignArchive(t, archive, baseParent)
+	rootName := bundletest.Extract(t, archive, baseParent)
 	base := filepath.Join(baseParent, rootName)
 
 	tests := []struct {
@@ -578,68 +576,6 @@ func campaignEnv(values []string) map[string]string {
 		}
 	}
 	return result
-}
-
-func extractCampaignArchive(t *testing.T, archivePath, destination string) string {
-	t.Helper()
-	file, err := os.Open(archivePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gzipReader, err := gzip.NewReader(file)
-	if err != nil {
-		_ = file.Close()
-		t.Fatal(err)
-	}
-	reader := tar.NewReader(gzipReader)
-	rootName := ""
-	for {
-		header, nextErr := reader.Next()
-		if errors.Is(nextErr, io.EOF) {
-			break
-		}
-		if nextErr != nil {
-			t.Fatal(nextErr)
-		}
-		clean := filepath.Clean(filepath.FromSlash(header.Name))
-		if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-			t.Fatalf("unsafe archive path: %s", header.Name)
-		}
-		parts := strings.Split(filepath.ToSlash(clean), "/")
-		if rootName == "" {
-			rootName = parts[0]
-		} else if parts[0] != rootName {
-			t.Fatalf("archive has multiple roots: %s and %s", rootName, parts[0])
-		}
-		target := filepath.Join(destination, clean)
-		switch header.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				t.Fatal(err)
-			}
-		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			output, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, copyErr := io.Copy(output, reader)
-			if closeErr := output.Close(); copyErr != nil || closeErr != nil {
-				t.Fatalf("extract archive: copy=%v close=%v", copyErr, closeErr)
-			}
-		default:
-			t.Fatalf("unsupported archive entry: %s type=%d", header.Name, header.Typeflag)
-		}
-	}
-	if closeErr := gzipReader.Close(); closeErr != nil {
-		t.Fatal(closeErr)
-	}
-	if closeErr := file.Close(); closeErr != nil {
-		t.Fatal(closeErr)
-	}
-	return rootName
 }
 
 func copyCampaignTree(t *testing.T, source, destination string) {

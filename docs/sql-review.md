@@ -51,7 +51,7 @@ in the first workspace alongside handoff.md. Inspect it before sharing.
 Keep it byte-for-byte. Never send a `Private trial archive:` file, even if
 the run stopped before printing the final summary.
 
-New v2 handoffs contain verified, reduced run bundles (4 MiB each maximum)
+New v3 handoffs contain verified, reduced run bundles (4 MiB each maximum)
 encoded in JSON. The local review.tar.gz and logs are private. The shared
 copy omits stdout, scan logs and arbitrary files. It replaces the absolute
 spec path, local pack name and free-form verdict message with portable
@@ -64,7 +64,9 @@ recomputed for the portable copy. Use the same build to verify it.
 probe statements and observed values are preserved verbatim. Use synthetic
 inputs only. Read both the report and the exported plan. Do not send an
 old v1 handoff: it can contain personal paths and raw logs. It remains
-readable; inspect the inputs and rerun to produce a new v2 archive.
+readable. You can still inspect, compare and reassess v1 and v2 observations.
+For a negative control, inspect the SQL and run both plans again to record
+the conditions in v3. Changing the version label cannot supply missing data.
 Each run binds the trial ID, fresh batch identity and full plan to its
 experiment spec. This detects substitutions, not a dishonest producer
 rebuilding all evidence. Authenticate the sender separately.
@@ -133,19 +135,30 @@ or a switch between a file and inline SQL. Either breaks a match.
 
 ### Can the test catch a mistake?
 
+Try the [three-row backfill](../examples/review/regions/README.md) with
+two saved handoffs and a separate psql check. One update replaces a manual
+value, the other leaves it alone.
+
 Suppose I accidentally assign Ada's label to Lin and Lin's to Ada. A check
 that sorts the labels without their IDs still gets the right answer. What
 would convince you that your check catches this mistake?
 
 Write down what you expect **before** reading the results. Keep that plan
 outside the proposed change, for instance in an earlier commit. Give it
-the exact SQL under review. To check the observations against it offline:
+the exact SQL under review. In CI, take the plan and fixtures from a
+trusted revision and replace only the migration file with the proposed
+SQL. Otherwise an edit to the SQL and its expected result can pass together.
+To check the observations against that plan offline:
 
     ./pgworkbench report review --handoff received.json --assess proposed/plan.json
 
 The recorded verdict stays put. `Local expectations: contradicted` names
 the step and shows the expected and observed text, command tag or lock
-outcome. A local match can coexist with a recorded failure and vice versa.
+outcome. For multiple differences, the report counts affected steps
+and trials separately: a wrong value and a wrong row count can come from
+the same statement. If the first mismatch is a long value, a preview
+locates the first differing character. The full values follow.
+A local match can coexist with a recorded failure and vice versa.
 `Expectations: unchanged` means the answers agree with the author's.
 Neither agreement nor a different answer establishes who wrote the plan
 or when. Unlike `--compare`, this output may contain row values.
@@ -155,6 +168,52 @@ Only the answers may differ: `expected`, an existing `expected_rows` and
 step order and names, file paths, SQL, checks and measurements fixed.
 If you change what was observed, rerun the plan. A new check cannot
 recover a column that the original query never returned.
+
+For scripts, ask for a decision without printing SQL, row values or paths:
+
+    ./pgworkbench report review --handoff received.json --assess proposed/plan.json --json
+
+```json
+{"format":"pgworkbench-review-assessment-v1","recorded_verdict":"failed","decision":"match","differing_fields":0}
+```
+
+This example shows just the verdict fields. The run failed the author's
+checks but satisfied the local ones. Two digests identify the comparison:
+
+- `handoff_digest` is the SHA-256 of the exact archive bytes.
+- `local_plan_digest` covers the resolved plan: declarations, expected
+  answers, relative file names and SQL contents. Moving the directory or
+  reformatting the JSON leaves it unchanged. Editing a referenced SQL
+  file changes it, even when the JSON file stays the same.
+
+Keep the handoff, the local plan directory (including every referenced SQL
+file), the binary version and the complete JSON response. A plan exported
+with `--input` loses file provenance and cannot replace that directory.
+Move the files elsewhere, rerun the same command offline and compare the
+entire JSON response. The digests identify inputs, not authors or dates.
+To see all observations and command tags, run the report without `--assess`.
+
+Keep stdout separate from stderr. Only `match` exits zero. On exit 1, check for
+a complete JSON object of the format above **before** interpreting the result:
+
+- `contradicted`: at least one observation disagrees with a local answer.
+- `not_comparable`: the plan asks a different question or changes the
+  experiment. The count is null because no answers were compared.
+  `incompatible_fields` lists only the fields that prevent comparison,
+  not edits to the expected answers. To see both, use `--compare`. For example,
+  `["check"]` means the saved observation cannot answer the new check;
+  `["sql"]` means the SQL bytes differ. Use the text report for locations.
+- `inconclusive`: a trial failed outside its recorded checks. A failed
+  workload, a log scan failure or an abnormal probe exit takes precedence
+  over any agreement or disagreement with the local answers. A saved
+  value can survive a process failure. The review probe normally exits
+  0 for agreement or 1 for a mismatch with complete observations.
+
+An unreadable or invalid archive or plan yields no decision. Never treat a
+nonzero exit alone as a contradiction. The count is of differing fields,
+not independent defects: one lost row can affect both the initial check
+and the retry. This mode does not accept `--control`; use the text report
+below for a two-run comparison.
 
 Now try a **negative control**. In two separate directories, `proposed/`
 and `control/`, keep identical copies of the [example](../examples/review/handoff.json)
@@ -197,9 +256,32 @@ pass. The pair returns `Negative control: not distinguished` and exits 1.
 The two controls for comparison are the **local** plans. Only one
 file-backed, counted UPDATE or DELETE after the first step may differ,
 including repeated uses of that file. Keep its path and operation fixed.
-Use distinct v2 batches with matching PostgreSQL versions, architectures
-and known engine commits. Differences outside the changed migration do
-not count. This is not a timing or WAL comparison.
+Use distinct v3 batches with matching PostgreSQL versions, architectures
+and known engine commits. If a control step outside the migration also
+disagrees, even a later check of the same missing row, the pair is not
+comparable. For a comparable pair, a candidate that contradicts its own
+plan makes the result inconclusive. You still see each archive's differences
+from its own plan. This is not a timing or WAL comparison.
+
+The report compares two more digests per trial. **Setup files** covers
+`.env.example`, the default postgresql.conf, the single topology and the
+smoke profile's profile.env and 00_setup.sql. The full pack digest also
+includes the trial-specific spec, so even identical repeats can have
+different pack digests. **Initial session settings** covers DateStyle,
+TimeZone, IntervalStyle, standard_conforming_strings, server and client
+encodings, and database collation and character classification (datcollate
+and datctype), sampled as the review role before seeding. A difference
+in either digest makes the pair `not comparable`. The report says which
+changed. Run both plans from the same unmodified pack. A comment-only
+edit to the setup file also changes its digest.
+
+These are narrow checks. They don't compare every server setting, track
+changes made by the SQL, or show that the same rows were selected. Check
+the actual seed values, especially dates, keys and pre-existing labels.
+If the seed randomly chooses one key, 1 or 3, then `k < 2` and `k <= 2`
+always agree on the same input. A row count of one hides the difference
+between starting with 3 and starting with 1. Record the key *before*
+deleting anything.
 
 Without a control, exit 0 means the observations match the local plan.
 With a control, exit 0 also requires a mismatch on the control migration
@@ -223,6 +305,9 @@ Check the inputs before attributing a difference to the edit. If the
 cutoff comes from the clock, the two runs can straddle midnight. Even
 the original SQL would then delete the event on the second run. Use the
 same explicit instant in both versions and check the boundary row by ID.
+Use unambiguous date literals. For example, `02/01/2040` falls on opposite
+sides of January 15 under MDY and DMY. A seed check that counts rows will
+miss this difference. Record the dates alongside the IDs.
 
 A recorded failure despite matching the original checks is inconclusive,
 not a successful assessment. Invalid evidence, incompatible plans and

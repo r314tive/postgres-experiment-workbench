@@ -120,6 +120,9 @@ func run(args []string) error {
 		case "review":
 			return reportReview(args[2:])
 		case "query":
+			if len(args) > 2 && args[2] == "--explain" {
+				return reportQueryCoverage(os.Stdout, args[2:])
+			}
 			return reportQueryArchive(args[2:])
 		case "warmup":
 			return reportWarmupArchive(args[2:])
@@ -362,6 +365,7 @@ func usage() {
   pgworkbench scan failures [path...]
   pgworkbench report run <run-dir-or-id> [output.md]
   pgworkbench report query --archive <query.tar.gz> [output.html]
+  pgworkbench report query --explain <plan.json> --node <path> [--show-conditions] [--json]
   pgworkbench report warmup --archive <warmup.tar.gz> [output.html]
   pgworkbench report compare [--raw] <baseline-run-dir> <candidate-run-dir>
   pgworkbench report summary [--output output.md] <series-dir|run-dir> [run-dir...]

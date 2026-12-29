@@ -13,13 +13,16 @@ import (
 )
 
 const (
-	ProtocolSchemaVersion  = "pgworkbench.benchmark-ab-protocol/v3"
-	ProtocolArtifactType   = "pgworkbench.benchmark-ab-protocol"
-	RunSchemaVersion       = "pgworkbench.benchmark-ab-run/v3"
-	RunArtifactType        = "pgworkbench.benchmark-ab-run"
-	SchedulerVersion       = "3.0.0"
-	SubjectPGConfig        = "pg_config"
-	SubjectNativeToolchain = "native_toolchain"
+	ProtocolArtifactType    = "pgworkbench.benchmark-ab-protocol"
+	ProtocolSchemaVersion   = ProtocolArtifactType + "/v4"
+	ProtocolSchemaVersionV3 = ProtocolArtifactType + "/v3"
+	RunArtifactType         = "pgworkbench.benchmark-ab-run"
+	RunSchemaVersion        = RunArtifactType + "/v4"
+	RunSchemaVersionV3      = RunArtifactType + "/v3"
+	SchedulerVersion        = "4.0.0"
+	SchedulerVersionV3      = "3.0.0"
+	SubjectPGConfig         = "pg_config"
+	SubjectNativeToolchain  = "native_toolchain"
 )
 
 type NativeToolchainIdentity struct {

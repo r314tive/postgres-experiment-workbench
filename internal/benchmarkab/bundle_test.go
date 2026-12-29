@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/r314tive/postgres-experiment-workbench/internal/artifactbundle"
 )
 
 func TestCompareBundleFilesFailsClosedOnTamperAndExtras(t *testing.T) {
@@ -34,7 +36,7 @@ func TestCopyTreeRejectsSymlink(t *testing.T) {
 	if err := os.Symlink("file", filepath.Join(source, "link")); err != nil {
 		t.Fatal(err)
 	}
-	if err := copyTree(source, destination); err == nil {
+	if err := artifactbundle.StageBenchmarkTree(source, destination); err == nil {
 		t.Fatal("bundle copied a symlink")
 	}
 }

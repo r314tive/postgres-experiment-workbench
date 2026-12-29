@@ -108,8 +108,13 @@ func TestCompareTrialShapeAndOrder(t *testing.T) {
 		"a": {Question: "Q", Limits: "fixture", Steps: []Step{b, a}}, "c": in}
 	want := "a step 1 \"First\": name, sql, check, expected\na step 2 \"Second\": name, sql, check, expected\n" +
 		"b: missing from local plan\nz: question\nz: limits\nz: step count (recorded 2, local 1)\nc: only in local plan"
-	if err := p.Compare(local); err == nil || err.Error() != want {
+	err := p.Compare(local)
+	if err == nil || err.Error() != want {
 		t.Fatal(err)
+	}
+	fields := []string{"check", "expected", "limits", "name", "question", "sql", "steps", "trials"}
+	if diff, ok := err.(*PlanMismatch); !ok || !reflect.DeepEqual(diff.Fields(), fields) {
+		t.Fatalf("mismatch fields: %#v", err)
 	}
 }
 

@@ -1,0 +1,72 @@
+{
+  "schema_version": "pgworkbench.adoption-pilot-record/v2",
+  "artifact_type": "pgworkbench.adoption-pilot-record",
+  "record_status": "template",
+  "pilot_id": "external-handoff",
+  "recorded_at": "2026-08-13T00:00:00Z",
+  "candidate": {
+    "version": "0.2.0",
+    "asset_fingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+    "git_commit": "1111111111111111111111111111111111111111",
+    "pack_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "participant": {
+    "identifier": "replace-with-author-id",
+    "relationship": "external-non-maintainer"
+  },
+  "execution": {
+    "guide_ref": "docs/sql-review.md@v0.2.0",
+    "scenario": "review/retention",
+    "runtime": "native",
+    "os": "darwin",
+    "arch": "arm64",
+    "postgres_major": 17,
+    "started_at": "2026-08-13T00:00:00Z",
+    "finished_at": "2026-08-13T00:00:01Z",
+    "authored_or_modified_scenario": true,
+    "maintainer_shell_access": false
+  },
+  "acceptance_predicate": "The reviewer distinguishes the seeded migration error from an archive failure, identifies the affected key and states what this test does not cover.",
+  "cleanup": {
+    "status": "not-required",
+    "details": "Template only; record how the disposable runtime was stopped and removed."
+  },
+  "result": {
+    "status": "incomplete",
+    "summary": "Template only; no external pilot has been performed.",
+    "bundle_evidence": {
+      "ref": "urn:example:replace-handoff",
+      "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    "maintainer_verification": {
+      "ref": "urn:example:replace-verification",
+      "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+    }
+  },
+  "unresolved_friction": [],
+  "assurance": {
+    "production_safety_claim": false,
+    "representative_performance_claim": false,
+    "benchmark_decision_claim": false
+  },
+  "independent_review": {
+    "reviewer": {
+      "identifier": "replace-with-reviewer-id",
+      "relationship": "external-non-maintainer"
+    },
+    "reviewed_bundle_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "review_evidence": {
+      "ref": "urn:example:replace-review",
+      "digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+    },
+    "seeded_defect": "Replace with the withheld defect after the reviewer has returned a decision.",
+    "seeded_defect_found": false,
+    "limitations": "Replace with the scope and missing evidence named by the reviewer.",
+    "private_logs_used": false,
+    "author_intervention": false,
+    "author_checkout_used": false,
+    "relocated_bundle_verified": false,
+    "local_sql_matched": false,
+    "replayed_after_inspection": false
+  }
+}

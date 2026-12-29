@@ -13,6 +13,7 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkaa"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkartifact"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkdesign"
+	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkeffect"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkplan"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkqualify"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkrun"
@@ -31,13 +32,28 @@ func protocolDigest(p Protocol) (string, error) {
 // VerifyProtocol checks the closed wire contract. Verify additionally reopens
 // the complete design and source closure and rebuilds its embedded preview.
 func VerifyProtocol(p Protocol) error {
-	if p.SchemaVersion != ProtocolSchemaVersion || !benchmarkrun.ValidRunID(p.RunID) || !benchmarkrun.ValidRunID(p.RunID+"-a-t100") || !benchmarkrun.ValidRunID(p.RunID+"-b-t100") {
+	if (p.SchemaVersion != ProtocolSchemaVersion && p.SchemaVersion != legacyProtocolSchemaVersion) || !benchmarkrun.ValidRunID(p.RunID) || !benchmarkrun.ValidRunID(p.RunID+"-a-t100") || !benchmarkrun.ValidRunID(p.RunID+"-b-t100") {
 		return fmt.Errorf("unsupported study protocol identity")
 	}
 	if p.Runtime != "native" && p.Runtime != "docker" || p.Runtime != p.Preview.CalibrationPopulation.Runtime {
 		return fmt.Errorf("study runtime differs from calibration")
 	}
-	if p.ExecutionPolicy != ExecutionPolicy || p.PlanningAssumption != benchmarkdesign.PlanningAssumptionV2 {
+	assumption := benchmarkdesign.PlanningAssumptionV3
+	wantAnalysis := benchmarkdesign.AnalysisPlanV2{
+		Method: benchmarkdesign.AnalysisMethodV3, UnitDefinition: benchmarkdesign.UnitDefinition,
+		CenterMethod: benchmarkdesign.UnitCenterMethodV3, Estimand: benchmarkdesign.EstimandV3,
+		RegressionCriterion: benchmarkdesign.RegressionCriterionV3, ConfidenceLevel: p.Analysis.ConfidenceLevel,
+	}
+	if p.SchemaVersion == legacyProtocolSchemaVersion {
+		assumption = benchmarkdesign.PlanningAssumptionV2
+		wantAnalysis.Method = benchmarkdesign.AnalysisMethodV2
+		wantAnalysis.CenterMethod = benchmarkdesign.UnitCenterMethod
+		wantAnalysis.Estimand = benchmarkdesign.EstimandV2
+		wantAnalysis.RegressionCriterion = benchmarkdesign.RegressionCriterionV2
+	} else if _, err := benchmarkeffect.RegressionPoints(p.Preview.PracticalRegressionThresholdPct, p.Preview.CalibrationPopulation.Direction); err != nil {
+		return fmt.Errorf("study regression threshold: %w", err)
+	}
+	if p.ExecutionPolicy != ExecutionPolicy || p.PlanningAssumption != assumption {
 		return fmt.Errorf("unsupported study execution policy or model")
 	}
 	preview := p.Preview
@@ -55,8 +71,8 @@ func VerifyProtocol(p Protocol) error {
 	if preview.SampleSize != (SampleSize{Units: n, Blocks: 2 * n, TrialsPerArm: 2 * n, IndividualRuns: 4 * n, RequiredValidUnits: n}) {
 		return fmt.Errorf("study fixed population is inconsistent")
 	}
-	if p.Analysis.Method != benchmarkdesign.AnalysisMethodV2 || p.Analysis.UnitDefinition != benchmarkdesign.UnitDefinition || p.Analysis.CenterMethod != benchmarkdesign.UnitCenterMethod || p.Analysis.Estimand != benchmarkdesign.EstimandV2 || p.Analysis.RegressionCriterion != benchmarkdesign.RegressionCriterionV2 || p.Analysis.ConfidenceLevel < .8 || p.Analysis.ConfidenceLevel > .99 {
-		return fmt.Errorf("study analysis is not the design-v2 unit-mean method")
+	if p.Analysis != wantAnalysis || !studyFinite(p.Analysis.ConfidenceLevel) || p.Analysis.ConfidenceLevel < .8 || p.Analysis.ConfidenceLevel > .99 {
+		return fmt.Errorf("study analysis does not match the protocol's design model")
 	}
 	policyDigest, err := benchmarkqualify.PolicyDigest(p.Qualification.Policy)
 	population := preview.CalibrationPopulation
@@ -109,7 +125,7 @@ func prepareRun(root string, catalog speccatalog.Catalog, designInput, baselineI
 		return preparedRun{}, fmt.Errorf("study inputs changed after preflight")
 	}
 	verified, err := benchmarkdesign.Verify(root, designInput)
-	if err != nil || !verified.IsValid() || verified.Design == nil || verified.Design.V2 == nil {
+	if err != nil || !verified.IsValid() || verified.Design == nil || verified.Design.V2 == nil || verified.Design.V2.SchemaVersion != benchmarkdesign.DesignSchemaVersionV3 {
 		return preparedRun{}, fmt.Errorf("study design changed after preflight: %v", err)
 	}
 	design := verified.Design.V2
@@ -184,11 +200,8 @@ func prepareRun(root string, catalog speccatalog.Catalog, designInput, baselineI
 		return preparedRun{}, err
 	}
 	defer os.RemoveAll(stage)
-	if err := os.Chmod(stage, 0o755); err != nil {
-		return preparedRun{}, err
-	}
 	for _, name := range []string{"inputs", "evidence", "qualification"} {
-		if _, err := pathguard.EnsureDirectory(stage, name, 0o755); err != nil {
+		if _, err := stageDirectory(stage, name); err != nil {
 			return preparedRun{}, err
 		}
 	}
@@ -270,6 +283,22 @@ func calibrationClosure(root string, preview Preview) (benchmarkaa.Protocol, []b
 	return protocol, series, refs, nil
 }
 
+// Only for descendants of this preparation's private staging directory.
+// The inventory requires 0755 even if the caller's umask is more restrictive.
+// Never change the permissions of the stage itself or the source catalog.
+func stageDirectory(root, relative string) (string, error) {
+	dir, err := pathguard.EnsureDirectory(root, relative, artifactbundle.DirectoryMode)
+	if err != nil {
+		return "", err
+	}
+	for path := relative; path != "."; path = filepath.Dir(path) {
+		if err := os.Chmod(filepath.Join(root, path), artifactbundle.DirectoryMode); err != nil {
+			return "", err
+		}
+	}
+	return dir, nil
+}
+
 func snapshotInputs(root, destination string, plans ...benchmarkplan.Plan) error {
 	seen := map[string]string{}
 	for _, plan := range plans {
@@ -311,7 +340,7 @@ func snapshotInputs(root, destination string, plans ...benchmarkplan.Plan) error
 				}
 				continue
 			}
-			parent, err := pathguard.EnsureDirectory(destination, filepath.Dir(filepath.FromSlash(input.relative)), 0o755)
+			parent, err := stageDirectory(destination, filepath.Dir(filepath.FromSlash(input.relative)))
 			if err != nil {
 				return err
 			}

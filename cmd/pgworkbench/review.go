@@ -65,7 +65,12 @@ func readReview(path string, portable []byte) (sqlreview.Trial, error) {
 		if !checked.Valid() || checked.Verdict == nil || checked.Verdict.ExperimentSpecID != sqlreview.ID {
 			return fmt.Errorf("invalid SQL review archive: %s", strings.Join(checked.Issues, "; "))
 		}
-		t.Status = checked.Verdict.Status
+		v := checked.Verdict
+		t.Status = v.Status
+		// __review_probe exits 1 on a mismatch. A complete observation
+		// file can also survive an abnormal exit after the final write.
+		t.FailedOutsideChecks = v.WorkloadExit != 0 || v.ScanExit != 0 ||
+			(v.AssertExit != 0 && v.AssertExit != 1)
 		manifest, err := runartifact.LoadOptionalEnv(filepath.Join(dir, "manifest.env"))
 		if err != nil {
 			return err

@@ -273,6 +273,7 @@ func benchmarkDesignRenderFixture() benchmarkdesign.Result {
 	return benchmarkdesign.Result{
 		Dir: "/tmp/design-render",
 		Profile: benchmarkdesign.NoiseProfile{
+			SchemaVersion: benchmarkdesign.NoiseProfileSchemaVersion, Population: benchmarkdesign.Population{EffectiveSettingsNames: []string{}}, Units: []benchmarkdesign.NoiseUnit{},
 			Calibration: benchmarkdesign.CalibrationRef{RunID: "aa-render"},
 		},
 		Design: benchmarkdesign.DesignDocument{V1: &benchmarkdesign.Design{

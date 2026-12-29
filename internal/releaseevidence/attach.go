@@ -57,6 +57,11 @@ type derivedGateAttachment struct {
 	ArtifactType  string
 	Adapter       string
 	Subject       string
+	Reviewer      string
+}
+
+func (d derivedGateAttachment) evidenceRecord() *EvidenceRecord {
+	return &EvidenceRecord{SchemaVersion: d.SchemaVersion, ArtifactType: d.ArtifactType, Adapter: d.Adapter, Subject: d.Subject, Reviewer: d.Reviewer}
 }
 
 type gateAttachHooks struct {
@@ -169,12 +174,7 @@ func attachGate(options GateAttachOptions, hooks gateAttachHooks) (GateAttachRes
 			CapturedAt: derived.CapturedAt,
 			RunID:      derived.RunID,
 			RunAttempt: derived.RunAttempt,
-			Record: &EvidenceRecord{
-				SchemaVersion: derived.SchemaVersion,
-				ArtifactType:  derived.ArtifactType,
-				Adapter:       derived.Adapter,
-				Subject:       derived.Subject,
-			},
+			Record:     derived.evidenceRecord(),
 			Assurance: &EvidenceAssurance{
 				Durability:   EvidenceDurabilityAsserted,
 				Authenticity: EvidenceAuthenticityUnverified,
@@ -415,6 +415,39 @@ func inspectArtifactHeader(content []byte) (artifactHeader, error) {
 	return header, nil
 }
 
+// Reconstruct the recorded transition, not an upgrade to today's pilot rules.
+// The target adapter comes from the attached revision, never the pilot file.
+func replayGateRecord(content []byte, header artifactHeader, index Index, requestedGate, adapter string) (derivedGateAttachment, error) {
+	legacyStarter := adapter == AdoptionPilotAdapter && header.SchemaVersion == AdoptionPilotSchema
+	legacyAuthor := adapter == IndependentAuthoringPilotAdapter && header.SchemaVersion == AdoptionPilotSchema && requestedGate == "independent_authoring_reproduction"
+	legacyReview := adapter == IndependentAuthoringPilotAdapterV2 && header.SchemaVersion == AdoptionPilotSchemaV2 &&
+		!boundStarter(index.Gates.AdoptionPilot1) && !boundStarter(index.Gates.AdoptionPilot2)
+	if header.ArtifactType != AdoptionPilotType || !(legacyStarter || legacyAuthor || legacyReview) {
+		return adaptGateRecord(content, header, index, requestedGate)
+	}
+	var record AdoptionPilotRecord
+	parse := strictjson.Parse
+	if legacyReview {
+		parse = strictjson.ParseRequired
+	}
+	if err := parse(content, &record); err != nil {
+		return derivedGateAttachment{}, err
+	}
+	if !legacyAuthor {
+		return derivePilot(record, index, requestedGate, true)
+	}
+	if err := validateAdoptionPilotRecord(record, index.Candidate); err != nil {
+		return derivedGateAttachment{}, err
+	}
+	if !requiredBool(record.Execution.AuthoredOrModifiedScenario, true) || record.Result.Status != GateStatusPassed {
+		return derivedGateAttachment{}, fmt.Errorf("historical independent authoring requires a passed authored or modified scenario")
+	}
+	return derivedGateAttachment{
+		Gate: requestedGate, Status: GateStatusPassed, CapturedAt: record.RecordedAt, SchemaVersion: AdoptionPilotSchema,
+		ArtifactType: AdoptionPilotType, Adapter: IndependentAuthoringPilotAdapter, Subject: record.Participant.Identifier,
+	}, nil
+}
+
 func adaptGateRecord(content []byte, header artifactHeader, index Index, requestedGate string) (derivedGateAttachment, error) {
 	switch {
 	case header.SchemaVersion == ExternalDriverVerificationSchema && header.ArtifactType == ExternalDriverVerificationType:
@@ -519,9 +552,9 @@ func adaptGateRecord(content []byte, header artifactHeader, index Index, request
 			status = GateStatusPassed
 		}
 		return derivedGateAttachment{Gate: "critical_finding_review", Status: status, CapturedAt: record.Decision.RecordedAt, SchemaVersion: record.SchemaVersion, ArtifactType: record.ArtifactType, Adapter: CriticalFindingReviewAdapter}, nil
-	case header.SchemaVersion == AdoptionPilotSchema && header.ArtifactType == AdoptionPilotType:
+	case oneOf(header.SchemaVersion, AdoptionPilotSchema, AdoptionPilotSchemaV2) && header.ArtifactType == AdoptionPilotType:
 		var record AdoptionPilotRecord
-		if err := strictjson.Parse(content, &record); err != nil {
+		if err := strictjson.ParseRequired(content, &record); err != nil {
 			return derivedGateAttachment{}, err
 		}
 		return pilotAttachment(record, index, requestedGate)
@@ -615,7 +648,9 @@ func finalizeDerivedDecision(index *Index, recordedAt string) error {
 		RecordedAt: recordedAt,
 		Reasons:    []string{"Readiness decision pending independent recomputation."},
 	}
-	derived := Verify(*index)
+	// Preserve historical decision bytes even if an old author-only
+	// attachment is open under today's independent review requirement.
+	derived := verifyIndex(*index, false)
 	if !derived.Valid {
 		return fmt.Errorf("derive attached release evidence decision: %s", joinIssues(derived.Issues))
 	}

@@ -6,7 +6,7 @@ import (
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkdesign"
 )
 
-// ScheduleAlgorithm is the algorithm named by the frozen benchmark-design/v2
+// ScheduleAlgorithm is the algorithm named by the shared benchmark-design v2/v3
 // randomization contract. BuildSchedule defines its exact consumption order.
 const ScheduleAlgorithm = benchmarkdesign.RandomizationAlgorithm
 

@@ -2,12 +2,13 @@
 
 Release and v1 decisions use durable records tied to one candidate rather than
 a feature checklist or current workflow status. The
-three tracked templates are:
+tracked templates are:
 
 - [`release-evidence-index.json`](../evidence/templates/release-evidence-index.json),
   validated by
   [`release-evidence-index.schema.json`](../schemas/release-evidence-index.schema.json);
 - [`adoption-pilot-record.json`](../evidence/templates/adoption-pilot-record.json),
+  [`adoption-review-record.json`](../evidence/templates/adoption-review-record.json),
   validated by
   [`adoption-pilot-record.schema.json`](../schemas/adoption-pilot-record.schema.json);
 - [`critical-finding-review.json`](../evidence/templates/critical-finding-review.json),
@@ -168,6 +169,14 @@ cleanup, result, unresolved friction, bundle evidence, and where required an
 independent maintainer verification. At least one scenario must be authored or
 modified without maintainer shell access.
 
+Run the two starter pilots before recording the review. Give one participant
+the author role and the other the reviewer role. Keep the answer key out of
+the handoff. For example, two cleanups can both delete one row and then zero
+but leave different keys. Ask the reviewer which keys survived, whether they
+would accept the change and what the observations cannot establish. Preserve
+their response before disclosing the seeded defect. Inspect the SQL before
+replay; a verified archive is not authorization to run its contents.
+
 A passed pilot covers only its guide and scenario. Its schema keeps
 production-safety, representative-performance, and benchmark-decision claims
 false; it carries no recovery, RTO, or SLA claim.
@@ -309,11 +318,44 @@ uses the trust model above.
 `adoption_pilot_1` or `adoption_pilot_2`; attachment derives `passed` or
 `failed` only from a completed pilot result, never a caller-supplied status.
 The predecessor stores the pseudonymous external participant identity, so the
-other pilot slot rejects the same person. A completed, passed pilot that records
-an authored/modified scenario, no maintainer shell access, and independent
-bundle verification may additionally attach to
-`independent_authoring_reproduction`. Its claim remains limited to the recorded
-guide and scenario.
+other pilot slot rejects the same person. Two successful starter runs alone
+do not establish independent review.
+
+For each new starter record, copy `candidate.asset_fingerprint` from the
+index and use exactly `docs/authoring-tutorial.md@<tag>` as
+`execution.guide_ref`. The tag alone does not identify a guide. Give the
+scenario, acceptance criterion, outcome and cleanup details. Record each
+unresolved difficulty with its severity and a nonblank summary; use
+`unresolved_friction: []` if there were none. The record still uses the
+v1 JSON format. New attachments identify these checks in the index with
+adapter `pgworkbench.adoption-pilot-record/pilot/v2`.
+
+For `independent_authoring_reproduction`, attach a separate
+`pgworkbench.adoption-pilot-record/v2` after both starter records pass.
+Use the [SQL handoff guide](sql-review.md#hand-off-a-change-for-independent-review)
+from the candidate. Set `execution.guide_ref` to `docs/sql-review.md@<tag>`
+(for example, `docs/sql-review.md@v0.2.7`). A passed review requires this
+guide and native macOS for creation and replay. Starter runs can use other
+supported runtimes.
+Use the author's identifier in `participant` and the other participant's
+identifier in `independent_review.reviewer`. Keep the same candidate.
+Copy `candidate.asset_fingerprint` from the index. The review's
+`recorded_at` cannot precede either starter record.
+The author's bundle, maintainer verification and reviewer's response each
+need a distinct reference and digest. Set `reviewed_bundle_digest` to the
+digest of the exact bundle the reviewer received. Record the seeded defect
+and limitations after the reviewer returns their decision.
+
+Passing requires that the reviewer found the defect, verified the relocated
+bundle, matched the local SQL and replayed it after inspection, without
+private logs, author intervention or the author's checkout. A missed defect
+is a failed review; a missing answer is not a completed review. A failed
+migration can be the right result for a successful review. These records
+are declarations: matching digests do not authenticate the participants or
+verify nested objects. Historical authoring records without a reviewer do
+not meet the current review requirement. Keep those records intact. If a
+legacy attachment already occupies that gate, start a separate chain for the
+candidate and verify the evidence again. Do not edit the old chain in place.
 
 The asset record embeds the provider inventory and full candidate,
 requires the fixed 16-asset set, and binds the verified manifest asset. The
@@ -371,6 +413,14 @@ reject a gap, wrong predecessor digest, different candidate, missing or extra
 path, duplicate or unsorted row, symlink or non-regular entry, changed bytes,
 size or mode, and an index transplanted from another chain. A valid bundle may
 still have a `NO-GO` head; packaging never changes the decision.
+
+For a historical v3 chain the inventory preserves the outcome under the
+original pilot rules. Check the current index decision separately. A pass
+under the old `pilot/v1` adapter reopens that starter gate: it did not
+require the exact guide or asset fingerprint. A passed review needs two
+current starter passes, and a v1 authoring record cannot establish
+independent review. Recorded failures remain failures. Keep the original
+archive intact and collect fresh evidence in a new chain.
 
 The bundle contains no downloaded gate records, Actions logs, provider
 artifacts, or other external evidence. It verifies only the relocated chain's

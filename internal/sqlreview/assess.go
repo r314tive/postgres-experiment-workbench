@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"unicode/utf8"
 )
 
 // An assessment describes observations, not the success of the original run.
@@ -51,7 +52,7 @@ func (t Trials) Assess(batch string, local Plan) (Assessment, error) {
 		r := t[id].Result
 		if t[id].Status == "failed" {
 			// Verify has already checked that all observations are valid.
-			if matched, _ := r.Matches(); matched {
+			if matched, _ := r.Matches(); matched || t[id].FailedOutsideChecks {
 				a.FailedOutsideChecks = append(a.FailedOutsideChecks, id)
 			}
 		}
@@ -74,7 +75,7 @@ func (t Trials) Assess(batch string, local Plan) (Assessment, error) {
 }
 
 // Contrast requires a separate run of a known-bad migration. Only one
-// counted migration file may vary. A failed setup, a different seed or
+// counted migration file may vary. A failed setup, a different seed check or
 // a mismatch elsewhere must never count as detecting the mutation.
 func (a Assessment) Contrast(control Assessment) (string, error) {
 	if a.batch == control.batch {
@@ -99,8 +100,14 @@ func (a Assessment) Contrast(control Assessment) (string, error) {
 	}
 	for _, id := range a.plan.IDs() {
 		s, other := a.trials[id], control.trials[id]
-		if s.Version != other.Version || s.Arch == "" || s.Arch != other.Arch ||
-			s.Commit == "" || s.Commit == "unverified" || s.Commit != other.Commit {
+		x, y := s.Result.Conditions, other.Result.Conditions
+		switch {
+		case x == nil || y == nil:
+			return "", fmt.Errorf("%s: missing review conditions; rerun both plans with a v3 handoff", id)
+		case x.Setup != y.Setup || x.Settings != y.Settings:
+			return "", fmt.Errorf("%s: different review conditions (setup changed: %t, session settings changed: %t); use the same setup and check the seed values", id, x.Setup != y.Setup, x.Settings != y.Settings)
+		case s.Version != other.Version || s.Arch == "" || s.Arch != other.Arch ||
+			s.Commit == "" || s.Commit == "unverified" || s.Commit != other.Commit:
 			return "", fmt.Errorf("%s: need the same PostgreSQL version, architecture and known engine commit", id)
 		}
 	}
@@ -118,6 +125,28 @@ func (a Assessment) Contrast(control Assessment) (string, error) {
 
 func (a Assessment) String() string {
 	var b strings.Builder
+	if len(a.Differences) > 1 {
+		// Assess appends fields in trial and step order. One write can
+		// contradict both the expected row count and the saved value.
+		steps, trials := 0, 0
+		for i, d := range a.Differences {
+			if i == 0 || d.Trial != a.Differences[i-1].Trial {
+				trials++
+				steps++
+			} else if d.Index != a.Differences[i-1].Index {
+				steps++
+			}
+		}
+		fmt.Fprintf(&b, "Differing fields: %d. Affected steps: %d. Affected trials: %d.\n",
+			len(a.Differences), steps, trials)
+	}
+	if len(a.Differences) != 0 {
+		d := a.Differences[0]
+		if d.Field == "value" && max(utf8.RuneCountInString(d.Expected), utf8.RuneCountInString(d.Observed)) > summaryWidth {
+			fmt.Fprintf(&b, "First difference: %s step %d %q:", d.Trial, d.Index+1, d.Name)
+			writeObservation(&b, d.Expected, d.Observed)
+		}
+	}
 	for _, d := range a.Differences {
 		fmt.Fprintf(&b, "%s step %d %q: %s expected %q, observed %q\n", d.Trial, d.Index+1, d.Name, d.Field, d.Expected, d.Observed)
 	}

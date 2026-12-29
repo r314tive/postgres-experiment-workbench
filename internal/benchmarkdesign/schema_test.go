@@ -81,6 +81,27 @@ func TestBenchmarkDesignSchemasTrackGoContracts(t *testing.T) {
 			},
 		},
 		{
+			file:         "benchmark-noise-profile-v2.schema.json",
+			version:      NoiseProfileSchemaVersionV2,
+			artifactType: NoiseProfileArtifactType,
+			goType:       reflect.TypeOf(noiseProfileV2{}),
+			definitions: map[string]reflect.Type{
+				"noise_unit":     reflect.TypeOf(LogNoiseUnit{}),
+				"noise_estimate": reflect.TypeOf(LogNoiseEstimate{}),
+			},
+		},
+		{
+			file:         "benchmark-design-v3.schema.json",
+			version:      DesignSchemaVersionV3,
+			artifactType: DesignArtifactType,
+			goType:       reflect.TypeOf(DesignV2{}),
+			definitions: map[string]reflect.Type{
+				"sample_size_plan": reflect.TypeOf(SampleSizePlanV2{}),
+				"sigma_plan":       reflect.TypeOf(SigmaPlanV3{}),
+				"analysis_plan":    reflect.TypeOf(AnalysisPlanV2{}),
+			},
+		},
+		{
 			file:         "benchmark-design-bundle-inventory.schema.json",
 			version:      BundleSchemaVersion,
 			artifactType: BundleArtifactType,
@@ -250,8 +271,8 @@ func TestProducedDesignBundleJSONValidatesRepositorySchemas(t *testing.T) {
 		schema string
 		path   string
 	}{
-		{schema: "benchmark-noise-profile.schema.json", path: filepath.Join(extractedDesign, "noise-profile.json")},
-		{schema: "benchmark-design-v2.schema.json", path: filepath.Join(extractedDesign, "design.json")},
+		{schema: "benchmark-noise-profile-v2.schema.json", path: filepath.Join(extractedDesign, "noise-profile.json")},
+		{schema: "benchmark-design-v3.schema.json", path: filepath.Join(extractedDesign, "design.json")},
 		{schema: "benchmark-design-bundle-inventory.schema.json", path: filepath.Join(extractedRoot, BundleInventoryName)},
 	} {
 		t.Run(artifact.schema, func(t *testing.T) {
@@ -625,8 +646,10 @@ func cloneDesignSchemaMap(t *testing.T, value map[string]any) map[string]any {
 func designSchemaNames() []string {
 	return []string{
 		"benchmark-noise-profile.schema.json",
+		"benchmark-noise-profile-v2.schema.json",
 		"benchmark-design.schema.json",
 		"benchmark-design-v2.schema.json",
+		"benchmark-design-v3.schema.json",
 		"benchmark-design-bundle-inventory.schema.json",
 	}
 }

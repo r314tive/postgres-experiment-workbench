@@ -19,9 +19,11 @@ import (
 )
 
 const (
-	studyProtocolSchema  = "benchmark-study-protocol.schema.json"
-	studyRunSchema       = "benchmark-study-run.schema.json"
-	studyExecutionSchema = "benchmark-study-execution.schema.json"
+	currentProtocolSchema = "benchmark-study-protocol-v2.schema.json"
+	currentRunSchema      = "benchmark-study-run-v2.schema.json"
+	studyProtocolSchema   = "benchmark-study-protocol.schema.json"
+	studyRunSchema        = "benchmark-study-run.schema.json"
+	studyExecutionSchema  = "benchmark-study-execution.schema.json"
 )
 
 func assertStudyExecutionSchemaFields(t *testing.T, file, definition string, typ reflect.Type) {
@@ -44,6 +46,9 @@ func assertStudyExecutionSchemaFields(t *testing.T, file, definition string, typ
 	for i := 0; i < typ.NumField(); i++ {
 		tag := strings.Split(typ.Field(i).Tag.Get("json"), ",")
 		if tag[0] == "" || tag[0] == "-" {
+			continue
+		}
+		if file == studyRunSchema && tag[0] == "log_estimate" || file == currentRunSchema && tag[0] == "estimate" {
 			continue
 		}
 		properties = append(properties, tag[0])
@@ -75,6 +80,11 @@ func TestStudyExecutionSchemasTrackGoFields(t *testing.T) {
 		{studyRunSchema, "", reflect.TypeOf(Result{})},
 		{studyRunSchema, "series_ref", reflect.TypeOf(SeriesRef{})},
 		{studyRunSchema, "analysis", reflect.TypeOf(Analysis{})},
+		{currentProtocolSchema, "", reflect.TypeOf(Protocol{})},
+		{currentRunSchema, "", reflect.TypeOf(Result{})},
+		{currentRunSchema, "analysis", reflect.TypeOf(Analysis{})},
+		{currentRunSchema, "log_estimate", reflect.TypeOf(LogEstimate{})},
+		{currentRunSchema, "log_mean_analysis", reflect.TypeOf(benchmarkdesign.LogMeanAnalysis{})},
 		{studyRunSchema, "estimate", reflect.TypeOf(benchmarkdesign.UnitMeanAnalysis{})},
 		{studyRunSchema, "missingness", reflect.TypeOf(MissingnessDiagnostics{})},
 		{studyRunSchema, "diagnostics", reflect.TypeOf(Diagnostics{})},
@@ -90,7 +100,7 @@ func TestStudyExecutionSchemasTrackGoFields(t *testing.T) {
 	} {
 		assertStudyExecutionSchemaFields(t, item.file, item.definition, item.typ)
 	}
-	for file, version := range map[string]string{studyProtocolSchema: ProtocolSchemaVersion, studyRunSchema: RunSchemaVersion, studyExecutionSchema: ExecutionSchemaVersion} {
+	for file, version := range map[string]string{currentProtocolSchema: ProtocolSchemaVersion, currentRunSchema: RunSchemaVersion, studyProtocolSchema: legacyProtocolSchemaVersion, studyRunSchema: legacyRunSchemaVersion, studyExecutionSchema: ExecutionSchemaVersion} {
 		var constant struct {
 			Const string `json:"const"`
 		}
@@ -122,7 +132,7 @@ func studyExecutionSchemaFixtures() map[string]any {
 	value := 10.0
 	policy := benchmarkqualify.Policy{Strict: true, MinMemoryAvailablePct: &value, MinStorageAvailablePct: &value, MaxLoad1PerCPU: &value, RequiredClocksource: "tsc", RequiredGovernor: "performance", RequiredClientPlacement: "same-host"}
 	snapshot := artifactbundle.Snapshot{Files: []artifactbundle.File{{Path: "source/plan.json", Size: 1, Digest: digest, Mode: 0o644}}, Directories: []artifactbundle.Directory{{Path: "source", Mode: 0o755}}}
-	p := Protocol{SchemaVersion: ProtocolSchemaVersion, RunID: "schema-study", Runtime: "native", Preview: preview, Analysis: benchmarkdesign.AnalysisPlanV2{Method: benchmarkdesign.AnalysisMethodV2, UnitDefinition: benchmarkdesign.UnitDefinition, CenterMethod: benchmarkdesign.UnitCenterMethod, Estimand: benchmarkdesign.EstimandV2, ConfidenceLevel: .95, RegressionCriterion: benchmarkdesign.RegressionCriterionV2}, PlanningAssumption: benchmarkdesign.PlanningAssumptionV2, ExecutionPolicy: ExecutionPolicy, Qualification: QualificationProtocol{Policy: policy, PolicyDigest: digest, StorageLabel: "local-ssd", ClientPlacement: "same-host"}, MaxBookendGapSeconds: 7200, NativeToolchainDigest: digest, Inputs: snapshot, CalibrationSources: snapshot, Digest: digest}
+	p := Protocol{SchemaVersion: legacyProtocolSchemaVersion, RunID: "schema-study", Runtime: "native", Preview: preview, Analysis: benchmarkdesign.AnalysisPlanV2{Method: benchmarkdesign.AnalysisMethodV2, UnitDefinition: benchmarkdesign.UnitDefinition, CenterMethod: benchmarkdesign.UnitCenterMethod, Estimand: benchmarkdesign.EstimandV2, ConfidenceLevel: .95, RegressionCriterion: benchmarkdesign.RegressionCriterionV2}, PlanningAssumption: benchmarkdesign.PlanningAssumptionV2, ExecutionPolicy: ExecutionPolicy, Qualification: QualificationProtocol{Policy: policy, PolicyDigest: digest, StorageLabel: "local-ssd", ClientPlacement: "same-host"}, MaxBookendGapSeconds: 7200, NativeToolchainDigest: digest, Inputs: snapshot, CalibrationSources: snapshot, Digest: digest}
 	j := ExecutionJournal{SchemaVersion: ExecutionSchemaVersion, ProtocolDigest: digest, Attempts: []ExecutionAttempt{{Sequence: 1, Block: 1, Position: 1, Role: "baseline", Trial: 1, TrialRunID: "schema-a-1", TrialStatus: "passed", Error: ""}}, TerminalError: "schema-only interrupted prefix"}
 	blocks := []Block{}
 	for _, unit := range preview.Schedule {
@@ -140,9 +150,9 @@ func studyExecutionSchemaFixtures() map[string]any {
 			blocks = append(blocks, block)
 		}
 	}
-	analysis, diagnostics := AnalyzeBlocks(blocks, 5, .95, 5)
+	analysis, diagnostics := analyzeLegacyBlocks(blocks, 5, .95, 5)
 	ref := func(path string) FileRef { return FileRef{Path: path, Digest: digest, Size: 1} }
-	r := Result{SchemaVersion: RunSchemaVersion, RunID: "schema-study", RunDir: ".", Protocol: ref("protocol.json"), Execution: ref("execution.json"), StartedAt: "2026-09-09T00:00:00Z", FinishedAt: "2026-09-09T00:01:00Z", Baseline: SeriesRef{Role: "baseline", RunID: "schema-study-a", Ref: "runs/benchmarks/schema-study-a", ResultDigest: digest}, Candidate: SeriesRef{Role: "candidate", RunID: "schema-study-b", Ref: "runs/benchmarks/schema-study-b", ResultDigest: digest}, SourceClosure: snapshot, SourceTreeDigest: digest, Blocks: blocks, Analysis: analysis, Diagnostics: diagnostics, Qualification: QualificationResult{Before: ref("qualification/before.json"), After: ref("qualification/after.json"), Assessment: benchmarkqualify.BookendAssessment{Status: benchmarkqualify.BookendStatusRecordedPolicyPassed, Reasons: []string{}, BeforeArtifactDigest: digest, AfterArtifactDigest: digest, BeforePolicyDigest: digest, AfterPolicyDigest: digest, BeforeStableHostClassDigest: digest, AfterStableHostClassDigest: digest}}, EffectiveSettings: benchmarkpaired.EffectiveSettingsAssessment{Status: "verified-different", Names: []string{"shared_buffers"}, BaselineServerVersionNum: "170009", CandidateServerVersionNum: "170009", EffectiveDifferences: []string{"shared_buffers"}, Reasons: []string{}}, Status: "completed", Decision: analysis.Decision, Reasons: []string{}, Digest: digest}
+	r := Result{SchemaVersion: legacyRunSchemaVersion, RunID: "schema-study", RunDir: ".", Protocol: ref("protocol.json"), Execution: ref("execution.json"), StartedAt: "2026-09-09T00:00:00Z", FinishedAt: "2026-09-09T00:01:00Z", Baseline: SeriesRef{Role: "baseline", RunID: "schema-study-a", Ref: "runs/benchmarks/schema-study-a", ResultDigest: digest}, Candidate: SeriesRef{Role: "candidate", RunID: "schema-study-b", Ref: "runs/benchmarks/schema-study-b", ResultDigest: digest}, SourceClosure: snapshot, SourceTreeDigest: digest, Blocks: blocks, Analysis: analysis, Diagnostics: diagnostics, Qualification: QualificationResult{Before: ref("qualification/before.json"), After: ref("qualification/after.json"), Assessment: benchmarkqualify.BookendAssessment{Status: benchmarkqualify.BookendStatusRecordedPolicyPassed, Reasons: []string{}, BeforeArtifactDigest: digest, AfterArtifactDigest: digest, BeforePolicyDigest: digest, AfterPolicyDigest: digest, BeforeStableHostClassDigest: digest, AfterStableHostClassDigest: digest}}, EffectiveSettings: benchmarkpaired.EffectiveSettingsAssessment{Status: "verified-different", Names: []string{"shared_buffers"}, BaselineServerVersionNum: "170009", CandidateServerVersionNum: "170009", EffectiveDifferences: []string{"shared_buffers"}, Reasons: []string{}}, Status: "completed", Decision: analysis.Decision, Reasons: []string{}, Digest: digest}
 	return map[string]any{studyProtocolSchema: p, studyExecutionSchema: j, studyRunSchema: r}
 }
 
@@ -308,7 +318,7 @@ func TestStudyExecutionSchemasValidateProducedArtifacts(t *testing.T) {
 		if !failed && err != nil || failed && (err == nil || result.Status == "completed") {
 			t.Fatalf("failed=%t status=%s error=%v", failed, result.Status, err)
 		}
-		for file, schema := range map[string]string{"protocol.json": studyProtocolSchema, "execution.json": studyExecutionSchema, "result.json": studyRunSchema} {
+		for file, schema := range map[string]string{"protocol.json": currentProtocolSchema, "execution.json": studyExecutionSchema, "result.json": currentRunSchema} {
 			content, err := os.ReadFile(filepath.Join(result.ArtifactDir, file))
 			if err != nil {
 				t.Fatal(err)

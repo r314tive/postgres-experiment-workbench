@@ -48,7 +48,7 @@ func validateTrackedArtifacts(t *testing.T, registry *Registry, repoRoot string)
 		{"compatibility-matrix.schema.json", []string{"compatibility/matrix.json"}},
 		{"go-module-inventory.schema.json", []string{"third_party/go-modules.json"}},
 		{"release-evidence-index.schema.json", []string{"evidence/templates/release-evidence-index.json"}},
-		{"adoption-pilot-record.schema.json", []string{"evidence/templates/adoption-pilot-record.json"}},
+		{"adoption-pilot-record.schema.json", []string{"evidence/templates/adoption-pilot-record.json", "evidence/templates/adoption-review-record.json"}},
 		{"critical-finding-review.schema.json", []string{"evidence/templates/critical-finding-review.json"}},
 		{"operation-benchmark-spec.schema.json", mustGlob(t, repoRoot, "benchmarks/operations/*/*.json")},
 		{"benchmark-driver-sysbench-config.schema.json", []string{"configs/benchmark-drivers/sysbench-postgresql.json"}},

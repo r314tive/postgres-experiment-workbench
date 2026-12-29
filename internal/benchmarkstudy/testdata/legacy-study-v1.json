@@ -1,0 +1,66 @@
+{
+  "blocks": [
+    {"number":1,"unit":1,"planned_order":"AB","baseline_value":100,"candidate_value":81},
+    {"number":2,"unit":1,"planned_order":"BA","baseline_value":100,"candidate_value":82},
+    {"number":3,"unit":2,"planned_order":"AB","baseline_value":100,"candidate_value":83},
+    {"number":4,"unit":2,"planned_order":"BA","baseline_value":100,"candidate_value":84},
+    {"number":5,"unit":3,"planned_order":"BA","baseline_value":100,"candidate_value":80},
+    {"number":6,"unit":3,"planned_order":"AB","baseline_value":100,"candidate_value":81},
+    {"number":7,"unit":4,"planned_order":"BA","baseline_value":100,"candidate_value":82},
+    {"number":8,"unit":4,"planned_order":"AB","baseline_value":100,"candidate_value":83},
+    {"number":9,"unit":5,"planned_order":"AB","baseline_value":100,"candidate_value":84},
+    {"number":10,"unit":5,"planned_order":"BA","baseline_value":100,"candidate_value":80}
+  ],
+  "analysis": {
+    "method": "student-t-interval-of-unit-center-mean/v2",
+    "scope": "conditional-on-design-v2-model",
+    "status": "complete",
+    "decision": "regressed",
+    "confidence_level": 0.95,
+    "practical_regression_threshold_pct": 5,
+    "expected_units": 5,
+    "complete_units": 5,
+    "units": [
+      {
+        "unit": 1,
+        "ab_effect_pct": -18.999999999999993,
+        "ba_effect_pct": -18.000000000000004,
+        "center_effect_pct": -18.5
+      },
+      {
+        "unit": 2,
+        "ab_effect_pct": -17.000000000000004,
+        "ba_effect_pct": -16.000000000000004,
+        "center_effect_pct": -16.500000000000004
+      },
+      {
+        "unit": 3,
+        "ab_effect_pct": -18.999999999999993,
+        "ba_effect_pct": -19.999999999999996,
+        "center_effect_pct": -19.499999999999993
+      },
+      {
+        "unit": 4,
+        "ab_effect_pct": -17.000000000000004,
+        "ba_effect_pct": -18.000000000000004,
+        "center_effect_pct": -17.500000000000004
+      },
+      {
+        "unit": 5,
+        "ab_effect_pct": -16.000000000000004,
+        "ba_effect_pct": -19.999999999999996,
+        "center_effect_pct": -18
+      }
+    ],
+    "estimate": {
+      "units_n": 5,
+      "mean_effect_pct": -18,
+      "sample_stddev_pct": 1.118033988749891,
+      "se_pct": 0.4999999999999982,
+      "critical_t": 2.7764451051977908,
+      "ci_low_pct": -19.38822255259889,
+      "ci_high_pct": -16.61177744740111
+    },
+    "reasons": []
+  }
+}

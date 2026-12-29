@@ -87,20 +87,20 @@ Current state:
   Acceptance remains pending until native and Docker A/A artifacts and bundles
   both verify after permission-preserving relocation on a qualifying Linux host
   at the same exact full commit SHA.
-- M2.2a has an offline versioned method correction: v2 uses the mean of AB/BA
-  unit centers consistently for noise, Student-t planning, and analysis under
-  explicit independent-normal/common-variance assumptions. V1 remains readable
-  as legacy planning-only. Local numerical, schema, and closure evidence does
+- M2.2a has an offline versioned method correction: v3 uses the mean of AB/BA
+  log contrasts consistently for noise, Student-t planning, and analysis under
+  explicit independent-normal/common-variance assumptions. V1 and v2 remain
+  verifiable under their original methods. Local numerical, schema, and closure evidence does
   not establish real-host applicability or achieved power.
-- M2.3a adds local offline preflight for verified v2 designs and `pg_config`
+- M2.3a adds local offline preflight for verified v3 designs and `pg_config`
   study specifications, including versioned applicability and a deterministic
   seeded balanced schedule preview. It does not execute a study, observe
   effective settings, or establish host/model applicability.
 - M2.3b adds a local versioned study runner and independent verifier. It binds
-  a verified v2 design to fresh seeded executions and a portable evidence
+  a verified v3 design to fresh seeded executions and a portable evidence
   directory; its mean/Student-t decisions remain model-conditional. Synthetic
   local checks do not establish real-host applicability or achieved power.
-- A/B v3 is unchanged and does not consume the M2.2a artifacts. Linux and full
+- A/B v4 does not consume the M2.2a artifacts. Linux and full
   M2 method acceptance remain pending.
 
 ## M0 — publish v0.2.7
@@ -285,20 +285,21 @@ diagnostic and cannot be `improved` or `regressed`.
 
 ### M2.2 Immutable study design
 
-State: M2.2a offline v2 statistical contract implemented; integration and live
-acceptance remain separate. The prior v1 center-noise/block-median mismatch is
-not an acceptable basis for a new study. This correction does not close the M2
-acceptance gate or alter the existing A/B v3 protocol.
+State: design v3 and study v2 use the same paired log contrast for noise,
+power and inference. Historical design v2 and study v1 retain their original
+block-percentage arithmetic for verification. A/B v4 uses the median of the
+log contrasts; A/B v3 retains the original pooled block median for replay.
+These changes address PGW-001, not the live M2 acceptance gate.
 
 Artifacts:
 
-- `pgworkbench.benchmark-noise-profile/v1`, derived only from verified A/A
+- `pgworkbench.benchmark-noise-profile/v2`, derived only from verified A/A
   evidence;
-- `pgworkbench.benchmark-design/v2`, binding minimum detectable effect,
+- `pgworkbench.benchmark-design/v3`, binding minimum detectable effect,
   practical threshold, conditional confidence/power model, one-sided sigma
   bound, enumerated fixed unit count, mean/Student-t analysis, randomization
-  seed, exclusion policy, and stopping rule. Existing v1 designs are read-only
-  legacy planning artifacts, not automatically eligible new study contracts.
+  seed, exclusion policy, and stopping rule. Older designs are read-only
+  and cannot authorize new studies.
 - `pgworkbench.benchmark-design-bundle/v1`, inventorying the immutable design
   and its complete transitive A/A source closure.
 
@@ -319,12 +320,12 @@ not native or Docker M2.1 acceptance evidence and not an A/B result.
 ### M2.3 Balanced randomized scheduling
 
 M2.3 is split into offline preparation and a separate versioned runtime protocol.
-A/B v3 remains unchanged: it does not consume a benchmark-design artifact or
+A/B v4 does not consume a benchmark-design artifact or
 regenerate a seeded balanced schedule.
 
 #### M2.3a Offline study preflight
 
-The local CLI verifies a complete `benchmark-design/v2` artifact and its
+The local CLI verifies a complete `benchmark-design/v3` artifact and its
 transitive A/A closure, validates both study specifications, checks a versioned
 calibration/study applicability projection, and renders a seeded balanced
 schedule as text or JSON. See [the offline contract](benchmark-study.md).
@@ -347,10 +348,10 @@ tests do not close M2.1 acceptance or the full M2.3 gate.
 #### M2.3b Versioned execution and independent verification
 
 The local [execution contract](benchmark-study-execution.md) introduces
-`pgworkbench.benchmark-study-protocol/v1` and
-`pgworkbench.benchmark-study-run/v1`, produced by `benchmark study-run` and
+`pgworkbench.benchmark-study-protocol/v2` and
+`pgworkbench.benchmark-study-run/v2`, produced by `benchmark study-run` and
 independently checked by `benchmark study-verify`. The protocol binds the
-verified v2 design, method, applicability, frozen subject inputs, exact unit
+verified v3 design, method, applicability, frozen subject inputs, exact unit
 count, regenerated schedule, and calibration-bound qualification policy.
 The self-contained study directory retains the full calibration and fresh
 outcome closures, attempt journal, qualification bookends, result, and summary.
@@ -365,8 +366,8 @@ groups observed blocks by their actual declared orientation. Missing units
 cannot be replaced or dropped to rescue the fixed-size design; all `N` units
 are required, and execution cannot extend after observing results.
 
-The analysis uses the v2 mean of complete unit centers and Student-t interval,
-not the unchanged A/B v3 block-median/bootstrap method. A qualified complete
+The analysis uses the v3 mean of paired log contrasts and Student-t interval,
+not the A/B v4 log-median/bootstrap method. A qualified complete
 study can report only `regressed` or `regression-not-established`; unavailable
 or invalid gates leave the decision `inconclusive`. Failure to establish
 regression is not no-regression, equivalence, or achieved power. Order and time
@@ -601,6 +602,26 @@ them as supported.
 
 ## Development queue
 
+Use [patch reviews](../research/review-bench/README.md) to find decisions
+that a reviewer cannot check from the evidence at hand. An archived review
+can expose a missing observation. It cannot tell us whether Workbench helped.
+For each round:
+
+1. Freeze the inputs and collect independent reviews. Pick one disagreement
+   where a wrong answer would change the decision. Check whether the missing
+   piece is in the input, the reviewer's reasoning or the tool.
+2. Before changing the tool, show the failure on a small example. Include
+   a correct variant and one where the observations leave the answer open.
+   Reuse a PostgreSQL test if it already distinguishes the cases.
+3. On unseen cases compare the same review procedure with and without
+   Workbench. Count decisions another reader can reproduce, false confidence
+   and total effort, including preparation and replay. Keep a regression
+   test for a demonstrated gain. If the change only helps on the example
+   that prompted it, record the miss and reconsider the hypothesis.
+
+Human adoption and Linux acceptance remain open. The DBA workflow below
+does not depend on automating patch discovery.
+
 One CLI workflow: [review](sql-review.md) → one report and archive →
 offline source comparison → inspected replay in a fresh database. Use the
 same step identity, runner and verifier throughout. Implement and test
@@ -632,7 +653,10 @@ locally on macOS first. The following order is intentional:
    limitations and next check. Keep trial identities distinct. Rehearse a
    backfill and a retention cleanup from the guide, then have an external
    author adapt one. Record questions for the author, setup effort and any
-   incorrect conclusions. Fix blockers to independent use before adding scope.
+   incorrect conclusions. Preserve the reviewer's decision rule before
+   showing the answer. Count an offline reread separately from a new
+   execution. Test a changed answer, a missing observation and a run
+   failure [separately](v1-completion-contract.md#required-change-rehearsal).
 
 **Scope freeze:** no general scheduler, LLM verdict, automatic tuning,
 fleet benchmark, replication-lag prediction or additional platform work in
@@ -676,7 +700,7 @@ Closing it still requires:
 3. one qualifying Linux host and the same exact full commit SHA for both paths
    and the repository checks.
 
-Until then, M2.1 remains acceptance-pending. The M2.2a v2 method correction,
+Until then, M2.1 remains acceptance-pending. The M2.2a v3 method correction,
 M2.3a offline preflight, and M2.3b local execution contract do not bypass that
 gate. A suitable host must expose
 the real clocksource and CPU governor needed by the strict A/A policy; macOS,

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TMP_DIR="$(mktemp -d "$REPO_DIR/.tmp/spec-docs.XXXXXX")"
+TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 GO_CACHE="${GO_CACHE:-$REPO_DIR/.tmp/go-cache}"

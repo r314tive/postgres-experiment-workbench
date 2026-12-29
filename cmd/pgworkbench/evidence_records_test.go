@@ -233,6 +233,38 @@ func TestEvidenceRecordsCompiledCLIRelocation(t *testing.T) {
 	}
 }
 
+func starterPilotFixture(candidate releaseevidence.Candidate) releaseevidence.AdoptionPilotRecord {
+	falseValue := false
+	return releaseevidence.AdoptionPilotRecord{
+		SchemaVersion: releaseevidence.AdoptionPilotSchema,
+		ArtifactType:  releaseevidence.AdoptionPilotType,
+		RecordStatus:  "completed",
+		PilotID:       "pilot-a-record",
+		RecordedAt:    "2026-08-14T12:36:00Z",
+		Candidate: releaseevidence.AdoptionPilotCandidate{
+			Version: candidate.Version, GitCommit: candidate.GitCommit,
+			PackDigest: candidate.ScenarioPack.Digest, AssetFingerprint: candidate.AssetFingerprint,
+		},
+		Participant: releaseevidence.AdoptionPilotParticipant{Identifier: "pilot-a", Relationship: "external-non-maintainer"},
+		Execution: releaseevidence.AdoptionPilotExecution{
+			GuideRef: "docs/authoring-tutorial.md@" + candidate.Tag, Scenario: "smoke",
+			Runtime: "native", OS: "linux", Arch: "amd64", PostgresMajor: 16,
+			StartedAt: "2026-08-14T12:34:56Z", FinishedAt: "2026-08-14T12:35:56Z",
+			AuthoredOrModifiedScenario: &falseValue, MaintainerShellAccess: &falseValue,
+		},
+		AcceptancePredicate: "The bounded starter records a verifiable result.",
+		Cleanup:             releaseevidence.AdoptionPilotCleanup{Status: "completed", Details: "Owned disposable target stopped."},
+		Result: releaseevidence.AdoptionPilotResult{
+			Status: "passed", Summary: "Starter completed.",
+			BundleEvidence: &releaseevidence.AdoptionPilotEvidence{Ref: "urn:example:bundle", Digest: "sha256:" + strings.Repeat("d", 64)},
+		},
+		UnresolvedFriction: []releaseevidence.AdoptionPilotFriction{},
+		Assurance: releaseevidence.AdoptionPilotAssurance{
+			ProductionSafetyClaim: &falseValue, RepresentativePerformanceClaim: &falseValue, BenchmarkDecisionClaim: &falseValue,
+		},
+	}
+}
+
 func recordsCLIFixture(t *testing.T, failed bool) (string, string, string) {
 	t.Helper()
 	chain, records := t.TempDir(), t.TempDir()
@@ -245,16 +277,7 @@ func recordsCLIFixture(t *testing.T, failed bool) (string, string, string) {
 	if _, err := releaseevidence.WriteNew(initial, index); err != nil {
 		t.Fatal(err)
 	}
-	falseValue := false
-	record := releaseevidence.AdoptionPilotRecord{
-		SchemaVersion: releaseevidence.AdoptionPilotSchema, ArtifactType: releaseevidence.AdoptionPilotType, RecordStatus: "completed", PilotID: "pilot-a-record", RecordedAt: "2026-08-14T12:36:00Z",
-		Candidate:           releaseevidence.AdoptionPilotCandidate{Version: candidate.Version, GitCommit: candidate.GitCommit, PackDigest: candidate.ScenarioPack.Digest},
-		Participant:         releaseevidence.AdoptionPilotParticipant{Identifier: "pilot-a", Relationship: "external-non-maintainer"},
-		Execution:           releaseevidence.AdoptionPilotExecution{GuideRef: "docs/authoring-tutorial.md@v0.3.0", Scenario: "smoke", Runtime: "native", OS: "linux", Arch: "amd64", PostgresMajor: 16, StartedAt: "2026-08-14T12:34:56Z", FinishedAt: "2026-08-14T12:35:56Z", AuthoredOrModifiedScenario: &falseValue, MaintainerShellAccess: &falseValue},
-		AcceptancePredicate: "The bounded starter records a verifiable result.", Cleanup: releaseevidence.AdoptionPilotCleanup{Status: "completed", Details: "Owned disposable target stopped."},
-		Result:             releaseevidence.AdoptionPilotResult{Status: "passed", Summary: "Starter completed.", BundleEvidence: &releaseevidence.AdoptionPilotEvidence{Ref: "urn:example:bundle", Digest: "sha256:" + strings.Repeat("d", 64)}},
-		UnresolvedFriction: []releaseevidence.AdoptionPilotFriction{}, Assurance: releaseevidence.AdoptionPilotAssurance{ProductionSafetyClaim: &falseValue, RepresentativePerformanceClaim: &falseValue, BenchmarkDecisionClaim: &falseValue},
-	}
+	record := starterPilotFixture(candidate)
 	if failed {
 		record.Result.Status = "failed"
 		record.Result.Summary = "Starter did not satisfy its acceptance predicate."

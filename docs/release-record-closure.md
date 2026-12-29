@@ -93,8 +93,12 @@ directory. It must contain:
 
 Names do not determine which gate a file belongs to: its exact digest and typed
 contents do. One preventive-control record serves all three control paths.
-When the same pilot record also supplies independent authoring reproduction,
-retain it once, not once per attachment. A second byte-identical copy is an
+Current pilots require two v1 starter records attached with the
+[`pilot/v2` adapter](release-evidence.md#adoption-and-review-boundaries)
+and a separate v2 review record. Replaying a historical `pilot/v1`
+attachment checks its bytes but does not award a current starter pass.
+Only historical chains can reuse one starter record for authoring; in that
+case retain it once, not once per attachment. A second byte-identical copy is an
 error even under a different filename. Preserve file modes during transfer.
 
 Keep observations, logs, manifests, checksums and reports outside this directory.

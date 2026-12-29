@@ -5,6 +5,7 @@ every block: some commands reset fixtures or start services. For a first
 run, see [SQL review](sql-review.md) or the [smoke test](try-workbench.md).
 
 - [SQL change review](#sql-change-review)
+- [Read a saved EXPLAIN](#read-a-saved-explain)
 - [Benchmarks](#benchmarks) and [profiles](#profiles)
 - [Workloads](#workloads), [utility tests](#utility-tests) and [topologies](#topologies)
 - [Experiments](#experiments), [datasets](#datasets) and [metrics](#metrics)
@@ -43,8 +44,27 @@ archive and plan for a [deliberately wrong migration](sql-review.md#can-the-test
 
 ```sh
 generated/bin/pgworkbench report review --handoff generated/received.json --assess proposed/plan.json
+generated/bin/pgworkbench report review --handoff generated/received.json --assess proposed/plan.json --json
 generated/bin/pgworkbench report review --handoff generated/received.json --assess proposed/plan.json --control generated/control.json control/plan.json
 ```
+
+The JSON decision identifies both the received archive and the local plan,
+including the SQL read from files. A nonzero exit alone does not mean the
+migration contradicted your expectations. See the [decision rules](sql-review.md#can-the-test-catch-a-mistake).
+
+## Read a saved EXPLAIN
+
+Inspect a plan without connecting to a server. Number children under each
+`Plans` array starting at 1. The root is `1`. The [example](../research/review-bench/OBSERVATIONS.md)
+includes two traces for the same plan.
+
+```sh
+generated/bin/pgworkbench report query --explain research/review-bench/parallel-append/plan.json --node 1.1.1.1.2
+```
+
+Add `--show-conditions` to print expressions, which may contain private
+values. Add `--json` last for machine-readable output. See the [limits
+of worker attribution](query.md#did-a-worker-execute-this-node).
 
 ## Benchmarks
 
@@ -146,9 +166,12 @@ pgworkbench benchmark import-bundle \
 # After extraction, require the import bundle inventory:
 pgworkbench benchmark import-verify --bundle \
   <extracted-root>/imports/<artifact-digest>
-# After extraction, verify the series with the bundle inventory required:
+# Extract your own benchmark bundle into a fresh directory. Preserve the
+# recorded modes (0755 directories, 0644 files) even under umask 077.
+mkdir relocated-benchmark
+tar -xpzf generated/benchmark.tar.gz -C relocated-benchmark
 pgworkbench benchmark run-verify --bundle \
-  <extracted-root>/runs/benchmarks/<series-id>
+  relocated-benchmark/pgworkbench-benchmark-<series-id>/runs/benchmarks/<series-id>
 
 # The same single-node benchmark path works without Docker:
 PGWORKBENCH_NATIVE_BINDIR=/path/to/postgresql/bin \
@@ -197,7 +220,7 @@ pgworkbench benchmark aa-verify --json --bundle \
 # The explicit floor is needed when a synthetic calibration has exact zero
 # observed dispersion; it is a planning assumption, not measured noise.
 pgworkbench benchmark design-create \
-  --design-id read-only-study-v2 \
+  --design-id read-only-study-v3 \
   --minimum-detectable-effect-pct 8 \
   --practical-regression-threshold-pct 5 \
   --confidence 0.95 --power 0.80 \
@@ -205,23 +228,23 @@ pgworkbench benchmark design-create \
   --randomization-seed 29 \
   --minimum-noise-scale-pct 1 \
   <aa-run-id>
-pgworkbench benchmark design-verify read-only-study-v2
+pgworkbench benchmark design-verify read-only-study-v3
 pgworkbench benchmark design-bundle \
-  read-only-study-v2 generated/benchmark-design.tar.gz
+  read-only-study-v3 generated/benchmark-design.tar.gz
 pgworkbench benchmark design-verify --json --bundle \
-  <extracted-root>/runs/benchmark-design/read-only-study-v2
+  <extracted-root>/runs/benchmark-design/read-only-study-v3
 
 # Consume that design through the separate fixed-design study protocol.
 # First create these two prospective specs as described in
 # docs/benchmark-study.md; they are not built-in presets. Both must declare
 # exactly the design's 2N trials per arm and practical threshold.
 pgworkbench benchmark study-preflight \
-  --design read-only-study-v2 \
+  --design read-only-study-v3 \
   --baseline pgbench/study-baseline --candidate pgbench/study-candidate
 # Execution additionally requires the complete strict policy from calibration;
 # the bracket below denotes required options, not literal shell input.
 pgworkbench benchmark study-run \
-  --design read-only-study-v2 \
+  --design read-only-study-v3 \
   --baseline pgbench/study-baseline --candidate pgbench/study-candidate \
   --run-id read-only-study-run [matching-strict-qualification-options]
 pgworkbench benchmark study-verify read-only-study-run
@@ -229,7 +252,7 @@ pgworkbench benchmark study-bundle \
   read-only-study-run generated/benchmark-study.tar.gz
 pgworkbench benchmark study-verify --archive generated/benchmark-study.tar.gz
 
-# Separate legacy A/B v3 workflow: this does NOT consume the design above.
+# Separate A/B v4 workflow: this does NOT consume the design above.
 # It requires its own complete strict policy from docs/benchmark-ab.md:
 pgworkbench benchmark ab-run [analysis-and-qualification-options] \
   <baseline-benchmark> <candidate-benchmark>
@@ -282,17 +305,17 @@ and missingness. Its conclusion is always `diagnostic-only`; see
 
 `benchmark design-create` can turn a completed verified A/A closure into an
 immutable noise profile and prospective fixed-size study design without
-starting a runtime. New v2 designs align noise, finite-sample Student-t power,
-and analysis on the mean of complete AB/BA unit centers. They require an
+starting a runtime. New v3 designs align noise, finite-sample Student-t power,
+and analysis on the mean of complete AB/BA log contrasts. They require an
 explicit independent-normal, common-variance assumption; power is conditional,
-not guaranteed. V1 remains verifiable as legacy planning-only. Neither version
-feeds A/B v3 or makes the still-pending M2.1 Linux gates pass. See
+not guaranteed. Older designs remain verifiable; only v3 can start a study.
+No design feeds A/B v4 or makes the still-pending M2.1 Linux gates pass. See
 [docs/benchmark-design.md](benchmark-design.md).
 
 The current source candidate's separate `study-preflight` → `study-run` →
-`study-verify` path consumes v2 designs. Preflight is offline; execution binds
+`study-verify` path consumes v3 designs. Preflight is offline; execution binds
 new outcomes to the fixed seeded schedule, and verification re-derives its
-unit-mean/Student-t analysis. `study-bundle` packages the entire retained
+log-unit mean and Student-t interval. `study-bundle` packages the entire retained
 closure for required-inventory verification after relocation. Missing required
 outcomes close inference rather than reducing or extending the study. These
 commands are not a claim of availability in older published archives, Linux
@@ -301,7 +324,7 @@ acceptance, achieved power, or absence of model violations. See
 
 The candidate's separate `benchmark ab-run` path may issue a bounded decision
 only after its counterbalanced `AB/BA` schedule, complete fixed qualification
-policy, and before/after bookends all pass. Its v3 decision contract
+policy, and before/after bookends all pass. Its v4 decision contract uses a bootstrap of paired log medians and
 independently re-parses the exact assigned settings from every trial.
 `pg_config` requires a
 real applied cross-arm value/unit difference; `native_toolchain` instead binds

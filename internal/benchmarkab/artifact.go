@@ -12,13 +12,13 @@ import (
 	"time"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkartifact"
-	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkcompare"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkplan"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkqualify"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkrun"
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarksettings"
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
 	"github.com/r314tive/postgres-experiment-workbench/internal/nativetoolchain"
+	"github.com/r314tive/postgres-experiment-workbench/internal/strictjson"
 )
 
 const maxABJSONBytes = 16 << 20
@@ -49,6 +49,14 @@ func Load(root, input string) (Result, error) {
 	if err := decodeStrict(filepath.Join(dir, "result.json"), &result); err != nil {
 		return Result{}, err
 	}
+	if result.ArtifactType != RunArtifactType || !validVersion(result.SchemaVersion, result.SchedulerVersion, result.Analysis.BootstrapMethod, RunSchemaVersion, RunSchemaVersionV3) {
+		return Result{}, fmt.Errorf("unsupported result schema, artifact type, scheduler, or paired bootstrap method")
+	}
+	for _, unit := range result.Analysis.UnitEffects {
+		if (unit.LogRatio != nil) != (result.SchemaVersion == RunSchemaVersion && unit.Eligible) {
+			return Result{}, fmt.Errorf("unit %d log ratio does not match estimator or eligibility", unit.UnitIndex)
+		}
+	}
 	result.ArtifactDir = dir
 	return result, nil
 }
@@ -75,8 +83,10 @@ func Verify(root, input string) (VerifyResult, error) {
 	var protocol Protocol
 	if err := decodeStrict(filepath.Join(dir, "protocol.json"), &protocol); err != nil {
 		addIssue(&verification, "protocol.json parse failed: %v", err)
+		return verification, nil
 	} else if err := VerifyProtocol(protocol); err != nil {
 		addIssue(&verification, "protocol verification failed: %v", err)
+		return verification, nil
 	}
 	checkNativeToolchainSnapshots(&verification, dir, protocol)
 	result, loadErr := Load(root, dir)
@@ -107,7 +117,7 @@ func Verify(root, input string) (VerifyResult, error) {
 		checkBlockFiles(&verification, dir, derivedBlocks)
 		checkBytes(&verification, filepath.Join(dir, "blocks.tsv"), blocksTSVBytes(derivedBlocks), "blocks.tsv")
 
-		analysis := benchmarkcompare.AnalyzePaired(pairedUnits(derivedBlocks), pairedOptions(protocol))
+		analysis := analyzeBlocks(protocol, derivedBlocks)
 		if !reflect.DeepEqual(analysis, result.Analysis) {
 			addIssue(&verification, "paired analysis does not match independent recomputation")
 		}
@@ -188,8 +198,8 @@ func checkNativeToolchainSnapshots(verification *VerifyResult, dir string, proto
 }
 
 func checkResultIdentity(verification *VerifyResult, dir string, protocol Protocol, result Result) {
-	if result.SchemaVersion != RunSchemaVersion || result.ArtifactType != RunArtifactType || result.SchedulerVersion != SchedulerVersion {
-		addIssue(verification, "unsupported result schema, artifact type, or scheduler")
+	if result.SchedulerVersion != protocol.SchedulerVersion {
+		addIssue(verification, "protocol and result versions differ")
 	}
 	if result.RunID == "" || result.RunID != protocol.RunID || filepath.Base(dir) != result.RunID || !benchmarkrun.ValidRunID(result.RunID) {
 		addIssue(verification, "result run identity mismatch")
@@ -340,6 +350,9 @@ func checkSeriesProtocol(verification *VerifyResult, protocol Protocol, baseline
 	if baseline.EngineBinaryDigest != candidate.EngineBinaryDigest {
 		addIssue(verification, "baseline and candidate benchmark engine binary digests differ")
 	}
+	if baselinePlan.MinValidTrials != candidatePlan.MinValidTrials || protocol.MinValidUnits != minimumUnits(baselinePlan.MinValidTrials) {
+		addIssue(verification, "minimum valid units do not match both trial plans")
+	}
 	if baselinePlan.ClientPlacement != protocol.Qualification.ClientPlacement || candidatePlan.ClientPlacement != protocol.Qualification.ClientPlacement {
 		addIssue(verification, "series client-placement declarations differ from the qualified protocol gate")
 	}
@@ -471,23 +484,7 @@ func checkBytes(verification *VerifyResult, path string, want []byte, label stri
 }
 
 func decodeStrict(path string, value any) error {
-	content, err := readRegularLimited(path, maxABJSONBytes)
-	if err != nil {
-		return err
-	}
-	decoder := json.NewDecoder(bytes.NewReader(content))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(value); err != nil {
-		return err
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		if err == nil {
-			return fmt.Errorf("unexpected trailing JSON value")
-		}
-		return err
-	}
-	return nil
+	return strictjson.LoadFileRequired(path, maxABJSONBytes, value)
 }
 
 func readRegularLimited(path string, maximum int64) ([]byte, error) {

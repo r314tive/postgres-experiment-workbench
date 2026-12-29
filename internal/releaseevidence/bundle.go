@@ -255,7 +255,7 @@ func createBundle(headIndex, output string, hooks bundleCreateHooks) (returned B
 		FileCount:      int64(len(files)),
 		TotalSizeBytes: totalSize,
 		TreeDigest:     treeDigest,
-		Outcome:        outcomeFromVerification(head.verification),
+		Outcome:        bundleInventoryOutcome(head),
 		Files:          files,
 	}
 	inventoryContent, err := encodeBundleInventory(inventory)
@@ -571,7 +571,7 @@ func verifyBundle(root string, hooks bundleVerifyHooks) (result BundleVerificati
 		if inventory.Candidate != head.index.Candidate || inventory.HeadIndex != head.file.Path || inventory.HeadRevision != head.file.Revision || inventory.HeadDigest != head.file.Digest {
 			result.Issues = append(result.Issues, "release evidence bundle head identity does not match the verified chain")
 		}
-		if inventory.Outcome != outcomeFromVerification(head.verification) {
+		if inventory.Outcome != bundleInventoryOutcome(head) {
 			result.Issues = append(result.Issues, "release evidence bundle outcome does not match independent head verification")
 		}
 		result.Candidate = head.index.Candidate
@@ -854,7 +854,7 @@ func verifyBundleTransition(previous, current Index, name string) []string {
 		}
 		changedGates++
 		changedGateName = before.name
-		if before.gate.Status != GateStatusOpen || before.gate.Evidence != nil || !bundleGateStatusAllowed(before.name, after.gate.Status) || after.gate.Evidence == nil {
+		if before.gate.Status != GateStatusOpen || before.gate.Evidence != nil || !bundleGateStatusAllowed(before.name, after.gate) || after.gate.Evidence == nil {
 			issues = append(issues, fmt.Sprintf("%s illegally reopens, supersedes, or mutates gate %s", name, before.name))
 		}
 	}
@@ -994,14 +994,15 @@ func bundleControlsAttachmentMetadataIssue(previous Index, controls PreventiveCo
 	return ""
 }
 
-func bundleGateStatusAllowed(gate, status string) bool {
-	if status == GateStatusPassed {
+func bundleGateStatusAllowed(gate string, attached Gate) bool {
+	if attached.Status == GateStatusPassed {
 		return true
 	}
-	if status != GateStatusFailed {
+	if attached.Status != GateStatusFailed {
 		return false
 	}
-	return oneOf(gate, "critical_finding_review", "adoption_pilot_1", "adoption_pilot_2")
+	return oneOf(gate, "critical_finding_review", "adoption_pilot_1", "adoption_pilot_2") ||
+		(gate == "independent_authoring_reproduction" && reviewedAuthoring(attached))
 }
 
 func bundleAttachmentMetadataIssue(previous Index, gate string, attached Gate) string {
@@ -1011,7 +1012,14 @@ func bundleAttachmentMetadataIssue(previous Index, gate string, attached Gate) s
 	if attached.Evidence.Record == nil || attached.Evidence.Assurance == nil {
 		return "registered attachment must retain its typed record and assurance metadata"
 	}
-	if wantAdapter := bundleGateAdapter(gate); wantAdapter == "" || attached.Evidence.Record.Adapter != wantAdapter {
+	wantAdapter := bundleGateAdapter(gate)
+	if wantAdapter == AdoptionPilotAdapter && boundStarter(attached) {
+		wantAdapter = BoundStarterAdapter
+	}
+	if gate == "independent_authoring_reproduction" && attached.Evidence.Record.SchemaVersion == AdoptionPilotSchemaV2 {
+		wantAdapter = IndependentAuthoringPilotAdapterV2
+	}
+	if wantAdapter == "" || attached.Evidence.Record.Adapter != wantAdapter {
 		return "registered attachment must retain the exact gate adapter identity"
 	}
 	workflowGate := oneOf(
@@ -1411,6 +1419,16 @@ func bundleTreeDigest(files []BundleFile) (string, error) {
 		return "", fmt.Errorf("encode release evidence bundle tree: %w", err)
 	}
 	return digestExactBytes(content), nil
+}
+
+// The inventory reproduces the policy of the recorded adapter, not today's
+// readiness. Require one exact outcome on both creation and verification;
+// callers still receive the current head.verification for release decisions.
+func bundleInventoryOutcome(head bundleSnapshot) BundleOutcome {
+	if head.index.SchemaVersion == SchemaVersionV3 {
+		return outcomeFromVerification(verifyIndex(head.index, false))
+	}
+	return outcomeFromVerification(head.verification)
 }
 
 func outcomeFromVerification(verification Verification) BundleOutcome {

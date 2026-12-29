@@ -299,9 +299,9 @@ func replayClosureTransition(previous bundleSnapshot, current Index, content []b
 	}
 	digest := digestExactBytes(content)
 	capturedAt := ""
-	newEvidence := func(schema, artifact, adapter, subject, captured string, runID *string, runAttempt *int64) *Evidence {
+	newEvidence := func(record *EvidenceRecord, captured string, runID *string, runAttempt *int64) *Evidence {
 		return &Evidence{Ref: ref, Digest: digest, CapturedAt: captured, RunID: runID, RunAttempt: runAttempt,
-			Record:    &EvidenceRecord{SchemaVersion: schema, ArtifactType: artifact, Adapter: adapter, Subject: subject},
+			Record:    record,
 			Assurance: &EvidenceAssurance{Durability: EvidenceDurabilityAsserted, Authenticity: EvidenceAuthenticityUnverified}}
 	}
 	if controls {
@@ -316,7 +316,7 @@ func replayClosureTransition(previous bundleSnapshot, current Index, content []b
 			return Index{}, nil, err
 		}
 		controlEvidence := func(adapter string) *Evidence {
-			return newEvidence(record.SchemaVersion, record.ArtifactType, adapter, "", record.CapturedAt, stringPointer(record.WorkflowRun.ID), int64Pointer(record.WorkflowRun.Attempt))
+			return newEvidence(&EvidenceRecord{SchemaVersion: record.SchemaVersion, ArtifactType: record.ArtifactType, Adapter: adapter}, record.CapturedAt, stringPointer(record.WorkflowRun.ID), int64Pointer(record.WorkflowRun.Attempt))
 		}
 		expected.PreventiveControls = PreventiveControls{
 			TagRuleset: TagRuleset{Status: ControlStatusVerified, Target: record.TagRuleset.Target, Enforcement: record.TagRuleset.Enforcement, IncludePattern: record.TagRuleset.IncludePattern,
@@ -333,7 +333,11 @@ func replayClosureTransition(previous bundleSnapshot, current Index, content []b
 			attachments = append(attachments, RecordClosureAttachment{Revision: current.Lineage.Revision, Target: preventiveControlAttachmentPaths[i], Status: status, Adapter: adapter})
 		}
 	} else {
-		derived, err := adaptGateRecord(content, header, previous.index, gateName)
+		attached, err := gatePointer(&current.Gates, gateName)
+		if err != nil || attached.Evidence == nil || attached.Evidence.Record == nil {
+			return Index{}, nil, fmt.Errorf("missing attached record for %s", gateName)
+		}
+		derived, err := replayGateRecord(content, header, previous.index, gateName, attached.Evidence.Record.Adapter)
 		if err != nil {
 			return Index{}, nil, err
 		}
@@ -344,7 +348,7 @@ func replayClosureTransition(previous bundleSnapshot, current Index, content []b
 		if err != nil {
 			return Index{}, nil, err
 		}
-		*target = Gate{Status: derived.Status, Evidence: newEvidence(derived.SchemaVersion, derived.ArtifactType, derived.Adapter, derived.Subject, derived.CapturedAt, derived.RunID, derived.RunAttempt)}
+		*target = Gate{Status: derived.Status, Evidence: newEvidence(derived.evidenceRecord(), derived.CapturedAt, derived.RunID, derived.RunAttempt)}
 		capturedAt = derived.CapturedAt
 		attachments = append(attachments, RecordClosureAttachment{Revision: current.Lineage.Revision, Target: "gates." + gateName, Status: derived.Status, Adapter: derived.Adapter})
 	}

@@ -139,7 +139,7 @@ func reconstructResult(dir string, p Protocol) (Result, error) {
 	if issues := artifactbundle.Compare(p.Inputs, inputs); len(issues) > 0 {
 		return Result{}, fmt.Errorf("study input closure mismatch: %s", strings.Join(issues, "; "))
 	}
-	preview, err := Preflight(evidenceRoot, speccatalog.New(inputsRoot), p.Preview.Design.ID, p.Preview.Baseline.Spec, p.Preview.Candidate.Spec)
+	preview, err := preflight(evidenceRoot, speccatalog.New(inputsRoot), p.Preview.Design.ID, p.Preview.Baseline.Spec, p.Preview.Candidate.Spec, p.SchemaVersion)
 	if err != nil || !reflect.DeepEqual(preview, p.Preview) {
 		return Result{}, fmt.Errorf("study retained preflight mismatch: %v", err)
 	}
@@ -211,7 +211,15 @@ func reconstructResult(dir string, p Protocol) (Result, error) {
 	if err := checkChronology(blocks, series); err != nil {
 		return Result{}, err
 	}
-	analysis, diagnostics := AnalyzeBlocks(blocks, p.Preview.SampleSize.Units, p.Analysis.ConfidenceLevel, p.Preview.PracticalRegressionThresholdPct)
+	var analysis Analysis
+	var diagnostics Diagnostics
+	version := RunSchemaVersion
+	if p.SchemaVersion == legacyProtocolSchemaVersion {
+		version = legacyRunSchemaVersion
+		analysis, diagnostics = analyzeLegacyBlocks(blocks, p.Preview.SampleSize.Units, p.Analysis.ConfidenceLevel, p.Preview.PracticalRegressionThresholdPct)
+	} else {
+		analysis, diagnostics = AnalyzeBlocks(blocks, p.Preview.SampleSize.Units, p.Analysis.ConfidenceLevel, p.Preview.PracticalRegressionThresholdPct, p.Preview.CalibrationPopulation.Direction)
+	}
 	qualification := benchmarkpaired.AssessQualification(benchmarkpaired.QualificationContract{Policy: p.Qualification.Policy, PolicyDigest: p.Qualification.PolicyDigest, StorageLabel: p.Qualification.StorageLabel, ClientPlacement: p.Qualification.ClientPlacement, MaxBookendGapSeconds: p.MaxBookendGapSeconds}, before, after, benchmarkpaired.SeriesArm{Role: "baseline", Series: series[0]}, benchmarkpaired.SeriesArm{Role: "candidate", Series: series[1]})
 	settings := benchmarkpaired.AssessEffectiveSettings(benchmarkpaired.EffectiveSettingsContract{ProtocolDigest: p.Digest, Names: p.Preview.EffectiveSettingsNames, TrialsPlanned: p.Preview.SampleSize.TrialsPerArm, CrossArmRule: benchmarkpaired.SettingsRequireDifference}, benchmarkpaired.SeriesArm{Role: "baseline", Series: series[0]}, benchmarkpaired.SeriesArm{Role: "candidate", Series: series[1]})
 	status, decision, reasons := terminal(p, journal, series, analysis, qualification, settings)
@@ -249,7 +257,7 @@ func reconstructResult(dir string, p Protocol) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	r := Result{SchemaVersion: RunSchemaVersion, RunID: p.RunID, RunDir: ".", Protocol: protocolRef, Execution: executionRef, StartedAt: before.RecordedAt, FinishedAt: after.RecordedAt, Baseline: seriesRefs[0], Candidate: seriesRefs[1], SourceClosure: snapshot, SourceTreeDigest: treeDigest, Blocks: blocks, Analysis: analysis, Diagnostics: diagnostics, Qualification: QualificationResult{Before: beforeRef, After: afterRef, Assessment: qualification}, EffectiveSettings: settings, Status: status, Decision: decision, Reasons: reasons, ArtifactDir: dir}
+	r := Result{SchemaVersion: version, RunID: p.RunID, RunDir: ".", Protocol: protocolRef, Execution: executionRef, StartedAt: before.RecordedAt, FinishedAt: after.RecordedAt, Baseline: seriesRefs[0], Candidate: seriesRefs[1], SourceClosure: snapshot, SourceTreeDigest: treeDigest, Blocks: blocks, Analysis: analysis, Diagnostics: diagnostics, Qualification: QualificationResult{Before: beforeRef, After: afterRef, Assessment: qualification}, EffectiveSettings: settings, Status: status, Decision: decision, Reasons: reasons, ArtifactDir: dir}
 	r.Digest, err = resultDigest(r)
 	return r, err
 }
@@ -531,7 +539,11 @@ func resultDigest(r Result) (string, error) {
 }
 
 func summaryBytes(r Result) []byte {
-	return []byte(fmt.Sprintf("# Benchmark study\n\nRun: %s\nStatus: %s\nDecision: %s\nAnalysis: %s\nScope: conditional on the acknowledged design-v2 model\nComplete units: %d / %d\n\nOrder, drift and missingness diagnostics are descriptive, not assumption tests.\nVerification binds local recorded evidence; it is not remote host attestation, achieved power or Linux acceptance.\n", r.RunID, r.Status, r.Decision, r.Analysis.Method, r.Analysis.CompleteUnits, r.Analysis.ExpectedUnits))
+	model := "design-v3 log-ratio"
+	if r.SchemaVersion == legacyRunSchemaVersion {
+		model = "design-v2"
+	}
+	return []byte(fmt.Sprintf("# Benchmark study\n\nRun: %s\nStatus: %s\nDecision: %s\nAnalysis: %s\nScope: conditional on the acknowledged %s model\nComplete units: %d / %d\n\nOrder, drift and missingness diagnostics are descriptive, not assumption tests.\nVerification binds local recorded evidence; it is not remote host attestation, achieved power or Linux acceptance.\n", r.RunID, r.Status, r.Decision, r.Analysis.Method, model, r.Analysis.CompleteUnits, r.Analysis.ExpectedUnits))
 }
 
 func RenderResult(w io.Writer, r Result) error { _, err := w.Write(summaryBytes(r)); return err }

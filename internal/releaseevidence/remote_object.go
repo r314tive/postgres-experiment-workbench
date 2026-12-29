@@ -151,11 +151,11 @@ func verifyRemoteObjectRecord(index Index, name string, content []byte) (Gate, e
 	if err != nil {
 		return Gate{}, fmt.Errorf("parse remote record: %w", err)
 	}
-	derived, err := adaptGateRecord(content, header, index, name)
+	derived, err := replayGateRecord(content, header, index, name, gate.Evidence.Record.Adapter)
 	if err != nil {
 		return Gate{}, fmt.Errorf("verify remote record semantics: %w", err)
 	}
-	wantRecord := &EvidenceRecord{SchemaVersion: derived.SchemaVersion, ArtifactType: derived.ArtifactType, Adapter: derived.Adapter, Subject: derived.Subject}
+	wantRecord := derived.evidenceRecord()
 	if derived.Gate != name || derived.Status != gate.Status || derived.CapturedAt != gate.Evidence.CapturedAt || !reflect.DeepEqual(derived.RunID, gate.Evidence.RunID) || !reflect.DeepEqual(derived.RunAttempt, gate.Evidence.RunAttempt) || !reflect.DeepEqual(wantRecord, gate.Evidence.Record) {
 		return Gate{}, fmt.Errorf("remote typed record does not reproduce the attached gate")
 	}

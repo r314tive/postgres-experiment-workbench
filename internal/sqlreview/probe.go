@@ -87,11 +87,23 @@ SET temp_file_limit = '128MB';
 		cmd.Stderr = os.Stderr
 		return cmd.Run()
 	}
-	if err := session("CREATE ROLE reviewer NOLOGIN; CREATE SCHEMA review AUTHORIZATION reviewer;", io.Discard); err != nil {
-		return Result{}, err
-	}
 	const start = "SET SESSION AUTHORIZATION reviewer; SET search_path = review, pg_catalog;\n"
 	r := Result{Input: in, CommandTags: make(map[string]string)}
+	setup := "CREATE ROLE reviewer NOLOGIN; CREATE SCHEMA review AUTHORIZATION reviewer;\n"
+	var obs boundedOutput
+	if in.TrialBinding != "" {
+		setup += start + settingsSQL
+	}
+	if err := session(setup, &obs); err != nil {
+		return Result{}, err
+	}
+	if in.TrialBinding != "" {
+		c, err := reviewConditions(root, obs.buf.Bytes())
+		if err != nil {
+			return Result{}, err
+		}
+		r.Conditions = &c
+	}
 	origin := time.Now()
 	for i, s := range in.Steps {
 		sqlText := start + s.SQL
@@ -146,6 +158,39 @@ SET temp_file_limit = '128MB';
 		r.Actual = append(r.Actual, value)
 	}
 	return r, nil
+}
+
+// Sample the review role before the seed, not the environment of the
+// reporting process. No session values or host paths leave the probe.
+const settingsSQL = `SELECT pg_catalog.json_build_array(
+    current_setting('DateStyle'), current_setting('TimeZone'),
+    current_setting('IntervalStyle'), current_setting('standard_conforming_strings'),
+    current_setting('server_encoding'), current_setting('client_encoding'),
+    datcollate, datctype)
+  FROM pg_catalog.pg_database WHERE datname = current_database();`
+
+func reviewConditions(root string, observed []byte) (Conditions, error) {
+	var settings []string
+	if err := strictjson.Parse(observed, &settings); err != nil || len(settings) != 8 {
+		return Conditions{}, fmt.Errorf("missing review session settings")
+	}
+	for _, s := range settings {
+		if s == "" {
+			return Conditions{}, fmt.Errorf("empty review session setting")
+		}
+	}
+	files := map[string]string{}
+	for _, path := range []string{".env.example", "configs/default/postgresql.conf", "topologies/single.env",
+		"profiles/smoke/profile.env", "profiles/smoke/sql/00_setup.sql"} {
+		digest, err := evidence.DigestFile(filepath.Join(root, path))
+		if err != nil {
+			return Conditions{}, fmt.Errorf("review setup: %w", err)
+		}
+		files[path] = digest
+	}
+	setup, _ := json.Marshal(files)
+	session, _ := json.Marshal(settings)
+	return Conditions{Setup: evidence.DigestBytes(setup), Settings: evidence.DigestBytes(session)}, nil
 }
 
 type boundedOutput struct{ buf bytes.Buffer }

@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/r314tive/postgres-experiment-workbench/schemas/benchmark-design-v3.schema.json",
+  "title": "pgworkbench immutable benchmark study design v3",
+  "description": "Model-conditional planning for the mean of independent normal directed log-ratio AB/BA centers. Public percentages are converted to log points before power calculation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "artifact_type",
+    "design_version",
+    "design_id",
+    "noise_profile",
+    "population",
+    "effect",
+    "sample_size",
+    "randomization",
+    "analysis",
+    "exclusion_policy",
+    "stopping_rule",
+    "calibration_use",
+    "calibration_outcome_reuse_allowed",
+    "post_observation_extension_allowed",
+    "conclusion",
+    "digest"
+  ],
+  "properties": {
+    "schema_version": { "const": "pgworkbench.benchmark-design/v3" },
+    "artifact_type": { "const": "pgworkbench.benchmark-design" },
+    "design_version": { "const": "3.0.0" },
+    "design_id": { "$ref": "#/$defs/run_id" },
+    "noise_profile": { "$ref": "#/$defs/file_ref" },
+    "population": { "$ref": "#/$defs/population" },
+    "effect": { "$ref": "#/$defs/effect_plan" },
+    "sample_size": { "$ref": "#/$defs/sample_size_plan" },
+    "randomization": { "$ref": "#/$defs/randomization_plan" },
+    "analysis": { "$ref": "#/$defs/analysis_plan" },
+    "exclusion_policy": { "const": "exclude-whole-incomplete-unit-no-replacement" },
+    "stopping_rule": { "const": "fixed-planned-units-no-extension" },
+    "calibration_use": { "const": "design-only-not-outcome" },
+    "calibration_outcome_reuse_allowed": { "const": false },
+    "post_observation_extension_allowed": { "const": false },
+    "conclusion": { "const": "predeclared-design-only" },
+    "digest": { "$ref": "#/$defs/digest" }
+  },
+  "$defs": {
+    "digest": { "$ref": "benchmark-design-v2.schema.json#/$defs/digest" },
+    "run_id": { "$ref": "benchmark-design-v2.schema.json#/$defs/run_id" },
+    "nonnegative_finite_number": { "$ref": "benchmark-design-v2.schema.json#/$defs/nonnegative_finite_number" },
+    "positive_finite_number": { "$ref": "benchmark-design-v2.schema.json#/$defs/positive_finite_number" },
+    "file_ref": { "$ref": "benchmark-design-v2.schema.json#/$defs/file_ref" },
+    "population": { "$ref": "benchmark-design-v2.schema.json#/$defs/population" },
+    "effect_plan": { "$ref": "benchmark-design-v2.schema.json#/$defs/effect_plan" },
+    "sample_size_plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "planning_assumption",
+        "assumptions_acknowledged",
+        "confidence_level",
+        "power_target",
+        "power_scope",
+        "numerical_power_margin",
+        "noise",
+        "minimum_units",
+        "maximum_units",
+        "candidates",
+        "fixed_units",
+        "fixed_blocks",
+        "required_valid_units"
+      ],
+      "properties": {
+        "method": { "const": "noncentral-t-log-ratio-unit-mean-enumeration/v3" },
+        "planning_assumption": { "const": "independent-identically-distributed-normal-log-ratio-unit-centers-common-calibration-study-variance" },
+        "assumptions_acknowledged": { "const": true },
+        "confidence_level": { "$ref": "#/$defs/confidence" },
+        "power_target": { "$ref": "#/$defs/power_target" },
+        "power_scope": { "const": "conditional-on-model-and-true-sigma-at-most-planning-sigma" },
+        "numerical_power_margin": { "const": 1e-8 },
+        "noise": { "$ref": "#/$defs/sigma_plan" },
+        "minimum_units": { "const": 5 },
+        "maximum_units": { "const": 50 },
+        "candidates": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 46,
+          "items": { "$ref": "#/$defs/power_candidate" }
+        },
+        "fixed_units": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 50
+        },
+        "fixed_blocks": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 100,
+          "multipleOf": 2
+        },
+        "required_valid_units": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 50
+        }
+      }
+    },
+    "randomization_plan": { "$ref": "benchmark-design-v2.schema.json#/$defs/randomization_plan" },
+    "analysis_plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "unit_definition",
+        "center_method",
+        "estimand",
+        "confidence_level",
+        "regression_criterion"
+      ],
+      "properties": {
+        "method": { "const": "student-t-interval-of-directed-log-ratio-unit-mean/v3" },
+        "unit_definition": { "const": "complete-ab-ba-pair" },
+        "center_method": { "const": "mean-of-ab-and-ba-log-ratios" },
+        "estimand": { "const": "population-mean-of-directed-log-ratio-unit-centers" },
+        "confidence_level": { "$ref": "#/$defs/confidence" },
+        "regression_criterion": { "const": "upper-two-sided-log-ci-below-negative-log-regression-threshold" }
+      }
+    },
+    "confidence": { "$ref": "benchmark-design-v2.schema.json#/$defs/confidence" },
+    "power_target": { "$ref": "benchmark-design-v2.schema.json#/$defs/power_target" },
+    "sigma_plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "calibration_units",
+        "degrees_of_freedom",
+        "sample_stddev_log_points",
+        "upper_bound_coverage",
+        "chi_square_lower_quantile",
+        "upper_bound_log_points",
+        "minimum_noise_scale_pct",
+        "minimum_noise_scale_log_points",
+        "planning_sigma_log_points",
+        "minimum_detectable_regression_log_points",
+        "practical_regression_threshold_log_points",
+        "boundary_separation_log_points"
+      ],
+      "properties": {
+        "method": { "const": "log-point-sample-sd-one-sided-normal-chi-square-upper-bound/v3" },
+        "calibration_units": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 50
+        },
+        "degrees_of_freedom": {
+          "type": "integer",
+          "minimum": 4,
+          "maximum": 49
+        },
+        "sample_stddev_log_points": { "$ref": "#/$defs/nonnegative_finite_number" },
+        "upper_bound_coverage": { "const": 0.95 },
+        "chi_square_lower_quantile": { "$ref": "#/$defs/positive_finite_number" },
+        "upper_bound_log_points": { "$ref": "#/$defs/nonnegative_finite_number" },
+        "minimum_noise_scale_pct": { "$ref": "#/$defs/nonnegative_finite_number" },
+        "minimum_noise_scale_log_points": { "$ref": "#/$defs/nonnegative_finite_number" },
+        "planning_sigma_log_points": { "$ref": "#/$defs/positive_finite_number" },
+        "minimum_detectable_regression_log_points": { "$ref": "#/$defs/positive_finite_number" },
+        "practical_regression_threshold_log_points": { "$ref": "#/$defs/nonnegative_finite_number" },
+        "boundary_separation_log_points": { "$ref": "#/$defs/positive_finite_number" }
+      }
+    },
+    "power_candidate": { "$ref": "benchmark-design-v2.schema.json#/$defs/power_candidate" }
+  },
+  "if": {
+    "properties": {
+      "population": {
+        "properties": {
+          "direction": { "const": "higher" }
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "effect": {
+        "properties": {
+          "minimum_detectable_effect_pct": {
+            "exclusiveMaximum": 100
+          },
+          "practical_regression_threshold_pct": {
+            "exclusiveMaximum": 100
+          }
+        }
+      },
+      "sample_size": {
+        "properties": {
+          "noise": {
+            "properties": {
+              "minimum_noise_scale_pct": {
+                "exclusiveMaximum": 100
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

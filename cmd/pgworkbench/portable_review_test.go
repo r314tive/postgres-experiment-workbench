@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/evidence"
@@ -17,18 +18,33 @@ import (
 
 const privateReviewMarker = "private-host-user-canary"
 
+func testConditions() *sqlreview.Conditions {
+	return &sqlreview.Conditions{Setup: evidence.DigestBytes([]byte("setup")), Settings: evidence.DigestBytes([]byte("MDY"))}
+}
+
 func writeReviewRun(t *testing.T, dir string, in sqlreview.Input) {
+	t.Helper()
+	writeReviewOutcome(t, dir, in, runstate.Verdict{Status: "passed"})
+}
+
+func writeReviewOutcome(t *testing.T, dir string, in sqlreview.Input, v runstate.Verdict) {
+	t.Helper()
+	writeRecordedReview(t, dir, sqlreview.Result{Input: in, Actual: []string{"42"}, Conditions: testConditions()}, v, "")
+}
+
+func writeRecordedReview(t *testing.T, dir string, r sqlreview.Result, v runstate.Verdict, commit string) {
 	t.Helper()
 	const marker = privateReviewMarker
 	const stamp = "2026-01-01T10:11:12Z"
-	r := sqlreview.Result{Input: in, Actual: []string{"42"}}
-	spec := in.Spec()
+	spec := r.Input.Spec()
 	m := runstate.Manifest{RunID: "review", StartedAt: stamp, ExperimentSpec: "/private/" + marker, ExperimentSpecID: sqlreview.ID, ExperimentSpecRef: "experiments/review.env", ExperimentSpecDigest: evidence.DigestBytes(spec),
 		ExecutionParametersDigest: evidence.DigestBytes([]byte("params")), Runtime: "native", PackID: marker, PackVersion: "1.0.0+" + marker, PackDigest: evidence.DigestBytes([]byte(marker)), RuntimeFingerprintStatus: "observed", RuntimeFingerprintAt: stamp, RuntimeOS: "darwin", RuntimeArch: "arm64", PostgresServerVersionNum: "170007", PostgresServerMajor: "17", ExperimentName: marker, Profile: "smoke", MetricsEnabled: "0"}
+	m.EngineCommit = commit
 	if err := runstate.WriteManifest(dir, m); err != nil {
 		t.Fatal(err)
 	}
-	v := runstate.Verdict{RunID: "review", ExperimentSpecID: sqlreview.ID, Status: "passed", StartedAt: stamp, FinishedAt: stamp, Message: marker}
+	v.RunID, v.ExperimentSpecID = "review", sqlreview.ID
+	v.StartedAt, v.FinishedAt, v.Message = stamp, stamp, marker
 	if err := runstate.WriteVerdict(dir, v); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +67,8 @@ func TestPortableReview(t *testing.T) {
 	in := sqlreview.Input{Question: "Q", Limits: "synthetic", Steps: []sqlreview.Step{{Name: "Fixture", SQL: "SELECT 42", Expected: "42", Check: "SELECT 42"}}}
 	batch := evidence.DigestBytes([]byte("batch"))
 	in.TrialBinding = sqlreview.Plan{"fixture": in}.Binding(batch, "fixture")
-	writeReviewRun(t, dir, in)
+	// v1/v2 predate the recorded setup. Relabeling one must not upgrade it.
+	writeRecordedReview(t, dir, sqlreview.Result{Input: in, Actual: []string{"42"}}, runstate.Verdict{Status: "passed"}, "")
 	src := filepath.Join(base, "local.tar.gz")
 	if _, err := runbundle.Create(base, dir, src); err != nil {
 		t.Fatal(err)
@@ -88,8 +105,11 @@ func TestPortableReview(t *testing.T) {
 		_, err := loadHandoff(path, &handoff{})
 		return err
 	}
-	if err := verify(raw, handoffFormat); err != nil {
+	if err := verify(raw, portableV2Format); err != nil {
 		t.Fatal(err)
+	}
+	if err := verify(raw, handoffFormat); err == nil || !strings.Contains(err.Error(), "conditions") {
+		t.Fatal("upgraded v2 with no conditions", err)
 	}
 	old, err := os.ReadFile(src)
 	if err != nil {
@@ -98,7 +118,7 @@ func TestPortableReview(t *testing.T) {
 	if err := verify(old, legacyHandoffFormat); err != nil {
 		t.Fatal(err)
 	}
-	if err := verify(old, handoffFormat); err == nil {
+	if err := verify(old, portableV2Format); err == nil {
 		t.Fatal("accepted private bundle")
 	}
 	var buf bytes.Buffer
@@ -110,7 +130,7 @@ func TestPortableReview(t *testing.T) {
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := verify(buf.Bytes(), handoffFormat); err == nil {
+	if err := verify(buf.Bytes(), portableV2Format); err == nil {
 		t.Fatal("accepted private gzip header")
 	}
 	if b, err := os.ReadFile(src); err != nil || !bytes.Equal(b, old) {

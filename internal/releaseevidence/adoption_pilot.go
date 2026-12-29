@@ -6,10 +6,13 @@ import (
 )
 
 const (
-	AdoptionPilotSchema              = "pgworkbench.adoption-pilot-record/v1"
-	AdoptionPilotType                = "pgworkbench.adoption-pilot-record"
-	AdoptionPilotAdapter             = "pgworkbench.adoption-pilot-record/pilot/v1"
-	IndependentAuthoringPilotAdapter = "pgworkbench.adoption-pilot-record/authoring/v1"
+	AdoptionPilotSchema                = "pgworkbench.adoption-pilot-record/v1"
+	AdoptionPilotSchemaV2              = "pgworkbench.adoption-pilot-record/v2"
+	AdoptionPilotType                  = "pgworkbench.adoption-pilot-record"
+	AdoptionPilotAdapter               = "pgworkbench.adoption-pilot-record/pilot/v1"
+	BoundStarterAdapter                = "pgworkbench.adoption-pilot-record/pilot/v2"
+	IndependentAuthoringPilotAdapter   = "pgworkbench.adoption-pilot-record/authoring/v1"
+	IndependentAuthoringPilotAdapterV2 = "pgworkbench.adoption-pilot-record/authoring/v2"
 )
 
 // AdoptionPilotRecord is bounded external-user evidence. It is intentionally
@@ -28,12 +31,32 @@ type AdoptionPilotRecord struct {
 	Result              AdoptionPilotResult      `json:"result"`
 	UnresolvedFriction  []AdoptionPilotFriction  `json:"unresolved_friction"`
 	Assurance           AdoptionPilotAssurance   `json:"assurance"`
+	IndependentReview   *AdoptionPilotReview     `json:"independent_review,omitempty"`
+}
+
+// AdoptionPilotReview describes an external handoff of the author's exact
+// bundle. These are recorded observations, not proof of reviewer identity or
+// authentication of the nested evidence. A missed defect is not an omission.
+type AdoptionPilotReview struct {
+	Reviewer                AdoptionPilotParticipant `json:"reviewer"`
+	ReviewedBundleDigest    string                   `json:"reviewed_bundle_digest"`
+	ReviewEvidence          *AdoptionPilotEvidence   `json:"review_evidence"`
+	SeededDefect            string                   `json:"seeded_defect"`
+	SeededDefectFound       *bool                    `json:"seeded_defect_found"`
+	Limitations             string                   `json:"limitations"`
+	PrivateLogsUsed         *bool                    `json:"private_logs_used"`
+	AuthorIntervention      *bool                    `json:"author_intervention"`
+	AuthorCheckoutUsed      *bool                    `json:"author_checkout_used"`
+	RelocatedBundleVerified *bool                    `json:"relocated_bundle_verified"`
+	LocalSQLMatched         *bool                    `json:"local_sql_matched"`
+	ReplayedAfterInspection *bool                    `json:"replayed_after_inspection"`
 }
 
 type AdoptionPilotCandidate struct {
-	Version    string `json:"version"`
-	GitCommit  string `json:"git_commit"`
-	PackDigest string `json:"pack_digest"`
+	Version          string `json:"version"`
+	GitCommit        string `json:"git_commit"`
+	PackDigest       string `json:"pack_digest"`
+	AssetFingerprint string `json:"asset_fingerprint,omitempty"`
 }
 type AdoptionPilotParticipant struct {
 	Identifier   string `json:"identifier"`
@@ -76,11 +99,16 @@ type AdoptionPilotAssurance struct {
 }
 
 func validateAdoptionPilotRecord(record AdoptionPilotRecord, candidate Candidate) error {
-	if record.SchemaVersion != AdoptionPilotSchema || record.ArtifactType != AdoptionPilotType || record.RecordStatus != "completed" || !criticalReviewIDPattern.MatchString(record.PilotID) || !canonicalTimestampPattern.MatchString(record.RecordedAt) || !validDateTime(record.RecordedAt) {
+	if !oneOf(record.SchemaVersion, AdoptionPilotSchema, AdoptionPilotSchemaV2) || record.ArtifactType != AdoptionPilotType || record.RecordStatus != "completed" || !criticalReviewIDPattern.MatchString(record.PilotID) || !canonicalTimestampPattern.MatchString(record.RecordedAt) || !validDateTime(record.RecordedAt) {
 		return fmt.Errorf("adoption pilot must be a completed canonical typed record")
 	}
 	if record.Candidate.Version != candidate.Version || record.Candidate.GitCommit != candidate.GitCommit || record.Candidate.PackDigest != candidate.ScenarioPack.Digest {
 		return fmt.Errorf("adoption pilot candidate does not match the predecessor index candidate")
+	}
+	if record.SchemaVersion == AdoptionPilotSchemaV2 || record.Candidate.AssetFingerprint != "" {
+		if !lowerHex64.MatchString(record.Candidate.AssetFingerprint) || record.Candidate.AssetFingerprint != candidate.AssetFingerprint {
+			return fmt.Errorf("adoption pilot candidate asset fingerprint does not match the release")
+		}
 	}
 	if !criticalReviewIDPattern.MatchString(record.Participant.Identifier) || record.Participant.Relationship != "external-non-maintainer" {
 		return fmt.Errorf("adoption pilot requires a canonical external non-maintainer participant")
@@ -110,7 +138,76 @@ func validateAdoptionPilotRecord(record AdoptionPilotRecord, candidate Candidate
 			return fmt.Errorf("unresolved_friction[%d] is invalid", index)
 		}
 	}
+	if record.SchemaVersion == AdoptionPilotSchemaV2 {
+		return validatePilotReview(record, candidate.Tag)
+	}
+	if record.IndependentReview != nil {
+		return fmt.Errorf("independent review is reserved for v2 authoring records")
+	}
 	return nil
+}
+
+func validatePilotReview(record AdoptionPilotRecord, tag string) error {
+	review := record.IndependentReview
+	if review == nil || !requiredBool(record.Execution.AuthoredOrModifiedScenario, true) {
+		return fmt.Errorf("v2 requires independent review of an authored or modified scenario")
+	}
+	// A starter can use other runtimes. Creating and replaying the SQL
+	// handoff in this review currently require the native macOS runner.
+	if record.Result.Status == GateStatusPassed {
+		if record.Execution.Runtime != "native" || record.Execution.OS != "darwin" {
+			return fmt.Errorf("passed SQL handoff review requires native macOS")
+		}
+		if record.Execution.GuideRef != "docs/sql-review.md@"+tag {
+			return fmt.Errorf("passed SQL handoff review requires docs/sql-review.md@%s", tag)
+		}
+	}
+	if !validLength(record.Participant.Identifier, 1, 128) || !validLength(review.Reviewer.Identifier, 1, 128) ||
+		!criticalReviewIDPattern.MatchString(review.Reviewer.Identifier) || review.Reviewer.Relationship != "external-non-maintainer" ||
+		review.Reviewer.Identifier == record.Participant.Identifier {
+		return fmt.Errorf("independent review requires a distinct external non-maintainer reviewer")
+	}
+	bundle, verification, report := record.Result.BundleEvidence, record.Result.MaintainerVerification, review.ReviewEvidence
+	if bundle == nil || verification == nil || !validPilotEvidence(report) || review.ReviewedBundleDigest != bundle.Digest {
+		return fmt.Errorf("independent review requires durable evidence bound to the exact authored bundle digest")
+	}
+	if report.Ref == bundle.Ref || report.Digest == bundle.Digest ||
+		report.Ref == verification.Ref || report.Digest == verification.Digest ||
+		bundle.Ref == verification.Ref || bundle.Digest == verification.Digest {
+		return fmt.Errorf("independent review, maintainer verification and bundle evidence require distinct references and digests")
+	}
+	if !validLength(review.SeededDefect, 1, 2000) || strings.TrimSpace(review.SeededDefect) == "" ||
+		!validLength(review.Limitations, 1, 2000) || strings.TrimSpace(review.Limitations) == "" {
+		return fmt.Errorf("independent review requires a seeded defect description and limitations")
+	}
+	if !requiredBool(review.PrivateLogsUsed, false) || !requiredBool(review.AuthorIntervention, false) || !requiredBool(review.AuthorCheckoutUsed, false) {
+		return fmt.Errorf("independent review requires no private logs, author intervention or author checkout")
+	}
+	if review.SeededDefectFound == nil || review.RelocatedBundleVerified == nil || review.LocalSQLMatched == nil || review.ReplayedAfterInspection == nil {
+		return fmt.Errorf("independent review requires explicit seeded defect, relocation, SQL and replay observations")
+	}
+	if record.Result.Status == GateStatusPassed && (!*review.SeededDefectFound || !*review.RelocatedBundleVerified || !*review.LocalSQLMatched || !*review.ReplayedAfterInspection) {
+		return fmt.Errorf("passed independent review requires finding the seeded defect, verifying the relocated bundle, matching local SQL and replaying after inspection")
+	}
+	return nil
+}
+
+func matchPilotRoles(gates Gates, author, reviewer, recordedAt string) bool {
+	review, ok := parseDateTime(recordedAt)
+	if !ok {
+		return false
+	}
+	for _, starter := range []Gate{gates.AdoptionPilot1, gates.AdoptionPilot2} {
+		if starter.Status != GateStatusPassed || starter.Evidence == nil {
+			return false
+		}
+		if passed, ok := parseDateTime(starter.Evidence.CapturedAt); !ok || review.Before(passed) {
+			return false
+		}
+	}
+	first, second := pilotSubject(gates.AdoptionPilot1), pilotSubject(gates.AdoptionPilot2)
+	return first != "" && second != "" && first != second &&
+		((author == first && reviewer == second) || (author == second && reviewer == first))
 }
 
 func validateAdoptionPilotExecution(execution AdoptionPilotExecution, candidate Candidate) error {
@@ -130,26 +227,59 @@ func validPilotEvidence(evidence *AdoptionPilotEvidence) bool {
 }
 
 func pilotAttachment(record AdoptionPilotRecord, index Index, requestedGate string) (derivedGateAttachment, error) {
+	return derivePilot(record, index, requestedGate, false)
+}
+
+// Only historical replay may use the old, unbound starter policy.
+func derivePilot(record AdoptionPilotRecord, index Index, requestedGate string, historical bool) (derivedGateAttachment, error) {
 	if err := validateAdoptionPilotRecord(record, index.Candidate); err != nil {
 		return derivedGateAttachment{}, err
 	}
 	if !oneOf(requestedGate, "adoption_pilot_1", "adoption_pilot_2", "independent_authoring_reproduction") {
 		return derivedGateAttachment{}, fmt.Errorf("adoption pilot record may attach only an adoption or independent-authoring gate")
 	}
-	adapter := AdoptionPilotAdapter
-	if requestedGate == "independent_authoring_reproduction" {
-		if !requiredBool(record.Execution.AuthoredOrModifiedScenario, true) || record.Result.Status != GateStatusPassed {
-			return derivedGateAttachment{}, fmt.Errorf("independent authoring requires a passed authored or modified scenario")
+	adapter := BoundStarterAdapter
+	reviewer := ""
+	if record.SchemaVersion == AdoptionPilotSchemaV2 {
+		reviewer = record.IndependentReview.Reviewer.Identifier
+		if requestedGate != "independent_authoring_reproduction" || !matchPilotRoles(index.Gates, record.Participant.Identifier, reviewer, record.RecordedAt) {
+			return derivedGateAttachment{}, fmt.Errorf("independent review must bind the two passed starter pilots to independent_authoring_reproduction")
 		}
-		adapter = IndependentAuthoringPilotAdapter
+		if !historical && (!boundStarter(index.Gates.AdoptionPilot1) || !boundStarter(index.Gates.AdoptionPilot2)) {
+			return derivedGateAttachment{}, fmt.Errorf("independent review requires two release-bound starter pilots")
+		}
+		adapter = IndependentAuthoringPilotAdapterV2
+	} else if requestedGate == "independent_authoring_reproduction" {
+		return derivedGateAttachment{}, fmt.Errorf("new authoring attachments require a v2 independent review; v1 is starter or historical evidence only")
 	} else if otherPilotSubject(index, requestedGate) == record.Participant.Identifier {
 		return derivedGateAttachment{}, fmt.Errorf("adoption pilots must have distinct external participant identities")
+	} else if historical {
+		adapter = AdoptionPilotAdapter
+	} else if record.Candidate.AssetFingerprint == "" {
+		return derivedGateAttachment{}, fmt.Errorf("starter pilot requires the release asset fingerprint")
+	} else if record.Execution.GuideRef != "docs/authoring-tutorial.md@"+index.Candidate.Tag {
+		return derivedGateAttachment{}, fmt.Errorf("starter pilot requires docs/authoring-tutorial.md@%s", index.Candidate.Tag)
 	}
-	status := GateStatusPassed
-	if record.Result.Status == GateStatusFailed {
-		status = GateStatusFailed
+	if !historical {
+		if !validLength(record.Participant.Identifier, 1, 128) {
+			return derivedGateAttachment{}, fmt.Errorf("pilot participant identifier must contain 1 to 128 characters")
+		}
+		for _, field := range []string{record.Execution.Scenario, record.AcceptancePredicate, record.Result.Summary, record.Cleanup.Details} {
+			if strings.TrimSpace(field) == "" {
+				return derivedGateAttachment{}, fmt.Errorf("pilot requires nonblank scenario, acceptance, result and cleanup details")
+			}
+		}
+		for i, item := range record.UnresolvedFriction {
+			if strings.TrimSpace(item.Summary) == "" {
+				return derivedGateAttachment{}, fmt.Errorf("unresolved_friction[%d] requires a nonblank summary", i)
+			}
+		}
 	}
-	return derivedGateAttachment{Gate: requestedGate, Status: status, CapturedAt: record.RecordedAt, SchemaVersion: record.SchemaVersion, ArtifactType: record.ArtifactType, Adapter: adapter, Subject: record.Participant.Identifier}, nil
+	return derivedGateAttachment{Gate: requestedGate, Status: record.Result.Status, CapturedAt: record.RecordedAt, SchemaVersion: record.SchemaVersion, ArtifactType: record.ArtifactType, Adapter: adapter, Subject: record.Participant.Identifier, Reviewer: reviewer}, nil
+}
+
+func boundStarter(gate Gate) bool {
+	return gate.Evidence != nil && gate.Evidence.Record != nil && gate.Evidence.Record.Adapter == BoundStarterAdapter
 }
 
 func otherPilotSubject(index Index, requestedGate string) string {

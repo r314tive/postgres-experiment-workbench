@@ -42,7 +42,7 @@ func TestRemoteObjectIndependentAllTypedGateFamilies(t *testing.T) {
 		{"critical_finding_review", validCriticalFindingReview(index.Candidate)},
 		{"adoption_pilot_1", pilotA},
 		{"adoption_pilot_2", pilotB},
-		{"independent_authoring_reproduction", pilotB},
+		{"independent_authoring_reproduction", validReviewedPilot(index.Candidate, pilotB.Participant.Identifier, pilotA.Participant.Identifier)},
 	}
 	for n, item := range cases {
 		recordFile, recordBytes := writeTypedRecord(t, dir, item.gate+".json", item.record)

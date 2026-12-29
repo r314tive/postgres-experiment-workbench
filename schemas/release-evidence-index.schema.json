@@ -179,8 +179,18 @@
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "reviewer": {"$ref": "#/$defs/evidence_record/properties/subject"}
+      },
+      "if": {"properties": {"schema_version": {"const": "pgworkbench.adoption-pilot-record/v2"}}},
+      "then": {
+        "required": ["subject", "reviewer", "adapter"],
+        "properties": {
+          "artifact_type": {"const": "pgworkbench.adoption-pilot-record"},
+          "adapter": {"const": "pgworkbench.adoption-pilot-record/authoring/v2"}
         }
-      }
+      },
+      "else": {"not": {"required": ["reviewer"]}}
     },
     "evidence_assurance": {
       "type": "object",

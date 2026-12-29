@@ -116,7 +116,9 @@ func TestAttachGateCannotAuthorizeGoWithOperatorAssertedRemoteEvidence(t *testin
 	if !result.IndexVerification.Valid || result.IndexVerification.Status != StatusOpen || result.IndexVerification.Decision != DecisionNoGo {
 		t.Fatalf("operator-asserted last-gate evidence authorized the index: %+v", result.IndexVerification)
 	}
-	if len(result.IndexVerification.OpenGates) != 0 || len(result.IndexVerification.PassedGates) != 16 || len(result.IndexVerification.UnqualifiedEvidence) != 16 || result.IndexVerification.AssuranceStatus != AssuranceLegacyUnspecified || result.IndexVerification.AuthorizationEligible {
+	if !sortStringsEqual(result.IndexVerification.OpenGates, []string{"adoption_pilot_1", "adoption_pilot_2", "independent_authoring_reproduction"}) ||
+		len(result.IndexVerification.PassedGates) != 13 || len(result.IndexVerification.UnqualifiedEvidence) != 16 ||
+		result.IndexVerification.ReadinessDecision != DecisionNoGo || result.IndexVerification.AssuranceStatus != AssuranceLegacyUnspecified || result.IndexVerification.AuthorizationEligible {
 		t.Fatalf("last-gate assurance classification = %+v", result.IndexVerification)
 	}
 	attached, err := LoadFile(output)

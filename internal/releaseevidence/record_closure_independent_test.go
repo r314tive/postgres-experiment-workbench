@@ -127,7 +127,8 @@ func independentClosureAssertValid(t *testing.T, root, records string, recordCou
 	return checked
 }
 
-func TestRecordClosureIndependentAllAdaptersAndDeduplicatedSources(t *testing.T) {
+func fullClosureFixture(t *testing.T, legacyAuthoring bool) (*independentClosureFixture, map[string]int64) {
+	t.Helper()
 	f := newIndependentClosureFixture(t)
 	public := releaseAssetRecordFixture(t, f.index.Candidate, releaseQualificationPublished)
 	first := aggregateRecordFixture(t, f.index.Candidate, 1, f.draft, nil)
@@ -150,12 +151,23 @@ func TestRecordClosureIndependentAllAdaptersAndDeduplicatedSources(t *testing.T)
 		{"critical_finding_review", validCriticalFindingReview(f.index.Candidate)},
 		{"adoption_pilot_1", pilotA},
 		{"adoption_pilot_2", pilotB},
-		{"independent_authoring_reproduction", pilotB},
+		{"independent_authoring_reproduction", validReviewedPilot(f.index.Candidate, pilotB.Participant.Identifier, pilotA.Participant.Identifier)},
 	}
-	for _, item := range cases {
-		f.attach(t, item.gate, item.record)
+	want := map[string]int64{}
+	for index, item := range cases {
+		want["gates."+item.gate] = int64(index + 1)
+		if legacyAuthoring && item.gate == "independent_authoring_reproduction" {
+			f.legacyAuthoring(t)
+		} else {
+			f.attach(t, item.gate, item.record)
+		}
 	}
 	f.controls(t)
+	return f, want
+}
+
+func TestRecordClosureIndependentAllAdaptersAndDeduplicatedSources(t *testing.T) {
+	f, want := fullClosureFixture(t, false)
 	root := f.bundle(t)
 	before := map[string][]byte{}
 	for _, dir := range []string{root, f.records} {
@@ -169,13 +181,9 @@ func TestRecordClosureIndependentAllAdaptersAndDeduplicatedSources(t *testing.T)
 		}
 	}
 	t.Setenv("PATH", "")
-	checked := independentClosureAssertValid(t, root, f.records, 13, 16)
+	checked := independentClosureAssertValid(t, root, f.records, 14, 16)
 	if len(checked.Bundle.IndexVerification.PassedGates) != 16 || len(checked.Bundle.IndexVerification.UnqualifiedEvidence) != 16 {
 		t.Fatalf("all sixteen requirements must remain unqualified: %+v", checked.Bundle.IndexVerification)
-	}
-	want := map[string]int64{}
-	for index, item := range cases {
-		want["gates."+item.gate] = int64(index + 1)
 	}
 	for _, target := range []string{"preventive_controls.tag_ruleset", "preventive_controls.tag_ruleset.bypass_review", "preventive_controls.immutable_releases"} {
 		want[target] = 14
@@ -191,12 +199,58 @@ func TestRecordClosureIndependentAllAdaptersAndDeduplicatedSources(t *testing.T)
 	if len(want) != 0 {
 		t.Fatalf("missing typed replay: %v", want)
 	}
-	again := independentClosureAssertValid(t, root, f.records, 13, 16)
+	again := independentClosureAssertValid(t, root, f.records, 14, 16)
 	if !reflect.DeepEqual(checked, again) {
 		t.Fatal("unchanged offline verification is nondeterministic")
 	}
 	for path, content := range before {
 		assertFileBytes(t, path, content)
+	}
+}
+
+func TestBundleInventoryHistoricalReadinessIsNotCurrentAcceptance(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		legacy      bool
+		recordCount int
+	}{
+		{"author-only", true, 13},
+		{"independently-reviewed", false, 14},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := fullClosureFixture(t, tc.legacy)
+			root := f.bundle(t)
+			inventory := readBundleTestInventory(t, root)
+			// A fully attached pre-review v3 chain recorded passing readiness
+			// but could not authorize release. Freeze that exact wire outcome.
+			want := BundleOutcome{
+				Status: StatusOpen, Decision: DecisionNoGo,
+				ReadinessStatus: StatusPassed, ReadinessDecision: DecisionGo,
+				AssuranceStatus: AssuranceOperatorAttested, AuthorizationEligible: false,
+			}
+			if inventory.Outcome != want {
+				t.Fatalf("repacking changed the original inventory outcome: got %+v, want %+v", inventory.Outcome, want)
+			}
+			current := independentClosureAssertValid(t, root, f.records, tc.recordCount, 16).Bundle.IndexVerification
+			if tc.legacy {
+				if current.ReadinessStatus != StatusOpen || current.ReadinessDecision != DecisionNoGo ||
+					len(current.OpenGates) != 1 || current.OpenGates[0] != "independent_authoring_reproduction" {
+					t.Fatalf("legacy outcome leaked into current readiness: %+v", current)
+				}
+			} else if current.ReadinessStatus != StatusPassed || current.ReadinessDecision != DecisionGo {
+				t.Fatalf("independent review did not satisfy current readiness: %+v", current)
+			}
+
+			// Even the current result is not a valid replacement for the
+			// recorded outcome of the historical chain.
+			inventory.Outcome.ReadinessStatus = StatusOpen
+			inventory.Outcome.ReadinessDecision = DecisionNoGo
+			writeBundleTestInventory(t, root, inventory)
+			checked, err := VerifyBundle(root)
+			if err != nil || checked.Valid || !sliceContainsSubstring(checked.Issues, "outcome does not match") {
+				t.Fatalf("substituted inventory did not fail outcome verification: %+v, %v", checked, err)
+			}
+		})
 	}
 }
 
@@ -321,7 +375,7 @@ func TestRecordClosureIndependentRejectsRehashedMetadataLies(t *testing.T) {
 }
 
 func TestRecordClosureIndependentReplaysNestedAndPredecessorSemantics(t *testing.T) {
-	for _, change := range []string{"aggregate previous digest", "authoring capability", "control policy", "duplicate field", "unknown field", "trailing object"} {
+	for _, change := range []string{"aggregate previous digest", "authoring capability", "reviewer", "private logs", "control policy", "duplicate field", "unknown field", "trailing object"} {
 		t.Run(change, func(t *testing.T) {
 			f := newIndependentClosureFixture(t)
 			gate := "draft_external_drivers"
@@ -332,12 +386,12 @@ func TestRecordClosureIndependentReplaysNestedAndPredecessorSemantics(t *testing
 				f.attach(t, "aggregate_attempt_1", first)
 				digest := independentClosureDigest(mustRead(t, f.gateFiles["aggregate_attempt_1"]))
 				f.attach(t, gate, aggregateRecordFixture(t, f.index.Candidate, 2, f.draft, &digest))
-			case "authoring capability":
-				gate = "adoption_pilot_2"
+			case "authoring capability", "reviewer", "private logs":
 				f.attach(t, "adoption_pilot_1", validAdoptionPilot(f.index.Candidate, "closure-first", false))
 				pilot := validAdoptionPilot(f.index.Candidate, "closure-second", true)
-				f.attach(t, gate, pilot)
-				f.attach(t, "independent_authoring_reproduction", pilot)
+				f.attach(t, "adoption_pilot_2", pilot)
+				gate = "independent_authoring_reproduction"
+				f.attach(t, gate, validReviewedPilot(f.index.Candidate, pilot.Participant.Identifier, "closure-first"))
 			case "control policy":
 				gate = "controls"
 				f.controls(t)
@@ -358,6 +412,12 @@ func TestRecordClosureIndependentReplaysNestedAndPredecessorSemantics(t *testing
 				content = marshalRecord(t, object, true)
 			case "authoring capability":
 				object["execution"].(map[string]any)["authored_or_modified_scenario"] = false
+				content = marshalRecord(t, object, true)
+			case "reviewer":
+				object["independent_review"].(map[string]any)["reviewer"].(map[string]any)["identifier"] = "closure-outsider"
+				content = marshalRecord(t, object, true)
+			case "private logs":
+				object["independent_review"].(map[string]any)["private_logs_used"] = true
 				content = marshalRecord(t, object, true)
 			case "control policy":
 				object["tag_ruleset"].(map[string]any)["include_pattern"] = "refs/tags/selected*"

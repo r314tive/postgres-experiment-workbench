@@ -241,7 +241,7 @@ func TestStudyBundleRejectsTamperedInventoryAndTransitiveEvidence(t *testing.T) 
 		}},
 		{"redigested broken study", func(t *testing.T, d string) {
 			study := filepath.Join(d, "runs/benchmark-study/"+r.RunID)
-			mutateResult(t, study, func(result *Result) { result.Analysis.Estimate.MeanEffectPct++ })
+			mutateResult(t, study, func(result *Result) { result.Analysis.LogEstimate.MeanEffectPct++ })
 			refreshStudyBundleInventory(t, d)
 		}},
 	} {

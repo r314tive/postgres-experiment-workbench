@@ -66,6 +66,10 @@ a [plain UPDATE or DELETE](docs/sql-review.md#did-a-retry-touch-rows), without
 
 ## Reviewing someone else's run
 
+Try [two passing backfills](examples/review/regions/README.md) without
+starting PostgreSQL. Both report `UPDATE 0` on retry. One overwrote a
+manual assignment. Keep the run and change the expected answer.
+
 Inspect the file printed after `Handoff archive:` before sharing it.
 It contains SQL, checks and results. Keep `Private trial archive:` files local.
 
@@ -103,6 +107,8 @@ and [platform matrix](docs/compatibility-matrix.md) for runtime requirements.
 
 ## Other experiments
 
+- [Who read the second table?](research/review-bench/OBSERVATIONS.md)
+  Two runs, identical EXPLAIN output, different answers.
 - [Compare query plans](docs/query.md) with `make try-query` or
   [inspect warm-up](docs/warmup.md) with `make try-warmup`.
 - [Write an experiment](docs/authoring-tutorial.md) or

@@ -268,7 +268,7 @@ help:
 	@printf '  %-24s %s\n' 'make benchmark-design-verify' 'Verify BENCHMARK_DESIGN artifact'
 	@printf '  %-24s %s\n' 'make benchmark-design-verify-bundle' 'Verify an extracted benchmark-design bundle'
 	@printf '  %-24s %s\n' 'make benchmark-design-bundle' 'Bundle BENCHMARK_DESIGN and A/A source closure'
-	@printf '  %-24s %s\n' 'make benchmark-study-preflight' 'Check design v2 and prospective study specifications'
+	@printf '  %-24s %s\n' 'make benchmark-study-preflight' 'Check design v3 and prospective study specifications'
 	@printf '  %-24s %s\n' 'make benchmark-study-run' 'Execute the fixed design-bound study'
 	@printf '  %-24s %s\n' 'make benchmark-study-verify' 'Verify complete local study evidence'
 	@printf '  %-24s %s\n' 'make benchmark-study-verify-bundle' 'Verify an extracted study bundle root'
@@ -1433,6 +1433,7 @@ schema-check:
 
 .PHONY: check
 check: schema-check
+	python3 -IB -m unittest discover -s research/review-bench
 	bash -n scripts/*.sh tests/*.sh profiles/*/scripts/*.sh
 	@if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then git diff --check; fi
 	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(GO) test ./...

@@ -22,8 +22,10 @@ func TestABSchemasTrackRootGoContracts(t *testing.T) {
 		file, version, artifactType string
 		goType                      reflect.Type
 	}{
-		{"benchmark-ab-protocol.schema.json", ProtocolSchemaVersion, ProtocolArtifactType, reflect.TypeOf(Protocol{})},
-		{"benchmark-ab-run.schema.json", RunSchemaVersion, RunArtifactType, reflect.TypeOf(Result{})},
+		{"benchmark-ab-protocol.schema.json", ProtocolSchemaVersionV3, ProtocolArtifactType, reflect.TypeOf(Protocol{})},
+		{"benchmark-ab-run.schema.json", RunSchemaVersionV3, RunArtifactType, reflect.TypeOf(Result{})},
+		{"benchmark-ab-protocol-v4.schema.json", ProtocolSchemaVersion, ProtocolArtifactType, reflect.TypeOf(Protocol{})},
+		{"benchmark-ab-run-v4.schema.json", RunSchemaVersion, RunArtifactType, reflect.TypeOf(Result{})},
 		{"benchmark-ab-bundle-inventory.schema.json", BundleSchemaVersion, BundleArtifactType, reflect.TypeOf(BundleInventory{})},
 	}
 	ids := make(map[string]struct{})

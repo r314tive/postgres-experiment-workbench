@@ -40,6 +40,9 @@ test -f "$ROOT/go.mod"
 test -f "$ROOT/go.sum"
 test -f "$ROOT/evidence/templates/release-evidence-index.json"
 test -f "$ROOT/evidence/templates/adoption-pilot-record.json"
+test -f "$ROOT/evidence/templates/adoption-review-record.json"
+test -s "$ROOT/docs/authoring-tutorial.md"
+test -s "$ROOT/docs/sql-review.md"
 test -f "$ROOT/evidence/templates/critical-finding-review.json"
 test -f "$ROOT/third_party/go-modules.json"
 test -f "$ROOT/third_party/licenses/github.com/dlclark/regexp2/v1.11.0/LICENSE"
@@ -51,6 +54,17 @@ test -f "$ROOT/cmd/pgworkbench/main.go"
 test -f "$ROOT/internal/scenariopack/pack.go"
 test -f "$ROOT/Makefile"
 test -f "$ROOT/examples/review/handoff.json"
+for variant in submitted corrected; do
+  for file in handoff.json reviewer.json backfill.sql; do
+    test -s "$ROOT/examples/review/regions/$variant/$file"
+  done
+  "$BIN" report review --handoff "$ROOT/examples/review/regions/$variant/handoff.json" >/dev/null
+done
+test -s "$ROOT/examples/review/regions/submitted/author.json"
+test -s "$ROOT/examples/review/regions/compare.sql"
+test -s "$ROOT/research/review-bench/OBSERVATIONS.md"
+"$BIN" report query --explain "$ROOT/research/review-bench/parallel-append/plan.json" \
+  --node 1.1.1.1.2 | grep -Fx 'Worker executed this node: unknown'
 for migration in backfill credit delete fill purge retention; do
   test -s "$ROOT/examples/review/migrations/$migration.sql"
 done
@@ -106,7 +120,7 @@ fi
     "$ROOT/generated/release-native-benchmark-smoke.tar.gz"
   mkdir -p "$TMP_DIR/relocated-benchmark-bundle"
   tar -C "$TMP_DIR/relocated-benchmark-bundle" \
-    -xzf "$ROOT/generated/release-native-benchmark-smoke.tar.gz"
+    -xpzf "$ROOT/generated/release-native-benchmark-smoke.tar.gz"
   "$BIN" benchmark run-verify --bundle \
     "$TMP_DIR/relocated-benchmark-bundle/pgworkbench-benchmark-release-native-benchmark-smoke/runs/benchmarks/release-native-benchmark-smoke"
 )

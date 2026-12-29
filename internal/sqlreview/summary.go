@@ -110,6 +110,8 @@ func (v Trial) writeSummary(b *strings.Builder, id string) {
 	fmt.Fprintf(b, "    Limits: %s\n\n", r.Input.Limits)
 	if v.Status == "failed" {
 		switch {
+		case v.FailedOutsideChecks:
+			b.WriteString("The workload, log scan or review probe failed. Inspect the run verdict and log before drawing a conclusion from the checks.\n\n")
 		case valuesDiffer:
 			b.WriteString("Next: compare the first differing value with the fixture and SQL predicate.\n\n")
 		case rowsDiffer:

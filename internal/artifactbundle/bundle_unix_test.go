@@ -51,6 +51,38 @@ func TestCopyTreeRejectsHardlinksAndSpecialFiles(t *testing.T) {
 	}
 }
 
+func TestStageBenchmarkTreeKeepsLegacyInputsAndNormalizesCopies(t *testing.T) {
+	root, dst := t.TempDir(), filepath.Join(t.TempDir(), "series")
+	file := filepath.Join(root, "first")
+	writeArtifactFile(t, file, "data", 0o755)
+	if err := os.Link(file, filepath.Join(root, "second")); err != nil {
+		t.Skipf("hardlinks unavailable: %v", err)
+	}
+	if err := os.Chmod(root, os.ModeSetgid|0o755); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := StageBenchmarkTree(root, dst); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(root)
+	if err != nil || after.Mode() != before.Mode() {
+		t.Fatal("source mode changed")
+	}
+	info, err := os.Stat(dst)
+	if err != nil || info.Mode() != os.ModeDir|DirectoryMode {
+		t.Fatal("destination inherited special bits or umask")
+	}
+	// Scan also rejects hard links and executable files.
+	got, err := Scan(dst, "")
+	if err != nil || len(got.Files) != 2 || got.Files[0].Digest != got.Files[1].Digest {
+		t.Fatalf("want two independent normalized copies: %v %v", got, err)
+	}
+}
+
 func TestScanRejectsHardlinksAndSpecialFiles(t *testing.T) {
 	tests := []struct {
 		name      string

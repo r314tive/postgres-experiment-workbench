@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/r314tive/postgres-experiment-workbench/schemas/benchmark-noise-profile-v2.schema.json",
+  "title": "pgworkbench benchmark log noise profile v2",
+  "description": "Calibration-only directed log centers derived from positive raw observations. A/A diagnostics retain their original percent scale.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "artifact_type",
+    "estimator_version",
+    "profile_id",
+    "calibration",
+    "population",
+    "units",
+    "estimate",
+    "aa_diagnostics",
+    "conclusion",
+    "digest"
+  ],
+  "properties": {
+    "schema_version": { "const": "pgworkbench.benchmark-noise-profile/v2" },
+    "artifact_type": { "const": "pgworkbench.benchmark-noise-profile" },
+    "estimator_version": { "const": "counterbalanced-log-ratio-unit-noise/v2" },
+    "profile_id": { "$ref": "#/$defs/aa_run_id" },
+    "calibration": { "$ref": "#/$defs/calibration_ref" },
+    "population": { "$ref": "#/$defs/population" },
+    "units": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 50,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/noise_unit" }
+    },
+    "estimate": { "$ref": "#/$defs/noise_estimate" },
+    "aa_diagnostics": { "$ref": "#/$defs/aa_diagnostics" },
+    "conclusion": { "const": "calibration-only" },
+    "digest": { "$ref": "#/$defs/digest" }
+  },
+  "$defs": {
+    "digest": { "$ref": "benchmark-noise-profile.schema.json#/$defs/digest" },
+    "aa_run_id": { "$ref": "benchmark-noise-profile.schema.json#/$defs/aa_run_id" },
+    "finite_number": { "$ref": "benchmark-noise-profile.schema.json#/$defs/finite_number" },
+    "nonnegative_finite_number": { "$ref": "benchmark-noise-profile.schema.json#/$defs/nonnegative_finite_number" },
+    "calibration_ref": { "$ref": "benchmark-noise-profile.schema.json#/$defs/calibration_ref" },
+    "population": { "$ref": "benchmark-noise-profile.schema.json#/$defs/population" },
+    "noise_unit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "unit",
+        "ab_arm_a",
+        "ab_arm_b",
+        "ba_arm_a",
+        "ba_arm_b",
+        "center_log_points"
+      ],
+      "properties": {
+        "unit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "ab_arm_a": { "$ref": "#/$defs/positive_finite_number" },
+        "ab_arm_b": { "$ref": "#/$defs/positive_finite_number" },
+        "ba_arm_a": { "$ref": "#/$defs/positive_finite_number" },
+        "ba_arm_b": { "$ref": "#/$defs/positive_finite_number" },
+        "center_log_points": { "$ref": "#/$defs/finite_number" }
+      }
+    },
+    "noise_estimate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "unit_definition",
+        "center_method",
+        "units_n",
+        "mean_log_points",
+        "sample_stddev_log_points"
+      ],
+      "properties": {
+        "unit_definition": { "const": "complete-ab-ba-pair" },
+        "center_method": { "const": "mean-of-ab-and-ba-log-ratios" },
+        "units_n": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 50
+        },
+        "mean_log_points": { "$ref": "#/$defs/finite_number" },
+        "sample_stddev_log_points": { "$ref": "#/$defs/nonnegative_finite_number" }
+      }
+    },
+    "aa_diagnostics": { "$ref": "benchmark-noise-profile.schema.json#/$defs/aa_diagnostics" },
+    "positive_finite_number": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1.7976931348623157e+308
+    }
+  }
+}

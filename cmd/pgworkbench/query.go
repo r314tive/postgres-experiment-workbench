@@ -81,6 +81,61 @@ func runQuery(root string, args []string) error {
 	return def.run(root, asJSON)
 }
 
+// Detached EXPLAIN data is never accepted as a verified run archive.
+func reportQueryCoverage(w io.Writer, args []string) error {
+	asJSON := len(args) > 4 && args[len(args)-1] == "--json"
+	if asJSON {
+		args = args[:len(args)-1]
+	}
+	showConditions := len(args) == 5 && args[4] == "--show-conditions"
+	if (len(args) != 4 && !showConditions) || args[0] != "--explain" || args[1] == "" || args[2] != "--node" {
+		return fmt.Errorf("usage: pgworkbench report query --explain <plan.json> --node <path> [--show-conditions] [--json]")
+	}
+	c, err := querycheck.ReadCoverage(args[1], args[3], showConditions)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return json.NewEncoder(w).Encode(struct {
+			Source string `json:"source"`
+			querycheck.Coverage
+		}{"unverified-explain", c})
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Node %s: %q", c.Path, c.Node)
+	if c.Relation != "" {
+		fmt.Fprintf(&b, " on %q", c.Relation)
+	}
+	if showConditions {
+		if c.Alias != "" {
+			fmt.Fprintf(&b, "\nAlias: %q", c.Alias)
+		}
+		for _, cond := range c.Conditions {
+			fmt.Fprintf(&b, "\n%s: %q", cond.Field, cond.Expression)
+		}
+		if len(c.Conditions) == 0 {
+			b.WriteString("\nNo listed conditions on this node.")
+		}
+	}
+	fmt.Fprintf(&b, "\nExecuted: %s", c.Executed)
+	if c.Loops != "" {
+		fmt.Fprintf(&b, " (loops: %s)", c.Loops)
+	}
+	fmt.Fprintf(&b, "\nWorker executed this node: %s\n%s\n", c.Worker, c.Reason)
+	if c.GatherPath != "" {
+		count := func(n string) string {
+			if n == "" {
+				return "unknown"
+			}
+			return n
+		}
+		fmt.Fprintf(&b, "Gather scope %s: loops %s, planned %s, launched %s\n", c.GatherPath, count(c.GatherLoops), count(c.Planned), count(c.Launched))
+	}
+	fmt.Fprintf(&b, "Source: supplied EXPLAIN, unverified (sha256:%s). No SQL run.\n", c.Digest)
+	_, err = io.WriteString(w, b.String())
+	return err
+}
+
 // Load the verified snapshot only. Never run SQL or serve HTML from the
 // archive, and do not publish output until archive verification has finished.
 func reportQueryArchive(args []string) error {

@@ -61,7 +61,7 @@ The `--subject` option records a label; it does not apply a configuration,
 checkout, binary, or database change. A/A keeps one subject identity and uses
 separate arm labels for its two populations. An A/B subject difference must
 come from a reviewed protocol input allowed by the comparison identity.
-Counterbalanced A/B v3 supports exactly `pg_config` and `native_toolchain`; the
+Counterbalanced A/B v4 supports exactly `pg_config` and `native_toolchain`; the
 latter requires the `pgbench/source-patch` spec and two explicit absolute
 trusted native bindirs.
 
@@ -532,7 +532,7 @@ logical-marker convergence and multi-version dump/restore run on Docker. The
 replication metric is a polling-inflated upper bound and the upgrade metric is
 complete linked-run wall time; neither is pure apply latency, `pg_upgrade`,
 recovery, RTO, or SLA evidence. Native PostgreSQL executable-byte-set subjects
-use the strict A/B v3 path.
+use the strict A/B v4 path.
 
 Operation trials run with `.env.example` in a clean runner-owned child
 environment. Their independently recomputable static-input capsule excludes

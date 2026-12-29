@@ -1,10 +1,13 @@
 package benchmarkcompare
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 
+	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkeffect"
 	"github.com/r314tive/postgres-experiment-workbench/internal/pgbenchresult"
+	"github.com/r314tive/postgres-experiment-workbench/internal/strictjson"
 )
 
 const (
@@ -18,11 +21,14 @@ const (
 	minimumPairedBootstrapResamples = 1000
 	maximumPairedBootstrapResamples = 1000000
 	pairedDesign                    = "paired-counterbalanced-ab-ba"
-	pairedBootstrapMethod           = "percentile-cluster-bootstrap-of-block-median"
+	// PairedBootstrapMethod identifies the v4 estimator. The old block
+	// estimator is retained for A/B v3 replay and A/A v1 diagnostics only.
+	PairedBootstrapMethod   = "percentile-cluster-bootstrap-of-unit-log-ratio-median"
+	PairedBootstrapMethodV3 = "percentile-cluster-bootstrap-of-block-median"
 )
 
 // PairedBlock records one subject-order block within a counterbalance unit.
-// Baseline and Candidate are mandatory finite non-zero values only when Valid
+// Baseline and Candidate are mandatory finite positive values only when Valid
 // is true; failed execution blocks commonly have no primary metric value.
 type PairedBlock struct {
 	Valid     bool    `json:"valid"`
@@ -65,6 +71,7 @@ type PairedUnitEffect struct {
 	Eligible    bool     `json:"eligible"`
 	ABEffectPct *float64 `json:"ab_effect_pct,omitempty"`
 	BAEffectPct *float64 `json:"ba_effect_pct,omitempty"`
+	LogRatio    *float64 `json:"log_ratio,omitempty"` // A/B v4: natural log B/A, before direction normalization.
 }
 
 // PairedAnalysis is a pure, deterministic analysis result. UnitsN and BlocksN
@@ -90,6 +97,48 @@ type PairedAnalysis struct {
 	Reasons                []string           `json:"reasons"`
 }
 
+func (a PairedAnalysis) HasEstimate() bool {
+	return a.Status != "invalid" && a.UnitsN >= a.MinUnits && a.MinUnits >= MinimumPairedUnits
+}
+
+// Keep the v3 omitempty encoding byte-for-byte, but distinguish a measured
+// zero (including a zero endpoint) from an unavailable estimate in v4.
+type pairedAnalysisFields PairedAnalysis
+
+func (a PairedAnalysis) MarshalJSON() ([]byte, error) {
+	if a.BootstrapMethod != PairedBootstrapMethod || !a.HasEstimate() {
+		return json.Marshal(pairedAnalysisFields(a))
+	}
+	return json.Marshal(struct {
+		pairedAnalysisFields
+		Median float64 `json:"median_effect_pct"`
+		Low    float64 `json:"ci_low_pct"`
+		High   float64 `json:"ci_high_pct"`
+	}{pairedAnalysisFields(a), a.MedianEffectPct, a.CILowPct, a.CIHighPct})
+}
+
+func (a *PairedAnalysis) UnmarshalJSON(content []byte) error {
+	var decoded pairedAnalysisFields
+	if err := strictjson.ParseRequired(content, &decoded); err != nil {
+		return err
+	}
+	value := PairedAnalysis(decoded)
+	if value.BootstrapMethod == PairedBootstrapMethod {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(content, &fields); err != nil {
+			return err
+		}
+		for _, name := range []string{"median_effect_pct", "ci_low_pct", "ci_high_pct"} {
+			field, present := fields[name]
+			if present != value.HasEstimate() || string(field) == "null" {
+				return fmt.Errorf("invalid paired estimate field %s for declared population", name)
+			}
+		}
+	}
+	*a = value
+	return nil
+}
+
 // PairedDiagnostics is the decision-free projection of the shared paired
 // calculation. Pointer estimates preserve an observed exact zero while
 // keeping unavailable estimates absent from JSON.
@@ -113,14 +162,23 @@ type PairedDiagnostics struct {
 	Reasons            []string           `json:"reasons"`
 }
 
-// AnalyzePaired evaluates complete counterbalanced AB/BA units. Bootstrap
-// resampling operates on whole units, then takes the median of all block
-// effects in the resampled units, preserving the paired design.
+// AnalyzePaired estimates the median log B/A contrast over complete AB/BA
+// units. Only the point estimate and bootstrap endpoints become percentages.
 func AnalyzePaired(units []CounterbalanceUnit, options PairedOptions) PairedAnalysis {
+	return analyzePaired(units, options, PairedBootstrapMethod)
+}
+
+// ReplayPairedV3 reproduces the pooled block-percent median for v3 artifacts.
+// It must not be used for new decisions.
+func ReplayPairedV3(units []CounterbalanceUnit, options PairedOptions) PairedAnalysis {
+	return analyzePaired(units, options, PairedBootstrapMethodV3)
+}
+
+func analyzePaired(units []CounterbalanceUnit, options PairedOptions, method string) PairedAnalysis {
 	analysis := PairedAnalysis{
 		Design:                 pairedDesign,
 		Direction:              options.Direction,
-		BootstrapMethod:        pairedBootstrapMethod,
+		BootstrapMethod:        method,
 		BootstrapResamples:     options.BootstrapResamples,
 		BootstrapSeed:          options.Seed,
 		ConfidenceLevel:        options.ConfidenceLevel,
@@ -138,7 +196,7 @@ func AnalyzePaired(units []CounterbalanceUnit, options PairedOptions) PairedAnal
 		return finishPaired(analysis)
 	}
 
-	computed := analyzePairedCore(units, diagnosticOptions(options))
+	computed := analyzePairedCore(units, diagnosticOptions(options), method)
 	analysis.UnitsN = computed.UnitsN
 	analysis.BlocksN = computed.BlocksN
 	analysis.UnitEffects = computed.UnitEffects
@@ -162,8 +220,44 @@ func AnalyzePaired(units []CounterbalanceUnit, options PairedOptions) PairedAnal
 		return finishPaired(analysis)
 	}
 
-	analysis.Status, analysis.Decision, analysis.Reasons = DecideInterval(analysis.CILowPct, analysis.CIHighPct, *options.RegressionThresholdPct)
+	if method == PairedBootstrapMethod {
+		threshold := *options.RegressionThresholdPct
+		adverse, favorable := pairedLogBounds(threshold, options.Direction)
+		// Compare before expm1 loses the remaining ratio near total loss.
+		// Snap the displayed percent only for a tie on the log scale.
+		snap := func(points float64, pct *float64) float64 {
+			bound := favorable
+			if points < 0 {
+				bound = -adverse
+			}
+			v := benchmarkeffect.SnapBoundary(points, bound)
+			if v != 0 && math.Abs(v) == bound {
+				*pct = math.Copysign(threshold, v)
+			}
+			return v
+		}
+		snap(computed.medianPoints, &analysis.MedianEffectPct)
+		low := snap(computed.lowPoints, &analysis.CILowPct)
+		high := snap(computed.highPoints, &analysis.CIHighPct)
+		analysis.Status, analysis.Decision, analysis.Reasons = decideBetween(low, high, adverse, favorable)
+	} else {
+		analysis.Status, analysis.Decision, analysis.Reasons = DecideInterval(analysis.CILowPct, analysis.CIHighPct, *options.RegressionThresholdPct)
+	}
 	return finishPaired(analysis)
+}
+
+// A symmetric percent band becomes asymmetric in directed log points.
+// For a reduction of 100% or more no positive ratio can cross that side.
+func pairedLogBounds(threshold float64, direction string) (float64, float64) {
+	gain := 100 * math.Log1p(threshold/100)
+	loss := math.Inf(1)
+	if threshold < 100 {
+		loss, _ = benchmarkeffect.RegressionPoints(threshold, "higher")
+	}
+	if direction == "lower" {
+		return -gain, loss
+	}
+	return -loss, gain
 }
 
 // AnalyzePairedDiagnostics computes the paired population and confidence
@@ -173,7 +267,7 @@ func AnalyzePairedDiagnostics(units []CounterbalanceUnit, options PairedDiagnost
 		AlgorithmVersion:   PairedDiagnosticsVersion,
 		Design:             pairedDesign,
 		Direction:          options.Direction,
-		BootstrapMethod:    pairedBootstrapMethod,
+		BootstrapMethod:    PairedBootstrapMethodV3,
 		BootstrapResamples: options.BootstrapResamples,
 		BootstrapSeed:      options.Seed,
 		ConfidenceLevel:    options.ConfidenceLevel,
@@ -188,7 +282,7 @@ func AnalyzePairedDiagnostics(units []CounterbalanceUnit, options PairedDiagnost
 		return finishPairedDiagnostics(diagnostics)
 	}
 
-	computed := analyzePairedCore(units, options)
+	computed := analyzePairedCore(units, options, PairedBootstrapMethodV3)
 	diagnostics.UnitsN = computed.UnitsN
 	diagnostics.BlocksN = computed.BlocksN
 	diagnostics.UnitEffects = computed.UnitEffects
@@ -201,31 +295,38 @@ func AnalyzePairedDiagnostics(units []CounterbalanceUnit, options PairedDiagnost
 }
 
 type pairedComputation struct {
-	UnitsN          int
-	BlocksN         int
-	UnitEffects     []PairedUnitEffect
-	MedianEffectPct *float64
-	CILowPct        *float64
-	CIHighPct       *float64
-	Status          string
-	Reasons         []string
+	medianPoints, lowPoints, highPoints float64
+	UnitsN                              int
+	BlocksN                             int
+	UnitEffects                         []PairedUnitEffect
+	MedianEffectPct                     *float64
+	CILowPct                            *float64
+	CIHighPct                           *float64
+	Status                              string
+	Reasons                             []string
 }
 
-func analyzePairedCore(units []CounterbalanceUnit, options PairedDiagnosticOptions) pairedComputation {
+func analyzePairedCore(units []CounterbalanceUnit, options PairedDiagnosticOptions, method string) pairedComputation {
 	computed := pairedComputation{
 		UnitEffects: make([]PairedUnitEffect, 0, len(units)),
 		Status:      "invalid",
 		Reasons:     []string{},
 	}
-	eligible := make([]pairedEffects, 0, len(units))
+	// A cluster is one order-balanced log contrast in v4 and two adjacent
+	// percentage effects in v3. Both draw one index per resampled unit.
+	clusterSize := 1
+	if method == PairedBootstrapMethodV3 {
+		clusterSize = 2
+	}
+	effects := make([]float64, 0, clusterSize*len(units))
 	for index, unit := range units {
 		var ab, ba float64
 		var abErr, baErr error
 		if unit.AB.Valid {
-			ab, abErr = pairedBlockEffect(unit.AB, options.Direction)
+			ab, abErr = pairedBlockEffect(unit.AB, options.Direction, method)
 		}
 		if unit.BA.Valid {
-			ba, baErr = pairedBlockEffect(unit.BA, options.Direction)
+			ba, baErr = pairedBlockEffect(unit.BA, options.Direction, method)
 		}
 		if abErr != nil {
 			computed.Reasons = append(computed.Reasons, fmt.Sprintf("unit %d AB: %v", index+1, abErr))
@@ -248,17 +349,27 @@ func analyzePairedCore(units []CounterbalanceUnit, options PairedDiagnosticOptio
 		if unit.BA.Valid {
 			unitEffect.BAEffectPct = pairedFloat64(ba)
 		}
-		computed.UnitEffects = append(computed.UnitEffects, unitEffect)
 		if complete {
-			eligible = append(eligible, pairedEffects{ab: ab, ba: ba})
+			if method == PairedBootstrapMethodV3 {
+				effects = append(effects, ab, ba)
+			} else {
+				z, err := benchmarkeffect.LogCenter(unit.AB.Baseline, unit.AB.Candidate, unit.BA.Baseline, unit.BA.Candidate)
+				if err != nil {
+					computed.Reasons = append(computed.Reasons, fmt.Sprintf("unit %d: %v", index+1, err))
+					continue
+				}
+				unitEffect.LogRatio = pairedFloat64(z)
+				effects = append(effects, z)
+			}
 		}
+		computed.UnitEffects = append(computed.UnitEffects, unitEffect)
 	}
 	if len(computed.Reasons) > 0 {
 		return computed
 	}
 
-	computed.UnitsN = len(eligible)
-	computed.BlocksN = 2 * len(eligible)
+	computed.UnitsN = len(effects) / clusterSize
+	computed.BlocksN = 2 * computed.UnitsN
 	if computed.UnitsN < options.MinUnits {
 		computed.Status = "incomplete"
 		computed.Reasons = append(computed.Reasons, fmt.Sprintf("at least %d complete valid AB/BA units are required; got %d", options.MinUnits, computed.UnitsN))
@@ -268,27 +379,37 @@ func analyzePairedCore(units []CounterbalanceUnit, options PairedDiagnosticOptio
 		return computed
 	}
 
-	effects := flattenPairedEffects(eligible)
 	median, err := pgbenchresult.PercentileType7(effects, 0.5)
 	if err != nil {
 		computed.Reasons = append(computed.Reasons, "paired effect median: "+err.Error())
 		return computed
 	}
-	low, high, err := bootstrapPairedCI(eligible, options)
+	low, high, err := bootstrapPairedCI(effects, clusterSize, options)
 	if err != nil {
 		computed.Reasons = append(computed.Reasons, err.Error())
 		return computed
+	}
+	if method == PairedBootstrapMethod {
+		computed.medianPoints, computed.lowPoints, computed.highPoints = 100*median, 100*low, 100*high
+		if options.Direction == "lower" {
+			computed.medianPoints, computed.lowPoints, computed.highPoints = -100*median, -100*high, -100*low
+		}
+		median, err = benchmarkeffect.Percent(median, options.Direction)
+		if err != nil {
+			computed.Reasons = append(computed.Reasons, "paired effect median: "+err.Error())
+			return computed
+		}
+		low, high, err = benchmarkeffect.Interval(low, high, options.Direction)
+		if err != nil {
+			computed.Reasons = append(computed.Reasons, "paired bootstrap interval: "+err.Error())
+			return computed
+		}
 	}
 	computed.MedianEffectPct = pairedFloat64(median)
 	computed.CILowPct = pairedFloat64(low)
 	computed.CIHighPct = pairedFloat64(high)
 	computed.Status = "complete"
 	return computed
-}
-
-type pairedEffects struct {
-	ab float64
-	ba float64
 }
 
 func validatePairedOptions(options PairedOptions) []string {
@@ -326,7 +447,10 @@ func diagnosticOptions(options PairedOptions) PairedDiagnosticOptions {
 	}
 }
 
-func pairedBlockEffect(block PairedBlock, direction string) (float64, error) {
+func pairedBlockEffect(block PairedBlock, direction, method string) (float64, error) {
+	if method == PairedBootstrapMethod && (block.Baseline < 0 || block.Candidate < 0) {
+		return 0, fmt.Errorf("baseline and candidate must be positive")
+	}
 	if !finitePaired(block.Baseline) || block.Baseline == 0 {
 		return 0, fmt.Errorf("baseline must be finite and non-zero")
 	}
@@ -340,23 +464,15 @@ func pairedBlockEffect(block PairedBlock, direction string) (float64, error) {
 	return effect, nil
 }
 
-func flattenPairedEffects(units []pairedEffects) []float64 {
-	values := make([]float64, 0, 2*len(units))
-	for _, unit := range units {
-		values = append(values, unit.ab, unit.ba)
-	}
-	return values
-}
-
-func bootstrapPairedCI(units []pairedEffects, options PairedDiagnosticOptions) (float64, float64, error) {
+func bootstrapPairedCI(effects []float64, clusterSize int, options PairedDiagnosticOptions) (float64, float64, error) {
 	random := newGenerator(options.Seed)
 	statistics := make([]float64, options.BootstrapResamples)
-	sample := make([]float64, 2*len(units))
+	sample := make([]float64, len(effects))
+	units := len(effects) / clusterSize
 	for iteration := range statistics {
 		for index := range units {
-			selected := units[random.intn(len(units))]
-			sample[2*index] = selected.ab
-			sample[2*index+1] = selected.ba
+			start := clusterSize * random.intn(units)
+			copy(sample[clusterSize*index:], effects[start:start+clusterSize])
 		}
 		median, err := pgbenchresult.PercentileType7(sample, 0.5)
 		if err != nil {
