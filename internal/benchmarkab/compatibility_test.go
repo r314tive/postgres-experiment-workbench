@@ -37,7 +37,7 @@ func TestProtocolV3MatchesPreM21WireGolden(t *testing.T) {
 }
 
 func TestABV3BundleReplaysOriginalPositionEffect(t *testing.T) {
-	fixture := produceVersionedABFixture(t, true)
+	fixture := produceVersionedABFixture(t, SchedulerVersionV3)
 	dir := fixture.result.ArtifactDir
 	got, err := Load(fixture.root, dir)
 	if err != nil {
@@ -92,6 +92,8 @@ func TestProtocolRejectsMixedAnalysisContracts(t *testing.T) {
 	for _, tt := range []struct{ schema, scheduler, method string }{
 		{ProtocolSchemaVersionV3, SchedulerVersion, benchmarkcompare.PairedBootstrapMethodV3},
 		{ProtocolSchemaVersion, SchedulerVersionV3, benchmarkcompare.PairedBootstrapMethod},
+		{ProtocolSchemaVersionV3, SchedulerVersionV40, benchmarkcompare.PairedBootstrapMethodV3},
+		{ProtocolSchemaVersion, SchedulerVersionV40, benchmarkcompare.PairedBootstrapMethodV3},
 		{ProtocolSchemaVersionV3, SchedulerVersionV3, benchmarkcompare.PairedBootstrapMethod},
 		{ProtocolSchemaVersion, SchedulerVersion, benchmarkcompare.PairedBootstrapMethodV3},
 		{ProtocolSchemaVersion, SchedulerVersion, "unknown"},

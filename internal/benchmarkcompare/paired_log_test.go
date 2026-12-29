@@ -13,7 +13,7 @@ func TestPositionOnly(t *testing.T) {
 	options := validPairedOptions("lower")
 	options.BootstrapResamples, options.Seed = 10000, 42
 	*options.RegressionThresholdPct = 1
-	legacy := ReplayPairedV3(units, options)
+	legacy := ReplayPairedV3(units, options, "amd64")
 	if legacy.Decision != "regressed" {
 		t.Fatalf("v3 no longer reproduces the PGW-001 control: %+v", legacy)
 	}
@@ -136,7 +136,7 @@ func TestPairedNearTotalLoss(t *testing.T) {
 }
 
 func TestLegacyAnalysisRejectsNullLogContrast(t *testing.T) {
-	a := ReplayPairedV3(repeatedPairedUnits(5, PairedBlock{true, 100, 120}, PairedBlock{true, 120, 100}), validPairedOptions("lower"))
+	a := ReplayPairedV3(repeatedPairedUnits(5, PairedBlock{true, 100, 120}, PairedBlock{true, 120, 100}), validPairedOptions("lower"), "amd64")
 	data, err := json.Marshal(a)
 	if err != nil {
 		t.Fatal(err)
