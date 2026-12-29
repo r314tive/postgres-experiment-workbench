@@ -576,10 +576,13 @@ func Render(w io.Writer, result Result) error {
 func RenderVerify(w io.Writer, result VerifyResult) error {
 	if result.IsValid() {
 		_, err := fmt.Fprintf(w, "PASS: counterbalanced benchmark artifact %s\n", result.Dir)
-		if err != nil {
+		if err != nil || !result.Valid || result.Result == nil {
 			return err
 		}
-		return renderVerifiedDecision(w, result)
+		if err := renderVerifiedDecision(w, result); err != nil {
+			return err
+		}
+		return renderSeedSensitivity(w, *result.Result)
 	}
 	if _, err := fmt.Fprintf(w, "FAIL: counterbalanced benchmark artifact %s\n", result.Dir); err != nil {
 		return err
