@@ -20,13 +20,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/r314tive/postgres-experiment-workbench/internal/pgbenchresult"
 )
 
 const (
 	ResultSchemaVersion = "pgworkbench.pgbench-log-result/v2"
-	ParserVersion       = "1.1.0"
+	ParserVersion       = "1.2.0"
+	legacyParserVersion = "1.1.0"
 )
 
 // Options is protocol evidence, not a format guess. ScheduleLag and Retries
@@ -147,7 +146,7 @@ func Parse(sources []Source, options Options) (Result, error) {
 			return Result{}, err
 		}
 	}
-	return accumulator.result()
+	return accumulator.result(ParserVersion, false)
 }
 
 // ParseReader is a convenience wrapper for a single worker log stream.
@@ -158,6 +157,16 @@ func ParseReader(reader io.Reader, options Options) (Result, error) {
 // ParseFiles safely opens regular, non-symlink worker logs and combines them as
 // one trial. Paths are sorted so diagnostics are deterministic.
 func ParseFiles(paths []string, options Options) (Result, error) {
+	return ReplayFiles(paths, options, ParserVersion, "")
+}
+
+// ReplayFiles selects one arithmetic contract for the whole trial before
+// parsing any rows. No per-field retry or approximate matching is allowed.
+func ReplayFiles(paths []string, options Options, version, producerArch string) (Result, error) {
+	if version != ParserVersion && version != legacyParserVersion {
+		return Result{}, fmt.Errorf("unsupported transaction log parser version %q", version)
+	}
+
 	accumulator, err := newAccumulator(options)
 	if err != nil {
 		return Result{}, err
@@ -193,7 +202,7 @@ func ParseFiles(paths []string, options Options) (Result, error) {
 			return Result{}, fmt.Errorf("close pgbench transaction log %s: %w", path, closeErr)
 		}
 	}
-	return accumulator.result()
+	return accumulator.result(version, version == legacyParserVersion && producerArch == "arm64")
 }
 
 // JSON returns stable, indented JSON with a trailing newline.
@@ -210,7 +219,7 @@ func (result Result) JSON() ([]byte, error) {
 // coverage claim for sampled logs: absence of rows near either phase edge is
 // expected when SampleRate is below one.
 func ValidateCompletionWindow(result Result, measureStarted, measureFinished time.Time) error {
-	if result.SchemaVersion != ResultSchemaVersion || result.ParserVersion != ParserVersion || result.Logged <= 0 {
+	if result.SchemaVersion != ResultSchemaVersion || (result.ParserVersion != ParserVersion && result.ParserVersion != legacyParserVersion) || result.Logged <= 0 {
 		return fmt.Errorf("pgbench transaction log identity or row count is invalid")
 	}
 	if measureFinished.Before(measureStarted) {
@@ -485,21 +494,21 @@ func timestampLess(seconds int64, microseconds int64, previousSeconds int64, pre
 	return seconds < previousSeconds || seconds == previousSeconds && microseconds < previousMicroseconds
 }
 
-func (accumulator *accumulator) result() (Result, error) {
-	latency, err := summarize(accumulator.latencies)
+func (accumulator *accumulator) result(version string, fused bool) (Result, error) {
+	latency, err := summarize(accumulator.latencies, fused)
 	if err != nil {
 		return Result{}, err
 	}
 	var lag *Distribution
 	if accumulator.options.ScheduleLag {
-		lag, err = summarize(accumulator.lags)
+		lag, err = summarize(accumulator.lags, fused)
 		if err != nil {
 			return Result{}, err
 		}
 	}
 	return Result{
 		SchemaVersion:      ResultSchemaVersion,
-		ParserVersion:      ParserVersion,
+		ParserVersion:      version,
 		Files:              accumulator.files,
 		SampleRate:         accumulator.options.SampleRate,
 		Sampled:            accumulator.options.SampleRate < 1,
@@ -522,7 +531,7 @@ func (accumulator *accumulator) result() (Result, error) {
 	}, nil
 }
 
-func summarize(values []int64) (*Distribution, error) {
+func summarize(values []int64, fused bool) (*Distribution, error) {
 	if len(values) == 0 {
 		return nil, nil
 	}
@@ -543,17 +552,29 @@ func summarize(values []int64) (*Distribution, error) {
 	if math.IsNaN(mean) || math.IsInf(mean, 0) {
 		return nil, fmt.Errorf("pgbench transaction log mean overflowed finite float64 range")
 	}
-	p50, err := pgbenchresult.PercentileType7(floatValues, 0.50)
-	if err != nil {
-		return nil, err
+	// Sort once, after computing the mean in log order.
+	sort.Float64s(floatValues)
+	return &Distribution{N: int64(len(values)), Min: minimum, Mean: mean, Max: maximum,
+		P50: logPercentile(floatValues, 0.50, fused),
+		P95: logPercentile(floatValues, 0.95, fused),
+		P99: logPercentile(floatValues, 0.99, fused)}, nil
+}
+
+// logPercentile implements type 7 on sorted nonempty integer latency or
+// lag samples. Explicit conversions round the products before subtraction
+// and addition. Go otherwise permits contraction to fused instructions.
+// The historical Go arm64 path fused both expressions.
+func logPercentile(sorted []float64, p float64, fused bool) float64 {
+	n := float64(len(sorted) - 1)
+	pos := float64(p * n)
+	lo, hi := int(math.Floor(pos)), int(math.Ceil(pos))
+	if lo == hi {
+		return sorted[lo]
 	}
-	p95, err := pgbenchresult.PercentileType7(floatValues, 0.95)
-	if err != nil {
-		return nil, err
+	delta := sorted[hi] - sorted[lo]
+	if fused {
+		fraction := math.FMA(p, n, -float64(lo))
+		return math.FMA(fraction, delta, sorted[lo])
 	}
-	p99, err := pgbenchresult.PercentileType7(floatValues, 0.99)
-	if err != nil {
-		return nil, err
-	}
-	return &Distribution{N: int64(len(values)), Min: minimum, Mean: mean, P50: p50, P95: p95, P99: p99, Max: maximum}, nil
+	return sorted[lo] + float64((pos-float64(lo))*delta)
 }
