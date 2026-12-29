@@ -232,7 +232,7 @@ func TestCounterbalancedABBundleTamperMatrixFailsClosed(t *testing.T) {
 	}{
 		{
 			name:      "protocol",
-			wantIssue: "protocol.json parse failed",
+			wantIssue: "protocol verification failed",
 			mutate: func(t *testing.T, _, runDir string) {
 				var protocol Protocol
 				readABJSON(t, filepath.Join(runDir, "protocol.json"), &protocol)
