@@ -127,19 +127,21 @@ func Run(root string, catalog speccatalog.Catalog, inputs []string, options Opti
 	}
 	result.FinishedAt = options.Now().UTC().Format(time.RFC3339Nano)
 	result.Status, result.Reasons = deriveTerminal(result.Executions)
+	// Only return observations after the stored evidence verifies.
+	invalid := Result{CampaignID: campaignID, ArtifactDir: campaignDir, Decision: "none", RunDir: result.RunDir, Status: "invalid"}
 	result.Digest, err = resultDigest(result)
 	if err != nil {
-		return result, errors.Join(errors.Join(runErrors...), err)
+		return invalid, errors.Join(errors.Join(runErrors...), err)
 	}
 	if err := writeResultArtifacts(campaignDir, result); err != nil {
-		return result, errors.Join(errors.Join(runErrors...), err)
+		return invalid, errors.Join(errors.Join(runErrors...), err)
 	}
 	verification, verifyErr := Verify(root, campaignDir)
 	if verifyErr != nil {
-		return result, errors.Join(errors.Join(runErrors...), verifyErr)
+		return invalid, errors.Join(errors.Join(runErrors...), verifyErr)
 	}
 	if !verification.IsValid() {
-		return result, errors.Join(errors.Join(runErrors...), fmt.Errorf("produced benchmark campaign is invalid: %s", strings.Join(verification.Issues, "; ")))
+		return invalid, errors.Join(errors.Join(runErrors...), fmt.Errorf("produced benchmark campaign is invalid: %s", strings.Join(verification.Issues, "; ")))
 	}
 	if result.Status != "passed" {
 		return result, errors.Join(errors.Join(runErrors...), fmt.Errorf("benchmark campaign ended with status %s", result.Status))
