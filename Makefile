@@ -1516,6 +1516,7 @@ check: schema-check
 	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(GO) run ./cmd/pgworkbench scan failures $(SCAN_PATHS) >/dev/null
 	./tests/profile_catalog.sh
 	./tests/patchsets.sh
+	./tests/source_check.sh
 	./tests/diagnostics.sh
 	./tests/shell_portability.sh
 	./tests/sample_metrics_readiness.sh
