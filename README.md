@@ -107,6 +107,9 @@ and [platform matrix](docs/compatibility-matrix.md) for runtime requirements.
 
 ## Other experiments
 
+- [How many waits are in 17 Lock samples?](research/wait-sampling/README.md)
+  Recount a saved trace with Python or try two writers on your own
+  disposable PostgreSQL cluster with `make try-wait-sampling`.
 - [Who read the second table?](research/review-bench/OBSERVATIONS.md)
   Two runs, identical EXPLAIN output, different answers.
 - [Compare query plans](docs/query.md) with `make try-query` or
