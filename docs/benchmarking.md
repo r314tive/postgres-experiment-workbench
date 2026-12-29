@@ -401,7 +401,23 @@ derived seeds are serialized and verified; warm-up and measurement therefore
 never accidentally replay the same declared stream.
 
 When transaction logging is enabled, all plain worker logs are retained and
-combined into one `pgworkbench.pgbench-log-result/v1` record for the trial. It
+combined into one `pgworkbench.pgbench-log-result/v2` record for the trial.
+Parser 1.2.0 rounds the type-7 position and interpolation products to
+binary64 before the next operation. This fixes different p95 and p99 values
+from the same worker logs on Go amd64 and arm64. Older verifiers that only
+know 1.1.0 require an update to verify new logs.
+
+For archived 1.1.0 logs the verifier uses the recorded runtime architecture
+of the series. It replays the historical fused arithmetic for arm64 and
+separate products for amd64. Other or missing architecture labels use
+separate products. Architecture is a proxy for the historical Go build,
+which did not record its contraction settings. Nonstandard builds may
+still fail verification. The verifier compares the entire normalized
+record exactly and never retries a mismatch under another rounding mode.
+These rules only apply to transaction latency and schedule lag. Other
+benchmark statistics retain their original contracts.
+
+The record
 records:
 
 - logged, completed, failed, skipped, retried, and total-retry counts;
