@@ -274,8 +274,8 @@ The opt-in `linux-vm-aa/v1` profile requires all of the following.
   Check the median B/A ratio separately for each order and the ratio of
   late-half to early-half medians separately for each arm against the
   same bounds. These ratios always use raw values, regardless of direction.
-  The bounds are inclusive. Compare ratios of the recorded values before
-  rounding for display; a printed 1.03 can be just outside the band.
+  The CV and ratio bounds are inclusive. Compare the recorded values
+  before rounding for display; a printed 1.03 can be just outside the band.
 
 Keep every predeclared window. If either fails, repeatability across the
 two windows is unestablished. Compare absolute levels between windows too.

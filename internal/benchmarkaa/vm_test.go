@@ -133,6 +133,25 @@ func TestVMOrderMedianBeforeRounding(t *testing.T) {
 	}
 }
 
+func TestVMClosedSampleCV(t *testing.T) {
+	// With the peak at 120, mean=100, sum of squared deviations=1100
+	// and both half medians are 100. Floating updates can put CV above 10%.
+	for _, peak := range []float64{math.Nextafter(120, 0), 120, math.Nextafter(120, 121)} {
+		r := quietVMWindow()
+		for i, v := range []float64{100, 107, 101, 80, 100, 90, peak, 110, 100, 93, 100, 99} {
+			*r.Blocks[i].ArmAValue = v
+			*r.Blocks[i].ArmBValue = v
+		}
+		m := VMReport{Metrics: map[string]float64{}}
+		m.checkRun(r)
+		if peak <= 120 && len(m.Reasons) != 0 ||
+			peak == 120 && (m.Metrics["a_cv_pct"] != 10 || m.Metrics["b_cv_pct"] != 10) ||
+			peak > 120 && strings.Join(m.Reasons, "; ") != "a: CV above 10%; b: CV above 10%" {
+			t.Fatalf("peak %.17g: %+v", peak, m)
+		}
+	}
+}
+
 func TestVMNoiseAndMissingEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string

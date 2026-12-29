@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	q "github.com/r314tive/postgres-experiment-workbench/internal/benchmarkqualify"
-	"github.com/r314tive/postgres-experiment-workbench/internal/pgbenchresult"
 )
 
 // VMReport describes a past A/A window only. It is never a host credential.
@@ -154,16 +153,30 @@ func (m *VMReport) checkRun(r Result) {
 			values[i] = new(big.Rat).SetFloat64(value)
 		}
 		m.checkRatio(name+"_late_over_early", new(big.Rat).Quo(vmMedian(values[mid:]), vmMedian(values[:mid])))
-		stats, err := pgbenchresult.Summarize(arm)
-		if err != nil || stats.CVPct == nil || !finite(*stats.CVPct) {
-			m.reject(name + ": unavailable CV")
-			continue
-		}
-		m.Metrics[name+"_cv_pct"] = *stats.CVPct
-		if *stats.CVPct > 10 {
+		cv2 := vmSquaredCVPct(values)
+		root := new(big.Float).SetPrec(128).SetRat(cv2)
+		m.Metrics[name+"_cv_pct"], _ = root.Sqrt(root).Float64()
+		if cv2.Cmp(big.NewRat(100, 1)) > 0 {
 			m.reject(name + ": CV above 10%")
 		}
 	}
+}
+
+// For n positive measurements with sum S and sum of squares Q,
+// sample CV squared is n(nQ-S²)/((n-1)S²). Compare in squared percent
+// before rounding: a sample exactly at 10% must pass in any order.
+func vmSquaredCVPct(values []*big.Rat) *big.Rat {
+	var sum, squares, square big.Rat
+	for _, v := range values {
+		sum.Add(&sum, v)
+		squares.Add(&squares, square.Mul(v, v))
+	}
+	n := int64(len(values))
+	sum.Mul(&sum, &sum)
+	squares.Mul(&squares, big.NewRat(n, 1))
+	squares.Sub(&squares, &sum)
+	squares.Quo(&squares, &sum)
+	return squares.Mul(&squares, big.NewRat(10000*n, n-1))
 }
 
 // The profile owns these nonempty slices. Never reorder the recorded blocks.
