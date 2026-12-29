@@ -912,7 +912,38 @@ func TestABRunWithholdsVerdictAfterVerificationFailure(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "protocol.json parse failed") {
 		t.Fatalf("expected protocol failure, got %v", err)
 	}
+	assertWithheldVerdict(t, result, err)
+}
+
+func TestABRunWithholdsVerdictAfterFinalWriteFailure(t *testing.T) {
+	root, catalog, opts := syntheticABInputs(t)
+	dir := filepath.Join(root, "runs", "benchmark-ab", opts.RunID)
+	calls := 0
+	opts.InspectHost = func(o benchmarkqualify.InspectOptions) (benchmarkqualify.Artifact, error) {
+		calls++
+		if calls == 2 {
+			// Block just the final rename, even when running with elevated privileges.
+			if err := os.Mkdir(filepath.Join(dir, "result.json"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return syntheticABQualification(o)
+	}
+	result, err := Run(root, catalog, "ab/baseline", "ab/candidate", opts)
+	if err == nil || !strings.Contains(err.Error(), "result.json") || !regularFile(filepath.Join(dir, "summary.md")) {
+		t.Fatalf("expected failure after writing the summary, got %v", err)
+	}
+	assertWithheldVerdict(t, result, err)
+}
+
+func assertWithheldVerdict(t *testing.T, result Result, err error) {
+	t.Helper()
 	if result.Status != "invalid" || result.Decision != "invalid" || result.Analysis.Decision != "" || result.ArtifactDir == "" {
 		t.Fatalf("returned %s decision=%s analysis=%s despite %v", result.Status, result.Decision, result.Analysis.Decision, err)
+	}
+	var out strings.Builder
+	if err := Render(&out, result); err != nil || !strings.HasPrefix(out.String(), "INVALID:") ||
+		!strings.Contains(out.String(), "run_dir="+result.ArtifactDir) || strings.Contains(out.String(), "equivalent") {
+		t.Fatalf("unverified result: %q, %v", out.String(), err)
 	}
 }
