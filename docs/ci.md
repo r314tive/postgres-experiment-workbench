@@ -20,6 +20,9 @@ the runner.
 
 `make check` is the no-Docker static and synthetic gate. It covers:
 
+- offline [review-bench](../research/review-bench/README.md#local-replay) and
+  [wait-sampling](../research/wait-sampling/README.md#check-the-observations-without-a-server)
+  tests using the Python 3.9+ standard library;
 - Go unit tests plus profile, environment-spec, patchset, workload, and dataset
   validation;
 - run-artifact verification and environment-spec reference/schema rendering;
