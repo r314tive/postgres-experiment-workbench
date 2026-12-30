@@ -98,10 +98,13 @@ func TestWorkerCoverageSingleCopy(t *testing.T) {
 		{`"Actual Rows":15,"Actual Loops":1`, `"Actual Rows":15,"Actual Loops":2`, "unknown"},
 		{`"Workers":[]`, `"Workers":[{"Worker Number":0,"Actual Loops":0}]`, "unknown"},
 	} {
-		raw := strings.Replace(plan, tc.from, tc.to, 1)
-		got, err := InspectCoverage([]byte(raw), "1.1")
-		if err != nil || got.Worker != tc.want || tc.want == "yes" && !strings.Contains(got.Reason, "Single Copy") {
-			t.Errorf("%s to %s: %+v, %v", tc.from, tc.to, got, err)
+		for _, kind := range []string{"Seq Scan", "Index Scan", "Index Only Scan"} {
+			raw := strings.Replace(plan, tc.from, tc.to, 1)
+			raw = strings.Replace(raw, "Seq Scan", kind, 1)
+			got, err := InspectCoverage([]byte(raw), "1.1")
+			if err != nil || got.Worker != tc.want || tc.want == "yes" && !strings.Contains(got.Reason, "Single Copy") {
+				t.Errorf("%s to %s: %+v, %v", tc.from, tc.to, got, err)
+			}
 		}
 	}
 	// The same JSON can come from an invisible Gather or a serial plan.

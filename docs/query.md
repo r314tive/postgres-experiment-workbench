@@ -121,8 +121,8 @@ a branch uniquely or prove that PostgreSQL evaluated an expression.
 One case doesn't need a per-worker counter. A root `Gather` with
 `Single Copy: true` runs its input in the leader only if no worker launches.
 If it ran once, planned and launched one worker, and its direct, non-parallel-aware
-`Seq Scan` ran once, the worker ran the scan. The report can infer this
-even with `"Workers": []`. That same empty array can appear when no worker
+`Seq Scan`, `Index Scan` or `Index Only Scan` ran once with
+`"Workers": []`, the worker ran the scan. The same empty array can appear when no worker
 launched. Check the launch count, not the array alone.
 
 There are two more ways to rule out a worker for an ordinary scan in a

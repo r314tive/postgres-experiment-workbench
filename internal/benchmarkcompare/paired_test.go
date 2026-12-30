@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -22,7 +23,7 @@ func TestAnalyzePairedMatchesPreM21WireGolden(t *testing.T) {
 		pairedUnit(100, 106, 100, 100),
 		pairedUnit(100, 99, 100, 107),
 	}
-	content, err := json.Marshal(ReplayPairedV3(units, validPairedOptions("higher")))
+	content, err := json.Marshal(ReplayPairedV3(units, validPairedOptions("higher"), "amd64"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +49,7 @@ func TestAnalyzePairedDiagnosticsSharesCalculationWithoutDecisionFields(t *testi
 		ConfidenceLevel:    options.ConfidenceLevel,
 		Seed:               options.Seed,
 	})
-	analysis := ReplayPairedV3(units, options)
+	analysis := ReplayPairedV3(units, options, runtime.GOARCH)
 	if diagnostics.Status != "complete" || diagnostics.AlgorithmVersion != PairedDiagnosticsVersion {
 		t.Fatalf("unexpected decision-free diagnostics: %#v", diagnostics)
 	}

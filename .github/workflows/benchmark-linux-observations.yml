@@ -1,0 +1,39 @@
+name: Linux benchmark observations
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/benchmark-linux-observations.yml
+
+permissions: {}
+
+jobs:
+  observations:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, ubuntu-22.04-arm, ubuntu-24.04-arm, ubuntu-26.04-arm, ubuntu-slim]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 5
+    steps:
+      - name: Check the sysfs inputs required by A/B qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          clock=/sys/devices/system/clocksource/clocksource0/current_clocksource
+          value=unavailable
+          if [[ -r "$clock" ]]; then
+            value=$(cat "$clock")
+          fi
+          governors=()
+          for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+            if [[ -r "$f" ]]; then
+              governor=$(cat "$f")
+              if [[ -n "$governor" ]]; then governors+=("$governor"); fi
+            fi
+          done
+          labels=$(printf '%s\n' "${governors[@]}" | sort -u | paste -sd, -)
+          printf 'Observed arch=%s clocksource=%s governor=%s cpu_files=%d\n' \
+            "$(uname -m)" "${value:-unavailable}" "${labels:-unavailable}" "${#governors[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "This checks visibility only. A successful job does not qualify a host." >> "$GITHUB_STEP_SUMMARY"

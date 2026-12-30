@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1018,6 +1019,14 @@ func TestVerifyRejectsMissingOrForgedNormalizedTransactionLog(t *testing.T) {
 				trial.TransactionLog = nil
 			},
 			wantIssue: "has no normalized transaction-log result",
+		},
+		{
+			name: "one ULP in p99",
+			mutate: func(trial *benchmarkrun.Trial) {
+				d := trial.TransactionLog.LatencyUS
+				d.P99 = math.Nextafter(d.P99, math.Inf(1))
+			},
+			wantIssue: "normalized transaction-log result does not match raw logs",
 		},
 		{
 			name: "forged count",

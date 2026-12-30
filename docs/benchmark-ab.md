@@ -240,7 +240,7 @@ Run identical subjects through the same sequence as a separate A/A
 control. A similar offset there would challenge attribution to B; a
 quiet control cannot rule out carryover specific to B.
 
-Scheduler `4.0.0` binds
+New runs use scheduler `4.1.0`. Like `4.0.0` it binds
 `percentile-cluster-bootstrap-of-unit-log-ratio-median`. The estimand is the
 population median of the unit log contrasts, mapped back to signed percent.
 For each resample, draw as many complete units as observed, with replacement,
@@ -268,6 +268,23 @@ draws reduce simulation noise, not this coverage error. Identical units
 produce a point interval, which still enters the A/B decision rule; it does
 not establish zero population variance.
 
+For a terminal v4 pass or failure, the text output of `ab-run` and
+`ab-show` also checks how the classification changes with a central
+order-statistic interval for the population median. Sort the eligible
+unit contrasts in positive-is-better order. Use ranks `k` and `n-k+1`,
+where `k` is the largest one-based rank satisfying
+`2 P(Binomial(n, 1/2) < k) <= 1 - confidence`. This assumes independent,
+identically distributed units. Ties can make coverage conservative.
+At 95%, five units cannot give a bounded interval by this rule. With
+seven units the check includes both extremes. For example, effects of
+-4%, 1%, 2%, 3%, 4%, 5%, 6% and a 3% threshold give an inconclusive
+cross-check even when the bootstrap reports improvement.
+
+This diagnostic uses the same decision boundaries. It does not change
+the protocol, stored verdict, JSON or exit code. Above 4096 units it
+reports unavailable to bound exact integer work. It cannot detect
+confounding, and `ab-show` still reads an unverified assertion.
+
 Let `[low, high]` be the confidence interval and `T` the non-negative declared
 regression threshold. After every execution, identity, population,
 qualification, and analysis gate passes, the closed decisions are:
@@ -286,6 +303,30 @@ insufficient to choose a performance decision. `failed/regressed` describes
 the recorded metric and threshold only; it is not proof of a universal
 PostgreSQL regression.
 
+### Rounding and historical reports
+
+A seed fixes the bootstrap draws, not how the processor rounds each
+operation. A single fused multiply-add can change the last bit of an
+endpoint. Scheduler `4.1.0` fixes the binary64 operation order for the
+unit contrast, type-7 interpolation, percent conversion and log boundaries.
+It rounds each product before subtraction or addition, except for explicit
+fused operations that recover the errors of the two products in a unit.
+The verifier recomputes the entire analysis exactly. The eight-step
+decision rule above is not a tolerance for verification.
+
+For `4.0.0` and `3.0.0`, the verifier reads `runtime_arch` from the series
+evidence. Both arms must agree. It reproduces historical arm64 contractions
+for `arm64` and separate rounding for other writers, as tested on `amd64`.
+It never selects a rule by proximity to the reported result. Old reports
+do not record compiler options; a custom build with different floating-point
+contractions can still fail verification. A reader that only knows `4.0.0`
+will reject `4.1.0`.
+
+For example, set all four values in each of five units to 1.1. On arm64,
+`4.0.0` could report a latency improvement of about 3.67 × 10⁻¹⁶ percent
+from a rounding residual. Replaying that report retains the original
+decision. A new analysis gives exactly zero and an interval of [0, 0].
+
 ### Reading historical v3 results
 
 `ab-show`, `ab-verify` and bundle verification still support the original
@@ -301,6 +342,28 @@ position bias. With equal subjects and 100 then 120 in both orders, the v3
 latency estimate is −1.67% (a regression at a 1% threshold). The v4 estimate
 is zero. Obtain new evidence under v4 instead of relabeling historical runs.
 The decision-free A/A v1 diagnostics keep their original block calculation.
+
+## When the median and average disagree
+
+A passing v4 median can coexist with higher average latency. Suppose each
+order has baseline latency 100. In 19 of 27 units B takes 98, while in
+eight it takes 118. The typical unit improves by 2%, but the arithmetic
+mean of trial latencies increases by 3.93%. These describe different
+properties of the same observations.
+
+For a passing v4 result, the text output of `ab-run` and `ab-show` also
+reports the signed change between the arithmetic means of the two arms.
+Each eligible unit contributes two trial values per arm. Each trial has
+equal weight, regardless of transaction count. Positive means better.
+An observed loss strictly larger than the declared threshold prints a
+warning. Inspect the distribution and the individual blocks before
+drawing conclusions about average cost or tail latency.
+
+This comparison is descriptive. It has no separate confidence interval
+and cannot establish a population regression. It does not calculate
+pooled transaction latency or p99. The stored decision, JSON, versioned
+summary and exit status are unchanged. Use `ab-verify` to validate a
+stored result before interpreting it.
 
 ## Fail-closed decision gate
 

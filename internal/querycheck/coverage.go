@@ -201,8 +201,9 @@ func (c *Coverage) checkScanBranch(branch []map[string]any) {
 		}
 		// In ExecGather, Single Copy disables the local scan if a worker
 		// launched. A non-verbose plan can still print an empty list.
-		if len(branch) == 2 && branch[0]["Node Type"] == "Gather" && branch[0]["Single Copy"] == true &&
-			c.Planned == "1" && c.Launched == "1" && c.Node == "Seq Scan" && scan["Parallel Aware"] == false &&
+		directScan := c.Node == "Seq Scan" || c.Node == "Index Scan" || c.Node == "Index Only Scan"
+		if directScan && len(branch) == 2 && branch[0]["Node Type"] == "Gather" && branch[0]["Single Copy"] == true &&
+			c.Planned == "1" && c.Launched == "1" && scan["Parallel Aware"] == false &&
 			c.Loops == "1" && len(workers) == 0 {
 			c.Worker = "yes"
 			c.Reason = "Inferred from Single Copy: Gather launched one worker, so the leader did not run its input scan. The scan ran once."
