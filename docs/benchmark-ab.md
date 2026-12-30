@@ -303,6 +303,46 @@ insufficient to choose a performance decision. `failed/regressed` describes
 the recorded metric and threshold only; it is not proof of a universal
 PostgreSQL regression.
 
+### Would a different seed change the decision?
+
+After verification, the text output of `ab-run` and `ab-verify` reports
+how often a fresh set of `B` independent bootstrap draws could disagree
+with the recorded **analysis**. The units, threshold and confidence level
+stay fixed. A status change means a different pass, fail or inconclusive
+result. A decision change also counts a different name for a pass.
+Neither probability describes the chance of a real regression. The
+terminal decision still includes the host, execution and settings gates.
+If the host is unqualified, the run stays inconclusive even when the
+statistical result hardly ever changes.
+
+For example, four of 15 units can be slower by more than 3%. A resampled
+median crosses that threshold if at least eight of 15 draws come from
+those four units. Its probability is 2.545%, close to the lower 2.5%
+tail at 95% confidence. With 10,000 resamples, 250 or 251 such medians
+can put the endpoint on opposite sides. In the
+[mixed-latency example](../internal/benchmarkcompare/seed_sensitivity_test.go),
+the chance of changing an inconclusive result is about 40.33%. For the
+same observations and a recorded improvement, it is about 59.67%. The
+reference decision differs, not the distribution of resampled medians.
+Inspect the listed unit numbers in `blocks.tsv`. Do not replace the
+scheduled seed with one that passes.
+
+For each cut, count the ordered resamples whose median meets it. An
+even split uses both middle values and the original log-scale arithmetic.
+If the resulting mass is `p`, the count in `B` draws has the
+`Binomial(B,p)` distribution. The two ranks bracketing the type-7
+endpoint give probability bounds. With odd unit counts, each resampled
+median is an observed contrast. If all possible crossing pairs interpolate
+to the same side, the two bounds coincide. If either endpoint can change a label,
+use bounds on their union, not independence. The percentages are numerical
+estimates under uniform resampling, not a census of generator seeds.
+
+This display requires scheduler `4.1.0`, a threshold and an estimate.
+It lists at most eight unit numbers per cut. Above 256 eligible units
+it reports unavailable to limit the cost of the exact median counts.
+It does not run on the unverified input to `ab-show`, change historical
+replay, or affect the protocol, JSON, summaries or exit codes.
+
 ### Rounding and historical reports
 
 A seed fixes the bootstrap draws, not how the processor rounds each

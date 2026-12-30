@@ -3197,7 +3197,7 @@ func runBenchmark(root string, catalog speccatalog.Catalog, args []string) error
 				return renderErr
 			}
 		} else if result.RunID != "" {
-			if renderErr := benchmarkab.RenderReport(os.Stdout, result); renderErr != nil {
+			if renderErr := benchmarkab.RenderRunReport(os.Stdout, result); renderErr != nil {
 				return renderErr
 			}
 		}
