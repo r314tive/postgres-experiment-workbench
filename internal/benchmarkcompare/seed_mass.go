@@ -69,8 +69,10 @@ func resolveCrossing(r riskRange, values []float64, hit func(float64) bool, b in
 	if len(values)%2 == 0 || r.low == r.high {
 		return r
 	}
-	pos := float64(b-1) * q
-	fraction := pos - math.Floor(pos)
+	// Match the 4.1 percentile, including its rounding barrier. Fusing
+	// the product and subtraction can put a tie across the cut on arm64.
+	n := float64(b - 1)
+	fraction := separate.madd(q, n, -math.Floor(float64(q*n)))
 	yes, no := false, false
 	for _, x := range values {
 		if !hit(x) {
@@ -101,7 +103,7 @@ func resolveCrossing(r riskRange, values []float64, hit func(float64) bool, b in
 // iff X>i. If interpolation straddles the cut, keep both possibilities.
 // For decreasing effects, reflect the actual RAW ranks, not q.
 func endpointRisk(b int, p, q float64, reverse bool) riskRange {
-	pos := float64(b-1) * q
+	pos := float64(float64(b-1) * q)
 	i, j := int(math.Floor(pos)), int(math.Ceil(pos))
 	if reverse {
 		i, j = b-1-j, b-1-i

@@ -208,6 +208,23 @@ func TestSeedInterpolationAmbiguity(t *testing.T) {
 	}
 }
 
+func TestSeedInterpolationUsesRecordedRounding(t *testing.T) {
+	// At B=10000 and 95% confidence the raw upper endpoint falls
+	// between ranks 9749 and 9750 (zero based). Make it exactly zero.
+	const b = 10000
+	q := 0.975
+	f := float64(q*(b-1)) - 9749
+	lo, hi := -f, 1-f
+	if separate.madd(f, hi-lo, lo) != 0 || math.FMA(q, b-1, -9749) <= f {
+		t.Fatal("fixture no longer separates rounded and fused interpolation")
+	}
+	r := riskRange{.25, .75}
+	got := resolveCrossing(r, []float64{lo, lo, hi, hi, hi}, func(z float64) bool { return z <= 0 }, b, q)
+	if got.low != r.high || got.high != r.high {
+		t.Fatal(got)
+	}
+}
+
 func TestSeedSensitivityUsesWholeUnitsAndClosedMargin(t *testing.T) {
 	threshold := 3.0
 	for _, tc := range []struct {
