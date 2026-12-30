@@ -201,15 +201,19 @@ func runProtocol(root string, catalog speccatalog.Catalog, baselinePlan, candida
 	if err != nil {
 		return Result{RunID: runID, ArtifactDir: abDir}, err
 	}
+	// The CLI renders the returned result even on error so a verified
+	// regression remains visible. Until verification succeeds, expose
+	// only the location and failure state, never the provisional analysis.
+	invalid := Result{RunID: runID, ArtifactDir: abDir, RunDir: result.RunDir, Status: "invalid", Decision: "invalid"}
 	if err := writeResultArtifacts(abDir, result); err != nil {
-		return result, err
+		return invalid, err
 	}
 	verification, verifyErr := Verify(root, abDir)
 	if verifyErr != nil {
-		return result, fmt.Errorf("verify produced counterbalanced benchmark: %w", verifyErr)
+		return invalid, fmt.Errorf("verify produced counterbalanced benchmark: %w", verifyErr)
 	}
 	if !verification.IsValid() {
-		return result, fmt.Errorf("produced counterbalanced benchmark is invalid: %s", strings.Join(verification.Issues, "; "))
+		return invalid, fmt.Errorf("produced counterbalanced benchmark is invalid: %s", strings.Join(verification.Issues, "; "))
 	}
 	if result.Status != "passed" {
 		return result, errors.Join(scheduleErr, fmt.Errorf("counterbalanced benchmark ended with status %s and decision %s", result.Status, result.Decision))
@@ -239,7 +243,7 @@ func buildResult(root, abDir string, protocol Protocol, before, after benchmarkq
 		return Result{}, err
 	}
 	blocks := DeriveBlocks(protocol, baseline, candidate)
-	analysis := analyzeBlocks(protocol, blocks)
+	analysis := analyzeBlocks(protocol, blocks, producerArch(baseline))
 	assessment := assessQualification(protocol, before, after, baseline, candidate)
 	effectiveSettings := assessEffectiveSettings(protocol, baseline, candidate)
 	status, decision, reasons := deriveTerminal(protocol, baseline, candidate, blocks, assessment, effectiveSettings, analysis)
@@ -347,12 +351,25 @@ func DeriveBlocks(protocol Protocol, baseline, candidate benchmarkrun.Series) []
 	return blocks
 }
 
-// Dispatch only from the verified protocol, never the claimed result.
-func analyzeBlocks(protocol Protocol, blocks []Block) benchmarkcompare.PairedAnalysis {
-	if protocol.SchemaVersion == ProtocolSchemaVersionV3 {
-		return benchmarkcompare.ReplayPairedV3(pairedUnits(blocks), pairedOptions(protocol))
+func producerArch(series benchmarkrun.Series) string {
+	if series.Environment == nil {
+		return ""
 	}
-	return benchmarkcompare.AnalyzePaired(pairedUnits(blocks), pairedOptions(protocol))
+	return series.Environment.RuntimeArch
+}
+
+// The protocol fixes the calculation. For old reports the series manifests
+// also fix the producer architecture; neither comes from the claimed result.
+func analyzeBlocks(protocol Protocol, blocks []Block, arch string) benchmarkcompare.PairedAnalysis {
+	units, opts := pairedUnits(blocks), pairedOptions(protocol)
+	switch protocol.SchedulerVersion {
+	case SchedulerVersionV3:
+		return benchmarkcompare.ReplayPairedV3(units, opts, arch)
+	case SchedulerVersionV40:
+		return benchmarkcompare.ReplayPairedV40(units, opts, arch)
+	default:
+		return benchmarkcompare.AnalyzePaired(units, opts)
+	}
 }
 
 func pairedUnits(blocks []Block) []benchmarkcompare.CounterbalanceUnit {

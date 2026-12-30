@@ -237,3 +237,60 @@ relocation, verification infers the new artifact root, checks the exact file
 and directory closure, and reruns semantic verification without the original
 absolute path. This verifies internal consistency; publisher authenticity
 still requires a trusted external digest, signature, or release provenance.
+
+## Linux VM repeatability profile (diagnostic only)
+
+Use this when Linux in a guest reports a paravirtual clock and has no
+CPUFreq policy. Keep the strict command above, including `tsc` and
+`performance`, and choose a measurement spec with **at least 12 trials per
+arm**. Predeclare two separate run IDs. Run both schedules in full with
+the same spec, environment and policy. Expect a nonzero exit from each
+`aa-run` because strict qualification failed. Inspect the error and keep
+both sets of evidence, including failed attempts. For each run use
+
+```bash
+pgworkbench benchmark aa-verify read-only-aa
+pgworkbench benchmark aa-vm-profile read-only-aa
+```
+
+The second command independently verifies the full source closure and
+emits a JSON report linked to the A/A digest. Invalid evidence returns an
+error without a report. A valid but rejected window emits `repeatable: false`
+and exits nonzero. A zero exit describes only this historical window.
+
+The opt-in `linux-vm-aa/v1` profile requires all of the following.
+
+* Both strict observations must fail **only** the reference clock and
+  governor checks. The recorded Linux clock must stay the same and be
+  `hyperv_clocksource_tsc_page`, `hyperv_clocksource_msr` or `kvm-clock`.
+  CPUFreq must be unavailable. An observed governor mismatch is rejected.
+* Require same-host placement, at least 25% available memory, at least 30%
+  free storage and load per logical CPU at most 0.5. Stricter configured
+  gates still apply. Reject any other strict failure, including changed
+  host class, late bookends, incomplete trials and unequal settings.
+* Require positive primary measurements, complete diagnostics and sample
+  CV at most 10% in each arm. For every consecutive AB/BA unit the
+  geometric mean of the two B/A ratios must lie in [0.97, 1.03].
+  Check the median B/A ratio separately for each order and the ratio of
+  late-half to early-half medians separately for each arm against the
+  same bounds. These ratios always use raw values, regardless of direction.
+  The CV and ratio bounds are inclusive. Compare the recorded values
+  before rounding for display; a printed 1.03 can be just outside the band.
+
+Keep every predeclared window. If either fails, repeatability across the
+two windows is unestablished. Compare absolute levels between windows too.
+The command evaluates one window at a time and cannot enforce independence
+or detect selective reporting. The fixed 3% band is an engineering screen,
+not a confidence guarantee. More units give more opportunities to fail it.
+Common-mode bias, scheduling pauses, changing Windows activity and tail
+regressions can escape these checks. Guest observations do not attest host
+frequency, steal time or scheduling isolation. Validate sensitivity separately
+with a known change. No VM report is consumed by A/B, design or study
+commands. Strict A/A remains incomplete even when this screen passes.
+
+Inspect `warnings` even on success. A verified A/A bootstrap interval
+excluding zero flags a directional contrast between identical treatments.
+The historical block-median diagnostic and the unit-ratio screen use
+different estimators. A small directional contrast can fit inside the
+3% budget. Neither interval coverage nor independence is guaranteed with
+few units. A missing interval rejects the window.

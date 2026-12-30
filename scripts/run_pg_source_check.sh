@@ -84,6 +84,7 @@ resolve_patchset_dir() {
 load_patchset() {
   PATCHSET_SPEC_FILE=""
   PATCHSET_DIR=""
+  # shellcheck disable=SC2034
   PATCHSET_NAME=""
   PATCHSET_DESCRIPTION=""
   PATCHSET_PG_REF=""
@@ -111,31 +112,42 @@ patch_entries() {
   fi
 
   if [[ -n "${PATCHSET_FILES:-}" ]]; then
+    # The catalog uses whitespace-separated names, not shell globs.
+    set -f
+    # shellcheck disable=SC2086
     printf '%s\n' $PATCHSET_FILES
-    return 0
+    return
   fi
 
   if [[ -f "$PG_PATCH_DIR/series" ]]; then
     sed -e 's/[[:space:]]*#.*$//' -e '/^[[:space:]]*$/d' "$PG_PATCH_DIR/series"
-    return 0
+    return
   fi
 
-  find "$PG_PATCH_DIR" -maxdepth 1 -type f \( -name '*.patch' -o -name '*.diff' \) | sort | while read -r file; do
-    basename "$file"
+  find "$PG_PATCH_DIR" -maxdepth 1 -type f \( -name '*.patch' -o -name '*.diff' \) | sort | while IFS= read -r file; do
+    printf '%s\n' "${file##*/}"
   done
 }
 
-patch_files() {
-  local entry
+load_patches() {
+  local entries entry
+  patches=()
+  [[ -n "$PG_PATCH_DIR" ]] || return 0
+  if [[ ! -d "$PG_PATCH_DIR" ]]; then
+    echo "Patch directory not found: $PG_PATCH_DIR" >&2
+    exit 2
+  fi
 
+  # A process substitution would hide a failed or partial listing.
+  entries="$(patch_entries)"
   while IFS= read -r entry; do
     [[ -z "$entry" ]] && continue
     if [[ "$entry" = /* || "$entry" = *..* ]]; then
       echo "Patch entries must be relative filenames under $PG_PATCH_DIR: $entry" >&2
       exit 2
     fi
-    printf '%s/%s\n' "$PG_PATCH_DIR" "$entry"
-  done < <(patch_entries)
+    patches+=("$entry")
+  done <<< "$entries"
 }
 
 ACTION="${1:-${PG_SOURCE_ACTION:-run}}"
@@ -179,14 +191,10 @@ PG_TEST_INITDB_EXTRA_OPTS=$PG_TEST_INITDB_EXTRA_OPTS
 PG_SOURCE_KEEP_GOING=$PG_SOURCE_KEEP_GOING
 CONFIG
 
-  if [[ -n "$PG_PATCH_DIR" ]]; then
-    local patches=()
-    mapfile -t patches < <(patch_entries)
-    if (( ${#patches[@]} == 0 )); then
-      printf 'PG_PATCH_FILES=(none)\n'
-    else
-      printf 'PG_PATCH_FILES=%s\n' "${patches[*]}"
-    fi
+  if [[ "$ACTION" = scan ]]; then
+    printf 'PG_PATCH_FILES=(not inspected)\n'
+  elif (( ${#patches[@]} )); then
+    printf 'PG_PATCH_FILES=%s\n' "${patches[*]}"
   else
     printf 'PG_PATCH_FILES=(none)\n'
   fi
@@ -198,12 +206,6 @@ apply_patches() {
     return 0
   fi
 
-  if [[ ! -d "$PG_PATCH_DIR" ]]; then
-    echo "Patch directory not found: $PG_PATCH_DIR" >&2
-    exit 2
-  fi
-
-  mapfile -t patches < <(patch_files)
   if (( ${#patches[@]} == 0 )); then
     if [[ "${PATCHSET_ALLOW_EMPTY:-0}" != "1" ]]; then
       echo "No .patch or .diff files found in $PG_PATCH_DIR." >&2
@@ -213,11 +215,12 @@ apply_patches() {
     return 0
   fi
 
+  local patch
   for patch in "${patches[@]}"; do
-    echo "Checking patch: $(basename "$patch")"
-    git -C "$PG_SOURCE_DIR" apply --check "$patch"
-    echo "Applying patch: $(basename "$patch")"
-    git -C "$PG_SOURCE_DIR" apply "$patch"
+    echo "Checking patch: $patch"
+    git -C "$PG_SOURCE_DIR" apply --check "$PG_PATCH_DIR/$patch"
+    echo "Applying patch: $patch"
+    git -C "$PG_SOURCE_DIR" apply "$PG_PATCH_DIR/$patch"
   done
 }
 
@@ -266,45 +269,37 @@ run_check() {
 
   apply_patches
 
-  (
-    cd "$PG_SOURCE_DIR"
-    read -r -a configure_args <<< "$PG_CONFIGURE_ARGS"
-    ./configure --prefix="$PG_INSTALL_DIR" "${configure_args[@]}"
+  local start_dir="$PWD" configure_args check_target_args
+  cd "$PG_SOURCE_DIR"
+  read -r -a configure_args <<< "$PG_CONFIGURE_ARGS"
+  ./configure --prefix="$PG_INSTALL_DIR" "${configure_args[@]}"
+  make -j"$PG_MAKE_JOBS" CFLAGS="$PG_BUILD_CFLAGS"
 
-    make -j"$PG_MAKE_JOBS" CFLAGS="$PG_BUILD_CFLAGS"
-
-    set +e
-    read -r -a check_target_args <<< "$PG_CHECK_TARGET"
-    local_log_name="${PG_CHECK_TARGET// /_}"
-    if [[ -n "$PG_TEST_INITDB_EXTRA_OPTS" ]]; then
-      make "${check_target_args[@]}" -j"$PG_MAKE_JOBS" PG_TEST_INITDB_EXTRA_OPTS="$PG_TEST_INITDB_EXTRA_OPTS" 2>&1 | tee "$PG_ARTIFACT_DIR/$local_log_name.log"
-    else
-      make "${check_target_args[@]}" -j"$PG_MAKE_JOBS" 2>&1 | tee "$PG_ARTIFACT_DIR/$local_log_name.log"
-    fi
-    CHECK_EXIT="${PIPESTATUS[0]}"
-    set -e
-
-    exit "$CHECK_EXIT"
-  )
+  # Only the test target may fail and still proceed to artifact collection.
+  read -r -a check_target_args <<< "$PG_CHECK_TARGET"
+  if [[ -n "$PG_TEST_INITDB_EXTRA_OPTS" ]]; then
+    check_target_args+=("PG_TEST_INITDB_EXTRA_OPTS=$PG_TEST_INITDB_EXTRA_OPTS")
+  fi
+  CHECK_EXIT=0
+  make "${check_target_args[@]}" -j"$PG_MAKE_JOBS" 2>&1 |
+    tee "$PG_ARTIFACT_DIR/${PG_CHECK_TARGET// /_}.log" || CHECK_EXIT=$?
+  cd "$start_dir"
 }
 
 case "$ACTION" in
   plan)
+    load_patches
     print_config
     ;;
   run)
+    load_patches
     print_config
-    set +e
     run_check
-    CHECK_EXIT="$?"
-    set -e
 
     collect_artifacts
 
-    set +e
-    scan_artifacts | tee "$PG_ARTIFACT_DIR/scan_pg_failures.log"
-    SCAN_EXIT="${PIPESTATUS[0]}"
-    set -e
+    SCAN_EXIT=0
+    scan_artifacts | tee "$PG_ARTIFACT_DIR/scan_pg_failures.log" || SCAN_EXIT=$?
 
     if [[ "$CHECK_EXIT" != "0" ]]; then
       echo "PostgreSQL source check target failed: exit=$CHECK_EXIT" >&2
@@ -322,6 +317,7 @@ case "$ACTION" in
     fi
     ;;
   scan)
+    # Scanning saved evidence does not require the original patch files.
     print_config
     collect_artifacts
     scan_artifacts

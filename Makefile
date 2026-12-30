@@ -147,6 +147,7 @@ help:
 	@printf '  %-24s %s\n' 'make quickstart-plan' 'Preview the smoke experiment quickstart'
 	@printf '  %-24s %s\n' 'make try' 'Run and verify a fresh native smoke experiment, then stop it'
 	@printf '  %-24s %s\n' 'make try-query' 'Check a scalar result and compare two sort plans in a fresh native cluster'
+	@printf '  %-24s %s\n' 'make try-wait-sampling' 'Compare consecutive Lock samples with observed transaction IDs'
 	@printf '  %-24s %s\n' 'make try-warmup' 'Check pgbench stability before taking a separate sample'
 	@printf '  %-24s %s\n' 'make warmup-test' 'Check native warmup, shutdown and offline replay'
 	@printf '  %-24s %s\n' 'make warmup-host-test' 'Check macOS phase-owned host samples and offline replay'
@@ -394,6 +395,10 @@ try: pgworkbench
 .PHONY: try-query
 try-query: pgworkbench
 	@generated/bin/pgworkbench query sql/query-sort.sql --expect 10000 --work-mem 64kB,16MB
+
+.PHONY: try-wait-sampling
+try-wait-sampling: pgworkbench
+	@python3 -IB research/wait-sampling/run.py
 
 .PHONY: try-warmup warmup-test warmup-host-test
 try-warmup: pgworkbench
@@ -1434,6 +1439,7 @@ schema-check:
 .PHONY: check
 check: schema-check
 	python3 -IB -m unittest discover -s research/review-bench
+	python3 -IB -m unittest discover -s research/wait-sampling
 	bash -n scripts/*.sh tests/*.sh profiles/*/scripts/*.sh
 	@if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then git diff --check; fi
 	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(GO) test ./...
@@ -1510,6 +1516,7 @@ check: schema-check
 	GOCACHE="$(GO_CACHE)" GOMODCACHE="$(GO_MOD_CACHE)" $(GO) run ./cmd/pgworkbench scan failures $(SCAN_PATHS) >/dev/null
 	./tests/profile_catalog.sh
 	./tests/patchsets.sh
+	./tests/source_check.sh
 	./tests/diagnostics.sh
 	./tests/shell_portability.sh
 	./tests/sample_metrics_readiness.sh

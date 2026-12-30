@@ -142,7 +142,7 @@ func run(args []string) error {
 		}
 		return runPGDrillBridge(root, args[2:])
 	}
-	if args[0] == "benchmark" && len(args) > 1 && (args[1] == "operation" || oneOfString(args[1], "import", "import-verify", "import-bundle", "driver-run-verify", "run-show", "run-verify", "run-bundle", "compare", "history-create", "history-show", "history-verify", "history-bundle", "campaign-show", "campaign-verify", "campaign-bundle", "host-inspect", "host-verify", "aa-show", "aa-verify", "aa-bundle", "design-create", "design-show", "design-verify", "design-bundle", "study-preflight", "study-verify", "study-bundle", "ab-show", "ab-verify", "ab-bundle")) {
+	if args[0] == "benchmark" && len(args) > 1 && (args[1] == "operation" || oneOfString(args[1], "import", "import-verify", "import-bundle", "driver-run-verify", "run-show", "run-verify", "run-bundle", "compare", "history-create", "history-show", "history-verify", "history-bundle", "campaign-show", "campaign-verify", "campaign-bundle", "host-inspect", "host-verify", "aa-show", "aa-vm-profile", "aa-verify", "aa-bundle", "design-create", "design-show", "design-verify", "design-bundle", "study-preflight", "study-verify", "study-bundle", "ab-show", "ab-verify", "ab-bundle")) {
 		root, rootErr := findRepoRoot()
 		if rootErr != nil {
 			root, rootErr = os.Getwd()
@@ -316,6 +316,7 @@ func usage() {
   pgworkbench benchmark campaign-bundle [--json] <benchmark-campaign-dir-or-id> [output.tar.gz]
   pgworkbench benchmark aa-run [--json] [--runtime docker|native] [--native-bindir absolute-path] [--run-id id] [--subject label] [--arm-a-label label] [--arm-b-label label] [analysis-options] [qualification-options] <benchmark>
   pgworkbench benchmark aa-show [--json] <aa-run-dir-or-id>
+  pgworkbench benchmark aa-vm-profile <aa-run-dir-or-id>
   pgworkbench benchmark aa-verify [--json] [--bundle] <aa-run-dir-or-id>
   pgworkbench benchmark aa-bundle [--json] <aa-run-dir-or-id> [output.tar.gz]
   pgworkbench benchmark design-create [--json] --design-id id --minimum-detectable-effect-pct value --practical-regression-threshold-pct value --confidence value --power value --assume-independent-normal-centers --randomization-seed n [--minimum-noise-scale-pct value] <aa-run-dir-or-id>
@@ -3010,6 +3011,21 @@ func runBenchmark(root string, catalog speccatalog.Catalog, args []string) error
 			return benchmarkaa.RenderJSON(os.Stdout, result)
 		}
 		return benchmarkaa.Render(os.Stdout, result)
+	case "aa-vm-profile":
+		if len(args) != 2 || strings.HasPrefix(args[1], "-") || args[1] == "" {
+			return fmt.Errorf("usage: pgworkbench benchmark aa-vm-profile <aa-run-dir-or-id>")
+		}
+		report, err := benchmarkaa.VMProfile(root, args[1])
+		if err != nil {
+			return err
+		}
+		if err := benchmarkaa.RenderJSON(os.Stdout, report); err != nil {
+			return err
+		}
+		if !report.Repeatable {
+			return fmt.Errorf("VM A/A repeatability not established")
+		}
+		return nil
 	case "aa-verify":
 		jsonOutput, requireBundle, inputs, err := parseAAVerifyArgs(args[1:])
 		if err != nil {

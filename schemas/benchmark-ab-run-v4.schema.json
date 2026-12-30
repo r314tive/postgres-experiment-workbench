@@ -28,7 +28,7 @@
   "properties": {
     "schema_version": { "const": "pgworkbench.benchmark-ab-run/v4" },
     "artifact_type": { "const": "pgworkbench.benchmark-ab-run" },
-    "scheduler_version": { "const": "4.0.0" },
+    "scheduler_version": { "enum": ["4.0.0", "4.1.0"] },
     "run_id": { "$ref": "#/$defs/run_id" },
     "run_dir": { "const": "." },
     "protocol": { "$ref": "#/$defs/file_ref" },

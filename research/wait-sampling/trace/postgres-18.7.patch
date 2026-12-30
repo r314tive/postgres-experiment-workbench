@@ -1,0 +1,147 @@
+--- /dev/null
++++ b/src/include/utils/waitlab.h
+@@ -0,0 +1,34 @@
++/* Per-backend, opt-in measurement on a disposable laboratory server only. */
++#ifndef WAITLAB_H
++#define WAITLAB_H
++#include <time.h>
++#define WL_CAP 131072
++typedef struct WLRec
++{
++    uint64 lo, mark, stop, hi;   /* monotonic ns, bounds for each store */
++    uint32 id, code;
++} WLRec;
++typedef struct WLState
++{
++    int target;     /* 0 => trace the current writer, >0 => observe this pid */
++    uint32 n, seq, dropped;
++    WLRec records[WL_CAP];
++} WLState;
++extern PGDLLIMPORT WLState *wl_state;
++static inline uint64
++wl_now(void)
++{
++    struct timespec ts;
++    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
++        return 0;
++    return (uint64) ts.tv_sec * UINT64CONST(1000000000) + ts.tv_nsec;
++}
++static inline WLRec *
++wl_next(void)
++{
++    if (wl_state->n < WL_CAP)
++        return &wl_state->records[wl_state->n++];
++    ++wl_state->dropped;
++    return NULL;
++}
++#endif
+--- a/src/backend/storage/lmgr/proc.c
++++ b/src/backend/storage/lmgr/proc.c
+@@ -28,6 +28,7 @@
+  * associated with the process.
+  */
+ #include "postgres.h"
++#include "utils/waitlab.h"
+
+ #include <signal.h>
+ #include <unistd.h>
+@@ -1353,6 +1354,10 @@
+ 	bool		logged_recovery_conflict = false;
+ 	ProcWaitStatus myWaitStatus;
+
++	/* Number one request once, even if WaitLatch wakes more than once. */
++	if (unlikely(wl_state && wl_state->target == 0))
++		++wl_state->seq;
++
+ 	/* The caller must've armed the on-error cleanup mechanism */
+ 	Assert(GetAwaitedLock() == locallock);
+ 	Assert(!LWLockHeldByMe(partitionLock));
+--- a/src/backend/storage/ipc/waiteventset.c
++++ b/src/backend/storage/ipc/waiteventset.c
+@@ -46,6 +46,9 @@
+  *-------------------------------------------------------------------------
+  */
+ #include "postgres.h"
++#include "utils/waitlab.h"
++
++WLState *wl_state = NULL;
+
+ #include <fcntl.h>
+ #include <limits.h>
+@@ -1040,6 +1043,7 @@
+ 				 uint32 wait_event_info)
+ {
+ 	int			returned_events = 0;
++	WLRec *wl_rec = NULL;
+ 	instr_time	start_time;
+ 	instr_time	cur_time;
+ 	long		cur_timeout = -1;
+@@ -1059,7 +1063,20 @@
+ 	else
+ 		INSTR_TIME_SET_ZERO(start_time);
+
++	if (unlikely(wl_state && wl_state->target == 0 &&
++				 (wait_event_info & 0xFF000000U) == PG_WAIT_LOCK))
++	{
++		wl_rec = wl_next();
++		if (wl_rec)
++		{
++			wl_rec->code = wait_event_info;
++			wl_rec->id = wl_state->seq;
++			wl_rec->lo = wl_now();
++		}
++	}
+ 	pgstat_report_wait_start(wait_event_info);
++	if (unlikely(wl_rec != NULL))
++		wl_rec->mark = wl_now();
+
+ #ifndef WIN32
+ 	waiting = true;
+@@ -1162,7 +1179,11 @@
+ 	waiting = false;
+ #endif
+
++	if (unlikely(wl_rec != NULL))
++		wl_rec->stop = wl_now();
+ 	pgstat_report_wait_end();
++	if (unlikely(wl_rec != NULL))
++		wl_rec->hi = wl_now();
+
+ 	return returned_events;
+ }
+--- a/src/backend/utils/adt/pgstatfuncs.c
++++ b/src/backend/utils/adt/pgstatfuncs.c
+@@ -13,6 +13,7 @@
+  *-------------------------------------------------------------------------
+  */
+ #include "postgres.h"
++#include "utils/waitlab.h"
+
+ #include "access/htup_details.h"
+ #include "access/xlog.h"
+@@ -447,9 +448,25 @@
+ 			{
+ 				uint32		raw_wait_event;
+ 				PGPROC	   *leader;
+
++				WLRec *wl_rec = NULL;
++
++				if (unlikely(wl_state && wl_state->target == beentry->st_procpid))
++				{
++					wl_rec = wl_next();
++					if (wl_rec)
++					{
++						wl_rec->id = ++wl_state->seq;
++						wl_rec->lo = wl_now();
++					}
++				}
+ 				raw_wait_event = UINT32_ACCESS_ONCE(proc->wait_event_info);
++				if (unlikely(wl_rec != NULL))
++				{
++					wl_rec->mark = wl_now();
++					wl_rec->code = raw_wait_event;
++				}
+ 				wait_event_type = pgstat_get_wait_event_type(raw_wait_event);
+ 				wait_event = pgstat_get_wait_event(raw_wait_event);
+
+ 				leader = proc->lockGroupLeader;
