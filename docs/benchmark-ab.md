@@ -312,13 +312,20 @@ stay fixed. A status change means a different pass, fail or inconclusive
 result. A decision change also counts a different name for a pass.
 Neither probability describes the chance of a real regression. The
 terminal decision still includes the host, execution and settings gates.
+If the host is unqualified, the run stays inconclusive even when the
+statistical result hardly ever changes.
 
 For example, four of 15 units can be slower by more than 3%. A resampled
 median crosses that threshold if at least eight of 15 draws come from
 those four units. Its probability is 2.545%, close to the lower 2.5%
 tail at 95% confidence. With 10,000 resamples, 250 or 251 such medians
-can put the endpoint on opposite sides. Inspect the listed unit numbers
-in `blocks.tsv`. Do not replace the scheduled seed with one that passes.
+can put the endpoint on opposite sides. In the
+[mixed-latency example](../internal/benchmarkcompare/seed_sensitivity_test.go),
+the chance of changing an inconclusive result is about 40.33%. For the
+same observations and a recorded improvement, it is about 59.67%. The
+reference decision differs, not the distribution of resampled medians.
+Inspect the listed unit numbers in `blocks.tsv`. Do not replace the
+scheduled seed with one that passes.
 
 For each cut, count the ordered resamples whose median meets it. An
 even split uses both middle values and the original log-scale arithmetic.

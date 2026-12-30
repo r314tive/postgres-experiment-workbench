@@ -3,6 +3,8 @@ package benchmarkab
 import (
 	"fmt"
 	"io"
+
+	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkqualify"
 )
 
 // RenderRunReport is for Run's verified results, not assertions read by
@@ -27,6 +29,18 @@ func renderSeedSensitivity(w io.Writer, r Result) error {
 	if s == "" {
 		return nil
 	}
-	_, err := fmt.Fprintf(w, "Seed sensitivity (analysis only, not host qualification): %s\n", s)
-	return err
+	if _, err := fmt.Fprintf(w, "Seed sensitivity (analysis only): %s\n", s); err != nil {
+		return err
+	}
+	if r.Status == "inconclusive" {
+		if r.Qualification.Assessment.Status != benchmarkqualify.BookendStatusRecordedPolicyPassed {
+			_, err := fmt.Fprintln(w, "  A different seed cannot qualify this host.")
+			return err
+		}
+		if r.Status != r.Analysis.Status {
+			_, err := fmt.Fprintln(w, "  The run remains inconclusive for reasons outside the bootstrap.")
+			return err
+		}
+	}
+	return nil
 }

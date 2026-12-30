@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkcompare"
+	"github.com/r314tive/postgres-experiment-workbench/internal/benchmarkqualify"
 )
 
 func TestVerifiedSeedSensitivity(t *testing.T) {
@@ -92,18 +93,19 @@ func TestSeedSensitivityDoesNotOverrideTerminalGates(t *testing.T) {
 		units[i] = benchmarkcompare.CounterbalanceUnit{AB: block, BA: block}
 	}
 	for _, tc := range []struct {
-		status, decision, direction string
-		show                        bool
+		status, decision, direction, qualification, note string
+		show                                             bool
 	}{
-		{"failed", "regressed", "higher", true},
-		{"inconclusive", "inconclusive", "lower", true},
-		{"invalid", "invalid", "lower", false},
+		{"failed", "regressed", "higher", benchmarkqualify.BookendStatusRecordedPolicyPassed, "", true},
+		{"inconclusive", "inconclusive", "lower", "unqualified", "cannot qualify this host", true},
+		{"inconclusive", "inconclusive", "lower", benchmarkqualify.BookendStatusRecordedPolicyPassed, "outside the bootstrap", true},
+		{"invalid", "invalid", "lower", "unqualified", "", false},
 	} {
 		opts := benchmarkcompare.PairedOptions{Direction: tc.direction, RegressionThresholdPct: &threshold, MinUnits: 5, BootstrapResamples: 1000, ConfidenceLevel: 0.95}
 		r := Result{SchemaVersion: RunSchemaVersion, SchedulerVersion: SchedulerVersion, Status: tc.status, Decision: tc.decision,
 			Analysis: benchmarkcompare.AnalyzePaired(units, opts)}
+		r.Qualification.Assessment.Status = tc.qualification
 		if tc.status == "inconclusive" {
-			r.Qualification.Assessment.Status = "unqualified"
 			if r.Analysis.Decision != "improved" {
 				t.Fatal("expected a passing statistical analysis")
 			}
@@ -116,7 +118,10 @@ func TestSeedSensitivityDoesNotOverrideTerminalGates(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, out := range []string{run.String(), verify.String()} {
-			if strings.Contains(out, "Seed sensitivity") != tc.show || tc.status == "inconclusive" && strings.Contains(out, "improved") {
+			if strings.Contains(out, "Seed sensitivity") != tc.show ||
+				strings.Contains(out, "cannot qualify this host") != (tc.note == "cannot qualify this host") ||
+				strings.Contains(out, "outside the bootstrap") != (tc.note == "outside the bootstrap") ||
+				tc.status == "inconclusive" && strings.Contains(out, "improved") {
 				t.Fatalf("%+v: %s", tc, out)
 			}
 		}
