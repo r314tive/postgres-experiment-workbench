@@ -561,6 +561,11 @@ func canonicalUTC(value string) bool {
 
 func Render(w io.Writer, result Result) error {
 	_, err := fmt.Fprintf(w, "%s: counterbalanced benchmark %s decision=%s units=%d/%d qualification=%s\nrun_dir=%s\n", strings.ToUpper(result.Status), result.RunID, result.Decision, result.Analysis.UnitsN, result.Analysis.TotalUnits, result.Qualification.Assessment.Status, firstNonEmpty(result.ArtifactDir, result.RunDir))
+	if err == nil && (result.Status == "passed" || result.Status == "failed") {
+		if check := result.Analysis.MedianSensitivity(); check != "" {
+			_, err = fmt.Fprintf(w, "Median sensitivity (i.i.d. units, diagnostic only): %s\n", check)
+		}
+	}
 	return err
 }
 
