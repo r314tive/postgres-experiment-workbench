@@ -191,6 +191,8 @@ type VerifyResult struct {
 	Valid  bool     `json:"valid"`
 	Issues []string `json:"issues"`
 	Result *Result  `json:"result,omitempty"`
+
+	baselineTail, candidateTail *trialTail
 }
 
 func (result VerifyResult) IsValid() bool { return len(result.Issues) == 0 }
