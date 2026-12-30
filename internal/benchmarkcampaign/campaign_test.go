@@ -384,7 +384,7 @@ func TestCampaignBundleRejectsSymlinkInSource(t *testing.T) {
 	}
 }
 
-func createVerifiedCampaign(t *testing.T) (string, Result) {
+func campaignInputs(t *testing.T) (string, Options) {
 	t.Helper()
 	root := writeCampaignCatalog(t)
 	writeCampaignSpec(t, root, "clients-1", 1, "select-only")
@@ -396,7 +396,7 @@ func createVerifiedCampaign(t *testing.T) (string, Result) {
 		tick++
 		return value
 	}
-	result, err := Run(root, speccatalog.New(root), []string{"clients-1", "clients-8"}, Options{
+	return root, Options{
 		CampaignID: "portable",
 		Runtime:    "docker",
 		Subject:    "default",
@@ -422,7 +422,29 @@ func createVerifiedCampaign(t *testing.T) (string, Result) {
 				}, nil
 			},
 		},
-	})
+	}
+}
+
+func TestCampaignWithholdsUnverifiedResults(t *testing.T) {
+	root, opts := campaignInputs(t)
+	run := opts.SeriesOptions.RunExperiment
+	opts.SeriesOptions.RunExperiment = func(r string, c speccatalog.Catalog, id string, o experimentrun.Options) (experimentrun.Result, error) {
+		writeCampaignFile(t, filepath.Join(root, "runs", "benchmark-campaign", opts.CampaignID, "protocol.json"), "{}")
+		return run(r, c, id, o)
+	}
+	result, err := Run(root, speccatalog.New(root), []string{"clients-1", "clients-8"}, opts)
+	if err == nil || !strings.Contains(err.Error(), "protocol") {
+		t.Fatalf("expected protocol failure, got %v", err)
+	}
+	if result.Status != "invalid" || len(result.Executions) != 0 || result.ArtifactDir == "" {
+		t.Fatalf("returned %s with %d rows despite %v", result.Status, len(result.Executions), err)
+	}
+}
+
+func createVerifiedCampaign(t *testing.T) (string, Result) {
+	t.Helper()
+	root, opts := campaignInputs(t)
+	result, err := Run(root, speccatalog.New(root), []string{"clients-1", "clients-8"}, opts)
 	if err != nil {
 		t.Fatalf("create verified campaign: %v result=%#v", err, result)
 	}

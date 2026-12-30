@@ -1207,3 +1207,24 @@ func extractAABundle(t *testing.T, archivePath, destination string) {
 		}
 	}
 }
+
+func TestAAWithholdsUnverifiedCalibration(t *testing.T) {
+	root := t.TempDir()
+	writeAACatalog(t, root)
+	opts := syntheticAAOptions(t)
+	calls := 0
+	opts.InspectHost = func(o benchmarkqualify.InspectOptions) (benchmarkqualify.Artifact, error) {
+		calls++
+		if calls == 2 {
+			writeAAFile(t, filepath.Join(root, "runs", "benchmark-aa", opts.RunID, "protocol.json"), "{}")
+		}
+		return syntheticAAQualification(o)
+	}
+	result, err := Run(root, speccatalog.New(root), "aa/calibration", opts)
+	if err == nil || !strings.Contains(err.Error(), "protocol.json") {
+		t.Fatalf("expected protocol failure, got %v", err)
+	}
+	if result.Status != "invalid" || result.Diagnostics.MedianEffectPct != nil || result.ArtifactDir == "" {
+		t.Fatalf("returned %s with diagnostics %s despite %v", result.Status, result.Diagnostics.Status, err)
+	}
+}

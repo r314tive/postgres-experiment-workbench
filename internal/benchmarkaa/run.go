@@ -145,15 +145,17 @@ func Run(root string, catalog speccatalog.Catalog, input string, options Options
 	if err != nil {
 		return Result{RunID: runID, ArtifactDir: aaDir}, err
 	}
+	// Only return observations after the stored evidence verifies.
+	invalid := Result{RunID: runID, ArtifactDir: aaDir, RunDir: result.RunDir, Status: "invalid"}
 	if err := writeResultArtifacts(aaDir, result); err != nil {
-		return result, err
+		return invalid, err
 	}
 	verification, verifyErr := Verify(root, aaDir)
 	if verifyErr != nil {
-		return result, fmt.Errorf("verify produced A/A benchmark: %w", verifyErr)
+		return invalid, fmt.Errorf("verify produced A/A benchmark: %w", verifyErr)
 	}
 	if !verification.IsValid() {
-		return result, fmt.Errorf("produced A/A benchmark is invalid: %s", strings.Join(verification.Issues, "; "))
+		return invalid, fmt.Errorf("produced A/A benchmark is invalid: %s", strings.Join(verification.Issues, "; "))
 	}
 	if result.Status != "completed" {
 		return result, errors.Join(scheduleErr, armAFinishErr, armBFinishErr, fmt.Errorf("A/A benchmark ended with status %s", result.Status))
