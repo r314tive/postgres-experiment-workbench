@@ -1,38 +1,30 @@
 # PostgreSQL Experiment Workbench
 
-I ran a backfill twice. Did anything change the second time?
-
-I looked at the labels. They were exactly the same.
-Then I looked at the row counts:
+A backfill ran twice. The labels looked identical after both runs, but
+PostgreSQL reported an unexpected update on the second pass.
 
 ```text
 2. Apply: UPDATE 3 (expected 2)
 3. Repeat: UPDATE 1 (expected 0)
 ```
 
-So what did I update the second time?
+Which row changed?
 
-In this example I tried to fill in missing labels with `lower(raw)`.
-One contact had neither a label nor a source value. With
-`WHERE label IS NULL` I can keep updating that row from NULL to NULL
-for as long as I like.
+The backfill filled missing labels with `lower(raw)`. One contact had
+neither a label nor a source value. The predicate `WHERE label IS NULL`
+matches that row on every pass, so each run writes NULL over NULL.
 
-I could have figured this out in `psql`. What I wanted was a way to hand
-you the experiment at the point where I thought I was done with it.
+A second predicate passed every check on the four test contacts.
+What if a contact has no source value but already has a manual label?
 
-I tried another predicate. It passed every check on the four contacts
-I'd put in the table. Now suppose you ask me what happens if the source
-is missing but somebody has already typed in a label.
+Repeating the same test would never answer that question. Adding
+[the fifth row](docs/sql-review.md#the-fifth-row) exposed the problem.
+The second predicate erased the manual label on the first pass.
+The second pass reported `UPDATE 0`.
 
-I can run my experiment a thousand times and never find out.
-You just gave me [the fifth row](docs/sql-review.md#the-fifth-row).
-
-With that row in the table, the new predicate erased a manual label
-on the first pass. The second pass reported `UPDATE 0`.
-
-Workbench runs SQL on disposable PostgreSQL clusters. You can read the
-queries, the checks and the results together, compare them with a pull
-request, or change one thing and run the experiment again.
+Workbench runs SQL on disposable PostgreSQL clusters. It keeps the
+queries, checks and results together so a reviewer can compare them
+with a pull request, change one thing and rerun the experiment.
 
 ## Quick Start
 
@@ -126,6 +118,8 @@ and [platform matrix](docs/compatibility-matrix.md) for runtime requirements.
 `v0.2.7` candidate: not a published release. See the [changelog](CHANGELOG.md),
 [CI](docs/ci.md), [release process](docs/release.md) and
 [roadmap](docs/roadmap.md).
+
+AI tools were used extensively in development, testing, research and documentation.
 
 ## License
 
