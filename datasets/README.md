@@ -1,7 +1,7 @@
 # Datasets
 
 Datasets are reusable data-loading specs. They are lower-level than profiles:
-a dataset answers "how do I create repeatable data?", while a profile answers
+a dataset answers "how is repeatable data created?", while a profile answers
 "what PostgreSQL scenario is being demonstrated?"
 
 Run:

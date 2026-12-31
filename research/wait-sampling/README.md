@@ -1,10 +1,10 @@
 # How many waits are in 17 Lock samples?
 
-I checked the same Postgres backend every 20 ms and saw
+A sampler checked one Postgres backend every 20 ms and recorded
 `Lock:transactionid` 17 times in a row. Did it wait once?
 
-I tried it with two writers updating the same row. Here are three ways
-to get the same 17 answers. Each worked ten times in the saved trace.
+Two writers updated the same row. Three different schedules produced
+the same 17 answers, each ten times in the saved trace.
 
 | Waiting requests | Lock samples | Requests missed entirely | Mean time reporting Lock |
 | ---: | ---: | ---: | ---: |
@@ -53,7 +53,7 @@ the Workbench pack, a new loopback cluster and the
 [locks fixture](../../profiles/locks/sql/00_setup.sql). It ignores your
 database connection settings. Do not point it at application data.
 
-Look at the last table. On PostgreSQL 18.7 I got
+The last table in the PostgreSQL 18.7 run looked like this.
 
 ```text
 case      attempts    17 in a row    Lock reads    XIDs seen
@@ -67,7 +67,7 @@ The first writer records its transaction IDs. The observer joins
 `pg_stat_activity` to pending transaction ID locks in `pg_locks` for the
 second writer. The two views can disagree around a transition. The report
 counts those disagreements. Seeing 17 distinct XIDs rules out one
-unchanged blocker here. It cannot tell us whether the writer waited
+unchanged blocker here. It cannot establish whether the writer waited
 another 16 times. **Attempts** counts scheduled pairs of updates.
 
 Each row summarizes five repetitions in shuffled order. The middle column
@@ -90,20 +90,20 @@ and the order of the trials stay the same. Each invocation gets its
 own workspace.
 
 <details>
-<summary>What happened at +0 ms on my machine?</summary>
+<summary>What happened at +0 ms in the recorded run?</summary>
 
-I got zero Lock reads for `pulse17` five times in a row, with no skipped
-slots. At +10 ms I got 17 each time. The sampler ran just as often.
+The sampler recorded zero Lock reads for `pulse17` five times in a row,
+with no skipped slots. At +10 ms it recorded 17 each time. The sampler ran just as often.
 With the earlier phase it kept looking in the gaps.
 
 </details>
 
 ## Where did the other waits go?
 
-I shuffled ten different hold times from 0.35 to 40 ms, with gaps from
+The test shuffled ten different hold times from 0.35 to 40 ms, with gaps from
 2.8 to 22.8 ms. Each of the two seeds gives 12 trials of 100 updates
-with a random starting phase. Only the internal trace lets us group
-multiple positive samples by waiting request.
+with a random starting phase. Only the internal trace identifies which positive samples
+belong to the same waiting request.
 
 | Run | Seen at least once | Positive samples | Samples × 20 ms | Trace, rounded |
 | --- | ---: | ---: | ---: | ---: |
@@ -145,8 +145,8 @@ It may wake and report Lock again within that request. Timestamps on
 both sides of each status change in `WaitEventSetWait` bound the time
 reporting Lock. The observer timestamps the actual read of
 `wait_event_info` inside Postgres using the same Linux monotonic clock.
-The SQL query itself reads only `pg_stat_activity` in this version. We
-measure reported status, not CPU scheduling or end-to-end query latency.
+The SQL query itself reads only `pg_stat_activity` in this version. The
+measurement covers reported status, not CPU scheduling or end-to-end query latency.
 
 ### What did the measurement change?
 
@@ -158,7 +158,7 @@ Formatting the buffers happens after the timed part. Both modes use
 the same patched binary.
 
 The first 16 blocks gave **+13.03%** elapsed time. The 48-block repeat
-gave **+0.15%**. I couldn't reproduce the first slowdown. The report
+gave **+0.15%**. The initial slowdown did not recur. The report
 uses the geometric mean of paired time ratios, excludes warm-up and
 resamples whole blocks 10,000 times for descriptive 95% intervals.
 This comparison does not price the inactive patch or writing logs to disk.

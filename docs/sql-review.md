@@ -139,7 +139,7 @@ Try the [three-row backfill](../examples/review/regions/README.md) with
 two saved handoffs and a separate psql check. One update replaces a manual
 value, the other leaves it alone.
 
-Suppose I accidentally assign Ada's label to Lin and Lin's to Ada. A check
+Suppose an update swaps Ada's and Lin's labels. A check
 that sorts the labels without their IDs still gets the right answer. What
 would convince you that your check catches this mistake?
 
@@ -361,7 +361,7 @@ new batch ID. A passing fixture is not deployment approval.
 
 ### The fifth row
 
-Suppose I give you this backfill and tell you I ran it twice.
+Consider two runs of this backfill.
 It filled two labels and the retry returned `UPDATE 0`.
 
 ```sql
@@ -369,15 +369,15 @@ UPDATE contacts SET label=lower(raw) WHERE (raw IS NULL) <> (label IS NULL);
 ```
 
 That was true of the first four rows in the [example](../examples/review/handoff.json).
-I had a contact with no source and no label, and one with a source and a
-manual label. I hadn't asked what happens to a manual label without a source.
+One contact had no source and no label. Another had a source and a
+manual label. None had a manual label without a source.
 
 The example now includes `(5, NULL, 'Manual')`. On that row the two sides
 of `<>` are true and false. The first pass erases the label. The retry
 still returns `UPDATE 0`.
 
 Now leave the question in the plan alone: *Fill labels once, leaving existing
-labels intact?* What happens if I change the expected answer?
+labels intact?* What happens if the expected answer changes?
 
 In a fresh review directory with the binary and trusted pack from
 [Replay on macOS](#replay-on-macos):
@@ -409,7 +409,7 @@ Recorded verdict: passed
 The verdict uses the author's expectations. Check the observed values against your own rule.
 ```
 
-Did we leave existing labels intact? Open the report and look at ID 5.
+Did the update preserve existing labels? Open the report and look at ID 5.
 
 Both plans read the same SQL. Change only the plan you compare against:
 
@@ -447,8 +447,8 @@ author's input, you repeat the author's expectations too.
 
 One more question. How do you know that `5=-` means NULL?
 
-I chose the dash when I wrote the check. If somebody actually typed a
-dash as a label, my check would give you exactly the same answer. For
+The check uses a dash as a placeholder. An actual dash in the label
+would produce exactly the same answer. For
 arbitrary text, keep the distinction in the result. For example:
 
 ```sql

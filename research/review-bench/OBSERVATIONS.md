@@ -31,9 +31,9 @@ Expect `Executed: yes` and `Worker executed this node: unknown`. Rules that
 always say yes on launch or no on an empty list each fail once. These are
 two deliberately weak controls, not estimates of competing tools' quality.
 
-## How we distinguished the executions
+## Distinguishing the executions
 
-We used the same [setup](parallel-append/setup.sql) and
+Both runs used the same [setup](parallel-append/setup.sql) and
 [query](parallel-append/query.sql) on two fresh, isolated servers with
 `log_line_prefix = '%p|%P|'` and `log_min_messages = log`. The table scans
 aren't parallel-aware. PostgreSQL can assign each entire member of the
@@ -41,7 +41,7 @@ Append to a different process. Leader participation was on, forced
 parallelism off. The leader PID came from the same session immediately
 before EXPLAIN. For each row the filter logged a relation tag and key.
 A worker line names the leader in the second field; the leader has an
-empty second field. We checked every key exactly once for each relation.
+empty second field. The check covered every key exactly once per relation.
 The CSV files retain just the keys and roles for part1, sorted by key.
 They are extracts, not authenticated server logs.
 

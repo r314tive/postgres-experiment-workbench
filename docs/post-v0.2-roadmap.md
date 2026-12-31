@@ -604,7 +604,7 @@ them as supported.
 
 Use [patch reviews](../research/review-bench/README.md) to find decisions
 that a reviewer cannot check from the evidence at hand. An archived review
-can expose a missing observation. It cannot tell us whether Workbench helped.
+can expose a missing observation. It cannot establish whether Workbench helped.
 For each round:
 
 1. Freeze the inputs and collect independent reviews. Pick one disagreement

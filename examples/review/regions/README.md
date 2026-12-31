@@ -1,4 +1,4 @@
-# Did we fill a blank or replace somebody's choice?
+# Did the update fill a blank or replace a manual choice?
 
 Fill missing regions on site 7. A value someone already picked takes
 precedence over the suggestion. Tenant 101 chose 88. The suggestion is 5.
